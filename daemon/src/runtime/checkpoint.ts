@@ -467,7 +467,9 @@ export class Checkpoints {
   async #background({ run }: RunContext): Promise<{ chain: ModelRef[]; info: ModelInfo } | null> {
     const { labels, pickModels, control, client, allowed } = this.#p;
     const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
-    const { chain: wanted } = await pickModels('background', run);
+    // What was asked of one model that the owner named is written down by no other (R-736).
+    const talk = run.tier === 'background' ? null : await pickModels('talk', { ...run, itself: true });
+    const { chain: wanted } = talk?.isNamed === true ? talk : await pickModels('background', run);
     const [first] = openNow({ allowed, control }, wanted, policy);
     if (first === undefined) return null;
     const own = first.profile === undefined ? [] : (control()?.models(first.profile) ?? []);

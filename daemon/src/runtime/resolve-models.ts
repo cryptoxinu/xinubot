@@ -1,3 +1,5 @@
+import { mayTakePart } from '../bots/models.ts';
+import type { Roster } from '../bots/roster.ts';
 import { automationWork } from '../engine/module.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -38,13 +40,12 @@ export interface Picked {
   why?: string;
   /** The owner named it for this answer, so nobody else is asked for any part of it. */
   isNamed?: true;
-  /**
-   * The messages that it is for. `since`: it was chosen for them alone, and the newest of them came then. What comes after
-   * the run has begun on them is for a run of its own.
-   */
-  answers?: { ids: string[]; since?: number };
+  /** The messages that it is for. */
+  answers?: { ids: string[] };
 }
 const NOBODY: Picked = { chain: [], wanted: [] };
+const ASTRAY =
+  'This is a part of the work of a bot that is kept to one agent, and this bot does not work with only that one any more. Nobody was asked. Ask for it again, or keep both bots to the same agent under Models.';
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
 
 declare module '../host.ts' {
@@ -86,6 +87,8 @@ export function modelPicker(p: {
    * plan, exactly as R-157 had it. The engine (`PlanLeaves`) is the authority; this only decides which models to offer.
    */
   leaveCovers?: (run: { id: string; attended: boolean }, account?: string) => boolean;
+  /** Without it no bot is kept to anything. */
+  roster?: () => Roster | null;
 }): PickModels {
   const named = (chain: readonly ModelRef[], space: string): ModelRef[] =>
     withSignIns(p.control(), chain, space);
@@ -124,9 +127,7 @@ export function modelPicker(p: {
         ...(found.automatic === undefined ? {} : { automatic: found.automatic }),
         ...(found.isKept === true && found.chain.length === 0 ? { why: found.why } : {}),
         ...(found.isNamed === true ? { isNamed: true as const } : {}),
-        ...(found.answers === undefined
-          ? {}
-          : { answers: found.from === 'message' ? found.answers : { ids: found.answers.ids } }),
+        ...(found.answers === undefined ? {} : { answers: found.answers }),
       };
     const { primary, fallback, writing, background } = model;
     const own = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];
@@ -135,11 +136,15 @@ export function modelPicker(p: {
   };
   return async (role, scope) => {
     const { id, space, below } = scope;
-    const { run, work, above } = p.store().readTx((r) => {
+    const { run, work, above, isAstray } = p.store().readTx((r) => {
       const found = id === undefined ? null : findRun(r, id);
       const above = below === undefined ? null : findRun(r, below);
-      return { run: found, work: found === null ? null : aloneWork(r, found, role), above };
+      return {
+        ...{ run: found, work: found === null ? null : aloneWork(r, found, role), above },
+        isAstray: found !== null && hasGoneAstray(r, found),
+      };
     });
+    if (isAstray) return { ...NOBODY, why: ASTRAY };
     if (above !== null) {
       const from = { id: above.id, attended: above.attended };
       const covers = (account?: string): boolean => p.leaveCovers?.(from, account) ?? false;
@@ -154,6 +159,17 @@ export function modelPicker(p: {
       p.leaveCovers?.({ id: run.id, attended: run.attended }, account) ?? false;
     return covered(found, { own, isTold: p.choice()?.isKept(scope.bot) === true, isCovered });
   };
+
+  /**
+   * Whether a part of the work of a bot that is kept to one agent would now be done by another one: the owner can have
+   * changed either of the two bots since the part was begun (R-736).
+   */
+  function hasGoneAstray(r: Reader, { link, parentId, bot }: Run): boolean {
+    const roster = p.roster?.() ?? null;
+    if (link !== 'spawn' || parentId === undefined || roster === null) return false;
+    const from = findRun(r, parentId)?.bot;
+    return from !== undefined && !mayTakePart(r, roster, from, bot);
+  }
 
   /** What is left for work that nobody waits for. */
   function covered(

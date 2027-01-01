@@ -5,7 +5,7 @@ import { type Reader, isActive, runsWhere } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { modeOf } from '../../policy/settings.ts';
-import { type Only, type Routing, routingOf } from '../bot-file.ts';
+import { mayTakePart } from '../models.ts';
 import type { Bot, Roster } from '../roster.ts';
 
 /** Contracts, section 11. What a bot asks and what it splits off count together. `guests`: called into one talk at once. */
@@ -73,23 +73,9 @@ export function requireBot(r: Reader, roster: Roster, slug: string, space: strin
     });
   return bot;
 }
-/** The agent that a bot is kept to with nobody standing in for it. Null: it has the choice, or its stand-ins do. */
-function strictlyOf(bot: Bot | null): Only | null {
-  const { only, elsewhere }: Routing = bot?.file == null ? {} : routingOf(bot.file.model);
-  return only === undefined || elsewhere === true ? null : only;
-}
-/**
- * What a bot splits off is its own work, so it does not leave the one agent that the owner keeps it to (R-736): another
- * bot takes a part of it only when that one is kept to the same agent, or to the same model of it.
- */
+/** Before a part is begun. When the work on it begins this is asked again, as the owner can change a bot meanwhile. */
 export function requireSameAgent(r: Reader, roster: Roster, from: string, to: string): void {
-  const own = from === to ? null : strictlyOf(roster.find(r, from));
-  if (own === null) return;
-  const other = strictlyOf(roster.find(r, to));
-  const isSame =
-    other?.profile === own.profile &&
-    (own.model === undefined || (other.provider === own.provider && other.model === own.model));
-  if (!isSame)
+  if (!mayTakePart(r, roster, from, to))
     throw new XinuError(
       'policy_blocked',
       `you are kept to one agent, and ${to} works with others, so no part of your work goes there; do it yourself, or split it off without naming a bot (reason agent)`,

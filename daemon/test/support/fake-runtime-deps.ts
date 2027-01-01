@@ -204,6 +204,7 @@ export function fakeRunContext(o: { run?: Run; budget?: FakeBudget } = {}): Fake
     effects: notUsed('effects'),
     states: notUsed('states'),
     takeInputs: () => [],
+    leaveInputs: () => undefined,
     onSteer: () => undefined,
     beginStep: (s): Step => {
       const id = `step-${(n += 1)}`;

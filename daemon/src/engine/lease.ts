@@ -771,6 +771,11 @@ export class Workers {
         if (inputs.length > 0) h.idleWaits = 0;
         return inputs;
       },
+      leaveInputs: (t, later) => {
+        const { threadId } = fenced(t);
+        const upTo = beforeThese(t, threadId, later);
+        t.prepare('UPDATE runs SET input_seq = min(input_seq, ?) WHERE id = ?').run([upTo, id]);
+      },
       onSteer: (fn) => void h.steer.add(fn),
       beginStep: (s) => begin(s, (t, run) => this.#reached(t, run)),
       endStep: (stepId, r, also) => {

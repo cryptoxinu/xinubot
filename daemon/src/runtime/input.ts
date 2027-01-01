@@ -423,14 +423,15 @@ export interface SaidTo {
   labels: Labels;
   hasPicture: boolean;
 }
-export function saidTo(r: Reader, threadId: string, runId?: string): SaidTo {
+/** `later`: of the messages that wait, those that are for a run of their own. */
+export function saidTo(r: Reader, threadId: string, runId?: string, later: readonly string[] = []): SaidTo {
   const rows = r
     .prepare(
       `SELECT m.role, m.blocks, m.origin, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ?1 AND m.role <> 'bot' AND ((m.role = 'owner' AND m.run_id IS NULL) OR m.run_id = ?2)
-         AND ${FROM_OWNER} ORDER BY m.n`,
+         AND m.id NOT IN (SELECT value FROM json_each(?3)) AND ${FROM_OWNER} ORDER BY m.n`,
     )
-    .all([threadId, runId ?? null]);
+    .all([threadId, runId ?? null, JSON.stringify(later)]);
   const parts = rows.flatMap(ownersParts);
   const own = rows.flatMap(ownVoice);
   return { own, labels: labelsOfParts(parts), hasPicture: parts.some((p) => p.block.type === 'image') };
@@ -442,20 +443,21 @@ export interface AtWork {
   /** Of each what the owner typed or spoke themselves, oldest first. */
   own: string[];
   hasPicture: boolean;
-  /** When the newest of them came. */
-  since: number;
   /** The run has read them already. */
   isRead: boolean;
+  /** Those that wait for a run of their own. */
+  later: string[];
 }
 /**
  * What came before a run began to work is answered together, and what came after that is of its own. So a run that has
  * read some goes on with the newest of them, and one that has read none begins with the oldest that wait. `isNext`: what it
- * has read is done with, and it goes on with what waits.
+ * has read is done with, and it goes on with what waits. `isForOne`: the message says itself who is to answer it. Such a
+ * one is answered alone, with nothing that came before it or after it.
  */
 export function atWork(
   r: Reader,
   run: Pick<Run, 'id'> & { threadId: string },
-  { isNext }: { isNext: boolean },
+  { isNext, isForOne }: { isNext: boolean; isForOne: (messageId: string) => boolean },
 ): AtWork | null {
   const rows = r
     .prepare(
@@ -476,13 +478,40 @@ export function atWork(
     return before !== undefined && hasBegun(r, run.id, Number(before['created_at']), Number(m['created_at']));
   };
   const cut = isWaiting ? all.findIndex(isApart) : all.findLastIndex(isApart);
-  const those = cut < 0 ? all : isWaiting ? all.slice(0, cut) : all.slice(cut);
+  const together = cut < 0 ? all : isWaiting ? all.slice(0, cut) : all.slice(cut);
+  const idOf = (m: Record<string, unknown>): string => String(m['id']);
+  const those = (isWaiting ? oldestOf : newestOf)(together, (m) => isForOne(idOf(m)));
   if (those.length === 0) return null;
+  const ids = those.map(idOf);
   return {
-    ...{ ids: those.map((m) => String(m['id'])), own: those.flatMap(ownVoice), isRead: !isWaiting },
+    ...{ ids, own: those.flatMap(ownVoice), isRead: !isWaiting },
     hasPicture: those.flatMap(ownersParts).some((p) => p.block.type === 'image'),
-    since: Math.max(...those.map((m) => Number(m['created_at']))),
+    later: leftForLater(waiting.map(idOf), ids, isForOne),
   };
+}
+/** The first alone when it stands alone, else all before the next one that does. */
+function oldestOf<T>(all: readonly T[], isAlone: (x: T) => boolean): T[] {
+  const at = all.findIndex(isAlone);
+  return at < 0 ? [...all] : all.slice(0, Math.max(1, at));
+}
+/** The same from the end. */
+function newestOf<T>(all: readonly T[], isAlone: (x: T) => boolean): T[] {
+  const at = all.findLastIndex(isAlone);
+  return all.slice(at === all.length - 1 ? at : at + 1);
+}
+/**
+ * Of the messages that wait, in their order, those that a run leaves for the next one: all others when it answers one that
+ * says who is to answer it, else the first such one and all behind it, so that nothing overtakes what was said before.
+ */
+export function leftForLater(
+  waiting: readonly string[],
+  ids: readonly string[],
+  isForOne: (messageId: string) => boolean,
+): string[] {
+  const others = waiting.filter((id) => !ids.includes(id));
+  if (ids.some(isForOne)) return others;
+  const from = others.findIndex(isForOne);
+  return from < 0 ? [] : others.slice(from);
 }
 /** Whether a run has asked a model anything between these two moments. */
 const hasBegun = (r: Reader, runId: string, from: number, to: number): boolean =>
@@ -491,11 +520,6 @@ const hasBegun = (r: Reader, runId: string, from: number, to: number): boolean =
       `SELECT 1 AS n FROM steps WHERE run_id = ? AND kind = 'model' AND started_at >= ? AND started_at < ? LIMIT 1`,
     )
     .get([runId, from, to]) !== undefined;
-/** Whether this message came after the run had begun to answer those that came up to `since`. */
-export function isLater(r: Reader, runId: string, messageId: string, since: number): boolean {
-  const at = r.prepare('SELECT created_at FROM messages WHERE id = ?').get([messageId])?.['created_at'];
-  return at !== undefined && hasBegun(r, runId, since, Number(at));
-}
 /** What the owner typed or spoke themselves in one message. */
 export const ownVoiceOf = (r: Reader, messageId: string): string[] =>
   r
@@ -553,12 +577,21 @@ function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
  * not come back, and neither does what was refused with it: that run has read all up to its `input_seq`, so nothing
  * before it is looked at again. `since`: the event with which the run began that last looked here; what a guest of the
  * talk has said after it, no request of that run has brought. What the owner asked beside the work comes with its answer.
+ * `isForOther`: a message that says itself who is to answer it goes to nobody else when that one could not (R-736).
  */
-export function leftOver(r: Reader, o: { threadId: string; after: number; since: number }): Part[] {
+export function leftOver(
+  r: Reader,
+  o: {
+    threadId: string;
+    after: number;
+    since: number;
+    isForOther: (m: { id: string; runId: string }) => boolean;
+  },
+): Part[] {
   const from = refusedTo(r, o.threadId);
   const rows = r
     .prepare(
-      `SELECT m.role, m.blocks, m.origin, m.run_id, r.state, r.state_reason, r.handled_by,
+      `SELECT m.id, m.role, m.blocks, m.origin, m.run_id, r.state, r.state_reason, r.handled_by,
          json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ? AND e.type = 'message.created'
@@ -573,6 +606,8 @@ export function leftOver(r: Reader, o: { threadId: string; after: number; since:
     }
     const [state, reason] = [row['state'], row['state_reason']];
     if (row['stops'] === 1) continue;
+    if (row['handled_by'] === null && o.isForOther({ id: String(row['id']), runId: String(row['run_id']) }))
+      continue;
     const parts = ownersParts(row);
     if (parts.length === 0) continue;
     if (row['handled_by'] !== null)

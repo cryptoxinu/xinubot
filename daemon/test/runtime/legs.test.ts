@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { promptPart } from '../../src/prompt/parts.ts';
+import type { Host } from '../../src/host.ts';
 import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
 import { ASKS_CHECKPOINT, asksCheckpoint, checkpoint, shortLegs } from '../support/checkpoints.ts';
 import { type LoopTest, calls, filler, loopLab, says, textOf } from '../support/loop-lab.ts';
@@ -12,6 +13,7 @@ import {
   resultOk,
   say,
 } from '../support/plan-daemon.ts';
+import { choosesMain } from '../support/named-model.ts';
 import { type Seen, type Turn, judgedAs } from '../support/scripted-provider/script.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
@@ -30,7 +32,7 @@ interface Reading {
 async function reading(
   t: TestContext,
   stepLimit: number,
-  o: { write?: (n: number, s: Seen) => Turn; turns?: Turn[] } = {},
+  o: { write?: (n: number, s: Seen) => Turn; turns?: Turn[]; extend?: (h: Host) => void } = {},
 ): Promise<Reading> {
   const desk = fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
   const all = Array.from({ length: PAGES }, (_, n) => calls(page(n)));
@@ -39,7 +41,10 @@ async function reading(
   const x = await loopLab(t, o.turns ?? [...all, says('All five are read.')], {
     tools: [desk],
     answer: (s) => (asksCheckpoint(s) ? write(++asked, s) : undefined),
-    extend: (h) => shortLegs(h, stepLimit),
+    extend: (h) => {
+      shortLegs(h, stepLimit);
+      o.extend?.(h);
+    },
   });
   x.policy.allow('desk.read');
   return {
@@ -82,6 +87,16 @@ test('legs.both_lanes, native: three legs with a session each, one prefix, and n
   await x.ask(thread, 'Thanks.');
   assert.match(textOf(x.script.seen.at(-1)), /All five are read\./);
 });
+
+for (const isNamed of [true, false])
+  test(`legs.named: ${isNamed ? 'what a model that was named has done is written down by that one alone' : 'without a name the usual one writes it down'}`, async (t) => {
+    const { x, read } = await reading(t, 4, { extend: (h) => choosesMain(h, () => isNamed) });
+    const id = await x.ask(x.thread(), 'Read all five.');
+    assert.deepEqual([x.run(id).state, x.run(id).leg], ['succeeded', 3], errors(x));
+    assert.deepEqual(read(), [0, 1, 2, 3, 4]);
+    const writers = x.script.seen.filter(asksCheckpoint).map((s) => s.model);
+    assert.deepEqual(writers, isNamed ? ['main', 'main'] : ['background', 'background']);
+  });
 
 test('legs.boundary: a call that found no room is told as not started, and is made in the next leg', async (t) => {
   const { x, read, work } = await reading(t, 3, {

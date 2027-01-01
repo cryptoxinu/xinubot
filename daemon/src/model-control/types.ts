@@ -92,8 +92,8 @@ export interface Resolved {
   isKept?: true;
   /** The owner named it for this answer: nobody stands in, for a picture neither. */
   isNamed?: true;
-  /** Of the work of a run itself: the messages that it is for, and when the newest of them came. */
-  answers?: { ids: string[]; since: number };
+  /** Of the work of a run itself: the messages that it is for. */
+  answers?: { ids: string[] };
 }
 /** How hard the work was, and the line under the answer, as it follows the name of the model. */
 export interface ByAutomatic {

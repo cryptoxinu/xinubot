@@ -636,7 +636,12 @@ export class NativeRuntime implements AgentRuntime {
     try {
       const { run } = turn.ctx;
       const policy = this.#policy(turn);
-      const wanted = [...(await this.#p.resolveModels('background', run)), ...this.#ownFor(policy)];
+      const { isAlone, chain: named } = this.#here().spec;
+      // What was asked of one model goes to no other, for a note of it neither (R-736).
+      const wanted =
+        isAlone === true
+          ? named
+          : [...(await this.#p.resolveModels('background', run)), ...this.#ownFor(policy)];
       const [first] = this.#open(wanted, policy);
       if (first === undefined) return null;
       return { chain: checked(this.#p.allowed(), wanted, policy).chain, info: this.#info(turn.known, first) };

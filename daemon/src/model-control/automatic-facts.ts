@@ -54,8 +54,10 @@ export interface Wanted {
   seesPictures?: boolean;
   /** The bot is to be sparing: whoever is taken has to be able to do the work, as it was chosen for no other reason. */
   isEfficient?: boolean;
-  /** Another model was chosen to look at pictures, so that whoever answers need not see them. */
-  hasEyes?: boolean;
+  /** Whether another model can look at pictures in a talk that holds this, so that whoever answers need not see them. */
+  hasEyes?: (policy: ContextPolicy) => boolean;
+  /** Of the messages that wait, those that this answer is not for. */
+  later?: readonly string[];
 }
 
 const strengthIn = (v: unknown): Strength | undefined => STRENGTHS.find((s) => s === v);
@@ -67,7 +69,9 @@ export function gather(r: Reader, o: FactsParts, role: Role, w: Where, wanted: W
   const now = o.clock.now();
   const run = w.runId === undefined ? null : findRun(r, w.runId);
   const said: SaidTo =
-    w.threadId === undefined ? { own: [], labels: NONE, hasPicture: false } : saidTo(r, w.threadId, w.runId);
+    w.threadId === undefined
+      ? { own: [], labels: NONE, hasPicture: false }
+      : saidTo(r, w.threadId, w.runId, wanted.later);
   const parent = run?.parentId === undefined ? null : findRun(r, run.parentId);
   const above = parent === null ? NONE : labelsOf(r, parent.threadId);
   const labels = unionLabels(unionLabels(labelsOf(r, w.threadId), said.labels), above);
@@ -95,7 +99,8 @@ export function gather(r: Reader, o: FactsParts, role: Role, w: Where, wanted: W
   const isEfficient = wanted.isEfficient === true;
   const fit = fitting(candidates, {
     ...{ control, known },
-    needsEyes: wanted.seesPictures === true || (isEfficient && said.hasPicture && wanted.hasEyes !== true),
+    needsEyes:
+      wanted.seesPictures === true || (isEfficient && said.hasPicture && wanted.hasEyes?.(policy) !== true),
     needsVault: isEfficient && w.threadId !== undefined && o.isVaultRead?.(w.threadId) === true,
     tokens: isEfficient ? (last?.tokens ?? 0) : 0,
   });

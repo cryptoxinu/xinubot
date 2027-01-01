@@ -13,7 +13,7 @@ import {
 } from '../../src/model-control/types.ts';
 import type { KnownKind, ModelFacts } from '../../src/models/facts.ts';
 import { type PlanDoor, registerPlanDoor } from '../../src/models/plan-door.ts';
-import type { ModelControl, ModelRef, PlanRuntime, Skipped } from '../../src/models/types.ts';
+import type { ContextPolicy, ModelControl, ModelRef, PlanRuntime, Skipped } from '../../src/models/types.ts';
 import type { Strength } from '../../src/models/vendor-list.ts';
 import { registeringAs } from '../../src/registry.ts';
 import { enrol, newSigner } from '../support/signer.ts';
@@ -67,7 +67,10 @@ interface Set {
   routing?: Routing;
   /** What was chosen for the bot to talk with. Without it the choice is left to the task. */
   chosen?: KnownKind;
-  out?: Skipped[];
+  /** What was chosen for the bot to look at pictures with. */
+  eyes?: KnownKind;
+  /** What stands against a model, whatever a talk holds or for what this one does. */
+  out?: Skipped[] | ((policy: ContextPolicy) => Skipped[]);
   hasLeave?: boolean;
   isVaultRead?: boolean;
   said?: string;
@@ -94,9 +97,10 @@ function bench(t: TestContext, set: Set) {
       })),
     models: (p: string) => known.filter((k) => k.ref.profile === p).map((k) => k.info),
     runtimeOf: (ref: ModelRef) => PLANS[ref.provider] ?? null,
-    choices: (chain: readonly ModelRef[]) =>
+    choices: (chain: readonly ModelRef[], policy: ContextPolicy) =>
       chain.map((ref) => {
-        const skipped = out.find((x) => x.ref.model === ref.model);
+        const against = typeof out === 'function' ? out(policy) : out;
+        const skipped = against.find((x) => x.ref.model === ref.model);
         return { ref, ...(skipped === undefined ? {} : { skipped }) };
       }),
   } as unknown as ModelControl;
@@ -107,9 +111,10 @@ function bench(t: TestContext, set: Set) {
     standing: () => ({ yes: 'named', forAutomatic: false }),
   } as unknown as ModelFacts;
   const choice: Selection = chosen === undefined ? AUTOMATIC : { refs: [refOf(chosen)], mode: 'fixed' };
+  const eyes: Selection | null = set.eyes === undefined ? null : { refs: [refOf(set.eyes)], mode: 'fixed' };
   const places = {
     read: (_: unknown, p: { scope: string; role: Role }) =>
-      p.scope === 'bot' && p.role === 'talk' ? choice : null,
+      p.scope !== 'bot' ? null : p.role === 'talk' ? choice : p.role === 'vision' ? eyes : null,
     ofMessages: () => null,
   } as unknown as Places;
   const model = { ...routing, fallback: [] };
@@ -257,6 +262,61 @@ test('efficient.nobody: a picture that none of them can see goes to none of them
   const chosen = bench(t, { known: blindOnes('plan'), chosen: kind('plan', 'strong') });
   await sendsPicture(chosen);
   assert.deepEqual(names(chosen.own()), ['plan-strong']);
+});
+
+test('efficient.eyes: a model that was chosen for pictures looks for one that sees none only while it can be asked', async (t) => {
+  const eyes = kind('key', 'middle');
+  const blind = blindOnes('plan');
+  const withPicture = async (set: Partial<Set>): Promise<Resolved> => {
+    const x = bench(t, { known: [...blind, eyes], eyes, ...set });
+    await sendsPicture(x);
+    return x.own();
+  };
+  // It can be asked: a small one answers, and has the words of the other one for the picture.
+  assert.equal(names(await withPicture({}))[0], 'plan-small');
+
+  for (const why of ['paused', 'policy'] as const) {
+    const out: Skipped[] = [{ ref: eyes.ref, why, detail: why }];
+    const found = await withPicture({ out });
+    assert.deepEqual([found.outcome, found.chain, found.now], ['not_allowed', [], undefined], why);
+    assert.match(found.why, /no model here that can see the picture\. Nobody else was asked/);
+    // Another one that sees is there for the talk, and answers itself.
+    const able = await withPicture({ out, known: [...blind.slice(0, 2), kind('plan', 'strong'), eyes] });
+    assert.deepEqual(names(able), ['plan-strong'], why);
+  }
+  // At its limit it is waited for, and no blind one goes on without it.
+  const busy = await withPicture({ out: [{ ref: eyes.ref, why: 'cooling', detail: 'busy' }] });
+  assert.ok(!names(busy).some((m) => m.startsWith('plan')), names(busy).join());
+  assert.equal(busy.now, undefined);
+});
+
+test('efficient.eyes: one that sees nothing itself, or that only its own program uses, looks for nobody', async (t) => {
+  const own = kind('blind', 'middle');
+  const plan = bench(t, { known: [...blindOnes('plan'), own], eyes: own });
+  assert.equal(names(plan.own())[0], 'plan-small');
+  await sendsPicture(plan);
+  assert.deepEqual(names(plan.own()), ['blind-middle'], 'it answers itself');
+
+  const none = kind('key', 'middle', { capabilities: [] });
+  const x = bench(t, { known: [...blindOnes('plan'), none], eyes: none });
+  await sendsPicture(x);
+  assert.deepEqual(x.own().chain, []);
+});
+
+test('efficient.eyes: what the talk holds counts for the one that would look too', async (t) => {
+  const eyes = kind('key', 'middle');
+  const out = ({ spaces }: ContextPolicy): Skipped[] =>
+    spaces.includes('personal') ? [{ ref: eyes.ref, why: 'policy', detail: 'not for that space' }] : [];
+  const x = bench(t, { known: [...blindOnes('plan'), eyes], eyes, out });
+  await sendsPicture(x);
+  assert.equal(names(x.own())[0], 'plan-small');
+  x.change(
+    'UPDATE threads SET labels = ? WHERE id = (SELECT thread_id FROM runs WHERE id = ?)',
+    JSON.stringify({ ...NO_LABELS, spaces: ['personal'] }),
+  );
+  const found = x.own();
+  assert.deepEqual([found.outcome, found.chain], ['not_allowed', []]);
+  assert.match(found.why, /can see the picture/);
 });
 
 test('efficient.nobody: a value of the vault goes to none that never gets one, also when there is no other', (t) => {

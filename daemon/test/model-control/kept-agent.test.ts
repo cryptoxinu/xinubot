@@ -330,18 +330,95 @@ test('named.once: a further step of that answer does not take the new message al
   d.script.check();
 });
 
-test('named.once: a model that is named during an answer by another one answers that message, and what follows it', async (t) => {
+test('named.once: a model that is named during an answer by another one answers that message, and not what follows it', async (t) => {
   const clock = new FakeClock();
-  const d = await threeModels(t, [slowly('main', ...DONE), by('grand-1')], { modelClock: clock });
-  const said = [
+  const turns = [slowly('main', ...DONE), by('grand-1'), by('main')];
+  const d = await threeModels(t, turns, { modelClock: clock });
+  const runs = await meanwhile(
+    d,
+    clock,
     'Where should we eat in Rome?',
     `Use grand 1 for this: ${BOAT}`,
-    'It is a small one.',
-  ] as const;
-  await meanwhile(d, clock, ...said);
-  assert.deepEqual(asked(d), ['main', 'grand-1'], why(d));
-  assert.doesNotMatch(heardBy(d, 'main'), /boat|small one/);
-  assert.match(heardBy(d, 'grand-1'), /boat[^]*small one/);
+    'It is a small place.',
+  );
+  assert.deepEqual(asked(d), ['main', 'grand-1', 'main'], why(d));
+  assert.match(heardBy(d, 'grand-1'), /boat/);
+  assert.doesNotMatch(heardBy(d, 'grand-1'), /small place/);
+  assert.deepEqual(runs, ['succeeded', 'succeeded', 'succeeded']);
+  d.script.check();
+});
+
+test('named.queue: of two that wait and name different models each is answered by its own, and by nobody else', async (t) => {
+  const clock = new FakeClock();
+  const turns = [slowly('main', ...DONE), by('grand-1'), by('swift-1'), by('main')];
+  const d = await threeModels(t, turns, { modelClock: clock });
+  // Both wait before the run that answers them has asked anybody, and so does one without a name.
+  const runs = await meanwhile(
+    d,
+    clock,
+    'Where should we eat in Rome?',
+    `Use grand 1 for this: ${BOAT}`,
+    'Use swift 1 for this: what rhymes with Oslo?',
+    'And which tree is the tallest?',
+  );
+  assert.deepEqual(asked(d), ['main', 'grand-1', 'swift-1', 'main'], why(d));
+  assert.match(heardBy(d, 'grand-1'), /boat/);
+  assert.doesNotMatch(heardBy(d, 'grand-1'), /Oslo|tallest/, 'nothing that came after it');
+  assert.match(heardBy(d, 'swift-1'), /Oslo/);
+  assert.doesNotMatch(heardBy(d, 'swift-1'), /tallest/);
+  assert.deepEqual(runs, ['succeeded', 'succeeded', 'succeeded', 'succeeded'], 'each has a run of its own');
+  d.script.check();
+});
+
+test('named.queue: what waits before one with a name is not given to that model', async (t) => {
+  const clock = new FakeClock();
+  const turns = [slowly('grand-1', ...DONE), by('main'), by('swift-1')];
+  const d = await threeModels(t, turns, { modelClock: clock });
+  await meanwhile(
+    d,
+    clock,
+    `Use grand 1 for this: ${BOAT}`,
+    'Where should we eat in Rome?',
+    'Use swift 1 for this: what rhymes with Oslo?',
+  );
+  assert.deepEqual(asked(d), ['grand-1', 'main', 'swift-1'], why(d));
+  assert.doesNotMatch(heardBy(d, 'main'), /Oslo/);
+  d.script.check();
+});
+
+test('named.queue: without a name what waits is answered together, as before', async (t) => {
+  const clock = new FakeClock();
+  const d = await threeModels(t, [slowly('main', ...DONE), by('main')], { modelClock: clock });
+  const runs = await meanwhile(d, clock, 'Where should we eat in Rome?', 'And in Oslo?', 'And in Bern?');
+  assert.deepEqual(asked(d), ['main', 'main'], why(d));
+  assert.match(heardBy(d, 'main'), /Oslo[^]*Bern/);
+  assert.deepEqual(runs, ['succeeded']);
+  d.script.check();
+});
+
+test('named.queue: when the one that was named cannot be had, what waits behind it is answered, without those words', async (t) => {
+  const clock = new FakeClock();
+  const d = await threeModels(t, [slowly('main', ...DONE), by('main')], { modelClock: clock });
+  readsWhatWasLeft(d);
+  const runs = await meanwhile(
+    d,
+    clock,
+    'Where should we eat in Rome?',
+    `Use opus for this: ${BOAT}`,
+    'And where in Oslo?',
+  );
+  assert.deepEqual(runs, ['succeeded', 'failed', 'succeeded'], why(d));
+  // Memory reads what was said with a model of its own choice, and that is no answer.
+  const talked = d.script.seen.filter((s) => nothingToKeep(s) === undefined);
+  assert.deepEqual(
+    talked.map((s) => s.model),
+    ['main', 'main'],
+  );
+  const heard = talked.flatMap((s) => s.blocks.map((b) => b.text ?? '')).join('\n');
+  assert.match(heard, /Oslo/);
+  assert.doesNotMatch(heard, /boat/, 'nobody stands in for the one that was named');
+  const told = d.rows("SELECT blocks FROM messages WHERE blocks LIKE '%You asked for Opus%'");
+  assert.equal(told.length, 1);
   d.script.check();
 });
 

@@ -565,6 +565,8 @@ export interface RunContext {
   resumed?: { ref: string; by: ResumedBy };
   /** Marks them read. Call it inside `commit`. `later`: messages that stay for the run after this one. */
   takeInputs(t: Tx, later?: readonly string[]): InputEvent[];
+  /** These messages stay for the run after this one, also when this one ends before it has read anything. */
+  leaveInputs(t: Tx, later: readonly string[]): void;
   onSteer(fn: () => void): void;
   /** Of a run that works in legs. */
   legs?: Legs;

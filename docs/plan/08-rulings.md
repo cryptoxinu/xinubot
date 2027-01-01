@@ -12231,27 +12231,32 @@ card tests the private reader before replacing it and reminds its operator a wee
 `efficient` gives small work to a small model and hard work to the one that the bot talks with.
 
 1. **Only means only.** It holds for the talk, for writing to others, for background work, pictures, automations and
-   parts of the work that the bot splits off. When that sign-in is gone, signed out, paused, at its limit or shut on this
-   daemon (R-714), the bot says which one it needs and why. No other agent and no paid key is asked. Only `elsewhere`
-   opens the way to what would have answered without `only`. A choice for everyone or for a space does not go past it,
-   and a choice for the bot or a talk that names another agent is refused. A part of the work of such a bot goes to the
-   same bot, or to one that is kept as strictly to the same agent. Any other bot is refused for it (`policy_blocked`,
-   `agent`). A bot that is asked with `consult_bot`, by a handoff or as a guest answers as itself, with its own agent.
+   parts of the work that the bot splits off. When that sign-in is gone, signed out, paused, at its limit or shut on
+   this daemon (R-714), the bot says which one it needs and why. No other agent and no paid key is asked. Only
+   `elsewhere` opens the way to what would have answered without `only`. A choice for everyone or for a space does not
+   go past it, and a choice for the bot or a talk that names another agent is refused. A part of the work of such a bot
+   goes to the same bot, or to one that is kept as strictly to the same agent. Any other bot is refused for it
+   (`policy_blocked`, `agent`). This is asked once more when the work on the part begins: when the owner has changed
+   either bot since, the part ends with the reason and no model is asked (`provider_not_allowed`). A bot that is asked
+   with `consult_bot`, by a handoff or as a guest answers as itself, with its own agent.
 2. **For one message the owner may name another.** "Use opus for this" counts for that message alone. An agent that is
    named and is not connected, not allowed in the space, paused or signed out is not swapped for another: the owner reads
    why, and nothing is asked. This takes the place of R-563 where another one answered. Nobody stands behind the one that
    was named: not at a limit that passes by itself, not when it may not see what the talk holds or cannot see its picture,
-   and not for a part of that answer. The name ends with the message. One that comes while that answer is under way
-   has a run of its own, with the agent of the bot. So has a message that names a model while another one works, with what
-   is said after it.
-3. **Sparing.** The router of R-563 reads in code what the work is: a plain thing to do with a text goes to a small model,
-   and code, a review or what health, money or a right hangs on goes to a strong one. Hard work goes to a company that has
-   a strong model before one that has none. A paid key never takes the work of a plan for it. A model that cannot see a
-   picture, hold the talk or be given a value of the vault in it (R-728) is passed over. When that leaves nobody that
-   Automatic may take, nobody is asked and the owner reads what is missing. With text from outside in the talk nothing
-   moves to another company. What looks after a run, such as a judge, and what is written to other people are never made
-   smaller, whether the owner chose the model or Automatic does. The line under the answer names the model and the
-   reason.
+   and not for a part of that answer. A talk that has grown too long is shortened for it by the named model or by code,
+   and so is what long work writes down between two legs. The name ends with the message. A message that names a model has
+   a run of its own: nothing that waited before it or came after it goes along, whenever it came. When the named one
+   cannot be had, what waits behind it is answered, and the refused words go to no other model with it.
+3. **Sparing.** The router of R-563 reads in code what the work is: a plain thing to do with a text goes to a small
+   model, and code, a review or what health, money or a right hangs on goes to a strong one. Hard work goes to a company
+   that has a strong model before one that has none. A paid key never takes the work of a plan for it. A model that
+   cannot see a picture, hold the talk or be given a value of the vault in it (R-728) is passed over. One that sees no
+   picture is taken for it only while a model that was chosen for pictures can be asked: not one that is paused, at its
+   limit, not allowed for what the talk holds, or of a plan, whose program looks at nothing for another model. When that
+   leaves nobody that Automatic may take, nobody is asked and the owner reads what is missing. With text from outside in
+   the talk nothing moves to another company. What looks after a run, such as a judge, and what is written to other
+   people are never made smaller, whether the owner chose the model or Automatic does. The line under the answer names
+   the model and the reason.
 4. **Plans.** All of R-637 stays. Work without the owner asks a plan only under a signed leave, and a bot that is kept to
    a plan has nobody without one. A part that would need such a leave is refused before it begins.
 5. **Parts of the work.** Three at a time, six in all, depth 1. In long work the six count over all of its legs, which
@@ -12266,5 +12271,5 @@ card tests the private reader before replacing it and reminds its operator a wee
 7. **In the vault's words.** A sign-in behind a model in `BOT.yaml` is no secret, and is let through only as the end of a
    value of `model`. The same signs in a comment, a name or any other text of the file are looked at as all else is.
 
-*Tests:* `kept.*`, `named.*`, `efficient.*`, `bounded.*`, `legs.children`, `owner_later`, `limits.children`,
-`home.settings`, `cli.agent`.
+*Tests:* `kept.*`, `named.*`, `efficient.*`, `bounded.*`, `legs.children`, `legs.named`, `compaction.named`,
+`owner_later`, `limits.children`, `home.settings`, `cli.agent`.

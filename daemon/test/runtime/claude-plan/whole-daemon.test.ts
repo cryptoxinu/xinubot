@@ -781,6 +781,24 @@ test('N25: an over-long history is compacted before the plan lane starts', async
   assert.ok(made[0]?.['compacted_from'] != null, 'the compaction session records which session it shortened');
 });
 
+// R-736: a model that the owner named is asked alone, so nothing of such a turn goes to the model that shortens a talk.
+test('N25: before an answer by a model that was named nobody else is asked to shorten the talk', async (t) => {
+  const d = await planDaemon(t, [answers('ok')]);
+  const thread = await d.thread();
+  const sessions = (): number =>
+    d.rows("SELECT 1 FROM sessions WHERE thread_id = ? AND reason = 'compaction'", thread).length;
+  const answered = async (words: string): Promise<void> => {
+    assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-8).join(''));
+  };
+  for (let n = 1; n <= 6; n++) await answered(`Use main for this: turn ${n}. ${filler(12_000, `q${n}`)}`);
+  assert.equal(sessions(), 0);
+  assert.deepEqual(d.script.seen, [], 'only the program of the plan was asked');
+  // The next one without a name finds the talk as long, and it is shortened.
+  await answered('And now?');
+  assert.ok(sessions() > 0);
+  assert.ok(d.script.seen.length > 0);
+});
+
 /**
  * Crash the plan daemon mid-run and start a fresh one on the SAME data folder (EN-18). A point-in-time snapshot of the
  * live database is taken while the first daemon's turn is still in flight, then the daemon is stopped and the snapshot

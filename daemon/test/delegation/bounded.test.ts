@@ -195,3 +195,50 @@ test('bounded.agent: a part goes to the same bot, to one that is kept to the sam
     assert.deepEqual([parts.at(-1)?.state, parts.at(-1)?.bot], ['succeeded', bot], said);
   }
 });
+
+/** While `isHeld` no run begins, as when the computer has no place for one more. Those at work go on. */
+function holding(x: DelegationTest): { isHeld: boolean } {
+  const now = { isHeld: false };
+  Object.defineProperty(x.h.port('pauseSwitch'), 'isHeld', { get: () => now.isHeld });
+  return now;
+}
+
+test('bounded.agent: a part that still waits is refused when one of the two bots works with another agent by then', async (t) => {
+  const changes: ['primary' | 'research', Routing, 'refused' | 'goes on'][] = [
+    ['research', { only: OTHER }, 'refused'],
+    ['research', {}, 'refused'],
+    // It may go elsewhere as soon as its own agent is out.
+    ['research', { only: ONE, elsewhere: true }, 'refused'],
+    ['primary', { only: OTHER }, 'refused'],
+    // The same sign-in still, or the first bot is free by now.
+    ['research', { only: ITS_BEST }, 'goes on'],
+    ['primary', {}, 'goes on'],
+  ];
+  const x = await delegationLab(t);
+  const starts = holding(x);
+  x.always('primary', () => says('So.'));
+  x.always('research/child', () => says('Rome.'));
+  for (const [bot, routing, what] of changes) {
+    const said = JSON.stringify([bot, routing]);
+    for (const one of ['primary', 'research']) kept(x, one, { only: ONE });
+    const begins = () => {
+      starts.isHeld = true;
+      return calls(part('Rome', { bot: 'research' }));
+    };
+    x.plays('primary', begins, says('Started.'));
+    const before = x.requests('research/child').length;
+    await x.talk(x.chat(), 'Look into Rome.');
+    const child = x.runs("link = 'spawn'").at(-1);
+    assert.deepEqual([child?.state, child?.bot], ['queued', 'research'], said);
+
+    kept(x, bot, routing);
+    starts.isHeld = false;
+    x.e.notify(child?.threadId ?? '');
+    await soon(x, 'the part is over', () => !isActive(x.run(child?.id ?? '').state), 50);
+    await x.quiet();
+    const { state, stateReason } = x.run(child?.id ?? '');
+    const isAsked = x.requests('research/child').length > before;
+    if (what === 'goes on') assert.deepEqual([state, isAsked], ['succeeded', true], said);
+    else assert.deepEqual([state, stateReason, isAsked], ['failed', 'provider_not_allowed', false], said);
+  }
+});

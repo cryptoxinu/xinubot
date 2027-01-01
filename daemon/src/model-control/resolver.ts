@@ -190,6 +190,12 @@ export class Resolver {
     return isLeft && this.#o.facts() !== null ? [{ from: 'set_up', role, choice: AUTOMATIC }] : [];
   }
 
+  /** The messages that this run answers now: one that says itself who is to answer it stands alone. */
+  #workOf(r: Reader, { runId, threadId, space, isNext = false }: Where): AtWork | null {
+    if (runId === undefined || threadId === undefined) return null;
+    const isForOne = (id: string): boolean => this.isForOne(r, id, space);
+    return atWork(r, { id: runId, threadId }, { isNext, isForOne });
+  }
   /**
    * What the owner said for the messages that this run answers now, and for no other: chosen with a tap, or `use opus for
    * this` in their own words. The tap counts more.
@@ -197,13 +203,12 @@ export class Resolver {
   #saidFor(
     r: Reader,
     role: Role,
-    { runId, threadId, space, isNext = false }: Where,
+    w: Where,
   ): { work: AtWork | null; chosen: Selection | null; named: Named | null } {
-    const work =
-      runId === undefined || threadId === undefined ? null : atWork(r, { id: runId, threadId }, { isNext });
+    const work = this.#workOf(r, w);
     if (work === null) return { work, chosen: null, named: null };
     const chosen = this.#o.places.ofMessages(r, work.ids, role);
-    const named = chosen === null && role === 'talk' ? this.#named(r, space, work) : null;
+    const named = chosen === null && role === 'talk' ? this.#named(r, w.space, work) : null;
     return { work, chosen, named };
   }
   #named(r: Reader, space: string, { own, hasPicture }: Pick<AtWork, 'own' | 'hasPicture'>): Named | null {
@@ -224,8 +229,7 @@ export class Resolver {
   resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy } = {}): Resolved {
     const policy = o.policy ?? contextPolicy(NONE, w.space);
     const { work, named } = this.#saidFor(r, role, w);
-    const { ids, since } = work ?? { ids: [], since: 0 };
-    const answers = w.itself === true ? { answers: { ids, since } } : {};
+    const answers = w.itself === true ? { answers: { ids: work?.ids ?? [] } } : {};
     if (named !== null && 'refused' in named)
       return {
         ...{ outcome: 'not_allowed', chain: [], chosen: [], skipped: [], isKept: true, isNamed: true },
@@ -334,8 +338,28 @@ export class Resolver {
       among: (c) => isOf(within, c),
       seesPictures: role === 'vision' || within?.seesPictures === true,
       isEfficient: this.#isSparing(r, role, w),
-      hasEyes: this.layers(r, 'vision', w).length > 0,
+      hasEyes: (policy) => this.#hasEyes(r, w, policy),
+      later: this.#workOf(r, w)?.later ?? [],
     };
+  }
+  /**
+   * Whether a model that was chosen for pictures can be asked for one now, with all that this talk holds. One that is
+   * paused, at its limit or not allowed here is no eyes for a model that sees none, and neither is one of a plan: only the
+   * program of its vendor uses that, and it looks at nothing for another model.
+   */
+  #hasEyes(r: Reader, w: Where, policy: ContextPolicy): boolean {
+    const control = this.#o.control();
+    if (control === null) return false;
+    const { role, chosen, skipped } = this.resolve(r, 'vision', w, { policy });
+    return (
+      role === 'vision' &&
+      chosen.some(
+        (ref) =>
+          seesPictures(control, ref) &&
+          control.runtimeOf(ref) === null &&
+          !skipped.some((s) => speaksFor(ref, s.ref)),
+      )
+    );
   }
   /**
    * Whether this is work of a bot that is to be sparing, and work to spare on: what the run itself does. What looks after

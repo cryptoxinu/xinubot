@@ -42,7 +42,7 @@ import {
   againNote,
   entriesFromRows,
   heardStranger,
-  isLater,
+  leftForLater,
   leftOver,
   orderAgain,
   stoppedNote,
@@ -236,6 +236,9 @@ export class Worker implements RunWorker {
       talk.isNamed === true
         ? { chain: [], wanted: [] }
         : await pickModels('vision', { ...scopeOf(run), isNext });
+    // What waits for a run of its own stays unread, also when this one ends before it has asked anybody.
+    const waiting = this.#leftBy(run, talk.answers);
+    if (waiting.length > 0) ctx.commit((t) => ctx.leaveInputs(t, waiting));
     // The bot is kept to an agent that cannot be had: the owner is told, and nobody else is asked (R-736).
     if (talk.chain.length === 0 && talk.why !== undefined)
       throw new XinuError('provider_not_allowed', talk.why, { bot: run.bot });
@@ -252,7 +255,8 @@ export class Worker implements RunWorker {
     // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
     // summarized notes rather than a raw char-cut (N25/LN-17, LN-27). A compaction session inherits the old one's
     // `fromSeq`, so unread input the reader later picks up is unaffected. Null keeps what was loaded.
-    if (run.lane === 'runtime' && this.#p.compact !== undefined) {
+    // An answer by one that was named is shortened by nobody else: what does not fit is cut when it is handed over.
+    if (run.lane === 'runtime' && talk.isNamed !== true && this.#p.compact !== undefined) {
       const made = await this.#p.compact(ctx, session, history);
       if (made !== null) ({ session, history } = made);
     }
@@ -378,7 +382,8 @@ export class Worker implements RunWorker {
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
     const reader = new Inbox(this.#p, ctx, runtime, {
-      ...{ tail: o.tail, from: o.session.fromSeq, laterOf: this.#laterThan(run, o.talk.answers) },
+      ...{ tail: o.tail, from: o.session.fromSeq },
+      ...{ laterOf: this.#laterThan(run, o.talk.answers), isForOne: this.#forOne(run) },
     });
     o.setReader(() => reader.look());
     /** Whether anything of an earlier turn or of this one has reached the owner, or any tool ran. */
@@ -468,27 +473,29 @@ export class Worker implements RunWorker {
     }
   }
 
-  /**
-   * Which of the messages that wait are not for this run (R-736). What the owner chose for one message ends with its
-   * answer, so whatever comes after the run has begun on that waits for a run of its own. And so does a message that says
-   * itself who is to answer it, while another model is at work. What was said after such a one goes with it.
-   */
-  #laterThan(run: Run, answers: Picked['answers']): LaterOf {
-    if (answers === undefined) return () => [];
-    const { ids, since } = answers;
+  /** Whether a message says itself who is to answer it. It is asked at every look, and a message does not change. */
+  #forOne(run: Run): ForOne {
     const known = new Map<string, boolean>();
-    const isForOne = (r: Pick<Tx, 'prepare'>, id: string): boolean => {
+    return (r, id) => {
       const said = known.get(id) ?? this.#p.choice()?.isForOne(r, id, run.space) ?? false;
       known.set(id, said);
       return said;
     };
-    return (r, waiting) => {
-      const others = waiting.filter((id) => !ids.includes(id));
-      const from = others.findIndex(
-        (id) => isForOne(r, id) || (since !== undefined && isLater(r, run.id, id, since)),
-      );
-      return from < 0 ? [] : others.slice(from);
-    };
+  }
+  /**
+   * Which of the messages that wait are not for this run (R-736). One that says itself who is to answer it has a run of its
+   * own, with nothing that was said before it or after it.
+   */
+  #laterThan(run: Run, answers: Picked['answers']): LaterOf {
+    if (answers === undefined) return () => [];
+    const isForOne = this.#forOne(run);
+    return (r, waiting) => leftForLater(waiting, answers.ids, (id) => isForOne(r, id));
+  }
+  #leftBy(run: Run, answers: Picked['answers']): string[] {
+    return this.#p.store().readTx((r) => {
+      const waiting = unread(r, run, undefined).flatMap((u) => (u.isMessage === true ? [u.id] : []));
+      return this.#laterThan(run, answers)(r, waiting);
+    });
   }
 
   /** Passes on what a turn tells, and gives its last event. */
@@ -943,6 +950,7 @@ const BY_ITSELF = 'This goes on by itself as soon as one answers.';
 
 /** Of the messages that wait, in their order, those that are for the next run. */
 type LaterOf = (r: Pick<Tx, 'prepare'>, waiting: readonly string[]) => string[];
+type ForOne = (r: Pick<Tx, 'prepare'>, messageId: string) => boolean;
 /** Hands the runtime what has come for a run, and marks it read when the runtime has kept it. */
 class Inbox {
   readonly #p: { store: WorkerParts['store']; labels: LabelStore };
@@ -953,6 +961,7 @@ class Inbox {
   /** The newest step of the conversation when the run was taken up, and the event with which that begins. */
   readonly #old: { tail: Tail | null; from: number };
   readonly #laterOf: LaterOf;
+  readonly #isForOne: ForOne;
   /** What the runtime has and nobody has marked yet. */
   #given = new Set<string>();
   /** The next step is the first of the run. */
@@ -962,7 +971,7 @@ class Inbox {
     p: Pick<WorkerParts, 'store' | 'labels'>,
     ctx: RunContext,
     runtime: AgentRuntime,
-    { laterOf, ...old }: { tail: Tail | null; from: number; laterOf: LaterOf },
+    { laterOf, isForOne, ...old }: { tail: Tail | null; from: number; laterOf: LaterOf; isForOne: ForOne },
   ) {
     this.#p = p;
     this.#ctx = ctx;
@@ -971,6 +980,7 @@ class Inbox {
     this.#runtime = runtime;
     this.#old = old;
     this.#laterOf = laterOf;
+    this.#isForOne = isForOne;
   }
 
   /** What is for this run. `later`: the messages that are not. */
@@ -1005,9 +1015,14 @@ class Inbox {
     const { tail, from } = this.#old;
     const { threadId } = this.#run;
     const after = Math.max(from, tail?.step.through ?? 0);
+    // What it has taken itself before it began anew is its own, and so is an order that the owner has it take up again.
+    const own = [this.#run.id, ...(takesUp(this.#run) ? [this.#run.rootId] : [])];
     return [
       ...(tail?.stopped === true ? [stoppedNote()] : []),
-      ...leftOver(r, { threadId, after, since: Math.max(from, workedFrom(r, threadId, tail?.runId)) }),
+      ...leftOver(r, {
+        ...{ threadId, after, since: Math.max(from, workedFrom(r, threadId, tail?.runId)) },
+        isForOther: ({ id, runId }) => !own.includes(runId) && this.#isForOne(r, id),
+      }),
       ...(this.#run.source === 'owner' ? [] : taskOf(r, this.#run)),
       ...(takesUp(this.#run) ? [againNote()] : []),
     ];

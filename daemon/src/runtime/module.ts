@@ -89,6 +89,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const pickModels = modelPicker({
         ...{ store, sources, control, choice },
         leaveCovers: (run, account) => planLeaves.probe(run, account),
+        roster: () => h.optional('roster'),
       });
       h.provide('pickModels', pickModels);
       const resolveModels = modelResolver(pickModels);
