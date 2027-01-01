@@ -9,6 +9,7 @@ import type {
   Page,
   Request,
   Response,
+  WebSocket as OpenLine,
 } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
@@ -42,15 +43,21 @@ import { LeftAlone } from './left-alone.ts';
 import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
   Finder,
+  type Held,
   LED_ON,
   ONLY_ASKS,
   type PressRequest,
   type Sending,
+  addressIn,
   answerTo,
   answersOf,
   contentOf,
   flat,
+  goesToCase,
   isRepeated,
+  isRequest,
+  namesOther,
+  saysWhole,
   tells,
   withoutHeld,
 } from './requests.ts';
@@ -59,11 +66,13 @@ import {
   type RawControl,
   type RawField,
   type RawMoney,
+  type RawPlace,
   controlAt,
   cover,
   coverWhole,
   formAround,
   isMet,
+  isSeenByAnyone,
   maybeClosed,
   readAround,
   readControl,
@@ -72,8 +81,10 @@ import {
   readMoney,
   readFocus,
   readSignIn,
+  stopLines,
   stopSending,
   uncover,
+  watchPlaces,
 } from './in-page.ts';
 import { CODE_WORDS } from './login-in-page.ts';
 import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
@@ -89,6 +100,8 @@ const OPEN_MS = 30_000;
 const ACT_MS = 15_000;
 /** With less than this left nothing is given to the page any more: it could not say what became of it. */
 const LEAST_MS = 2000;
+/** So long after its press a message of a chat is on its way: longer than anybody waits to see it there. */
+const SAYING_MS = 15_000;
 /** For so long a control may be out of reach after the last look at the page. Then the page is looked at once more. */
 const AT_ONCE_MS = 500;
 /** Until then what a page loads by itself after it has opened counts to it. */
@@ -102,6 +115,12 @@ const MOST_STEPS = 20;
 const MOST_STRAYS = 10;
 const SENDS_ITSELF =
   'the page sends its form when this field is filled in, and it was not let: the owner fills it in by hand';
+const SENDS_WRITTEN =
+  'the page sends what is written there before anybody has pressed its button, and it was not let: the owner writes there by hand';
+const HAS_LINE =
+  'the page talks through a line that stays open, and nobody can hold back what goes through it: the owner writes there by hand';
+/** What is shorter stands in every other address by chance, so nobody looks for it in one (`Finder`). */
+const LEAST_FOUND = 4;
 const IN_THE_WAY =
   'something lies over this button, as a notice about cookies does: only the owner can put it away in the page';
 /** How often it is looked whether the site has answered what a press sent. */
@@ -128,6 +147,11 @@ export interface Holding {
   signal?: AbortSignal;
   /** A new password may be typed. */
   makesAccount?: true;
+  /**
+   * It is the window of a chat: not a word leaves it before the very press that sends it, and then only to the case with one
+   * of these numbers.
+   */
+  talks?: readonly string[];
 }
 interface Known {
   line: Line;
@@ -144,6 +168,8 @@ interface Look {
   /** What it asks and says as a whole. */
   page: PageFacts;
   challenge: ChallengeSeen | null;
+  /** How many checks for a person somebody could see. */
+  checks: number;
   refusal: RefusalSeen | null;
   /** Something stands there that the outline does not hold. */
   hasUnread: boolean;
@@ -193,6 +219,12 @@ const noPicture = (): XinuError =>
 const stale = (): XinuError =>
   new XinuError('stale_reference', 'the page has changed since then: take a new snapshot');
 const originOf = (url: string): string => URL.parse(url)?.origin ?? 'null';
+/** It is a check for a person, or stands inside one. */
+function isInCheck(frame: Frame): boolean {
+  for (let at: Frame | null = frame; at !== null; at = at.parentFrame())
+    if (isChallengeFrame(at.url())) return true;
+  return false;
+}
 export const siteOf = (url: string): string => (URL.parse(url)?.hostname ?? '').replace(/^www\./, '');
 /** One host, or one below the other, as `api.example.com` is below `www.example.com`. */
 export const isOneSite = (a: string, b: string): boolean =>
@@ -226,19 +258,38 @@ export class Tab {
   #finder = new Finder([]);
   /** The same with what is too short to be looked for, as it would stand behind an address. */
   #short: ReadonlySet<string> = new Set();
+  /** What is written in a chat now, until its button is pressed. */
+  #written = { finder: new Finder([]), short: new Set<string>() };
   /** Where the page wanted to send it, and was not let. */
   #strayed: Strayed | null = null;
   /** Something of the last press has left the page that can have been the form. */
   #isOut = false;
   /** What of the form has left the page at the last press, and what was held back because it had left already. */
   readonly #gone = new Set<string>();
-  #held: Pick<Going, 'url' | 'method'>[] = [];
+  #held: Held[] = [];
+  /** In a chat: the one request of the last press that was let go with the message. */
+  #message: Pick<Going, 'url' | 'method' | 'body'> | null = null;
+  /** Another one was to take it to another address, and was held back. */
+  #isElsewhere = false;
+  /** The numbers of the case that the owner has signed for. A message goes to no other. */
+  #cases: readonly string[] = [];
+  /** The page wanted to send the message in another way than to that case. From there on it sends none by this press. */
+  #isAstray = false;
+  /** When the message of a chat was sent, by the clock that nobody sets. */
+  #saidAt: number | null = null;
   /** The page wanted to send its form while a field was filled in, and was not let. */
   #sentItself = false;
   /** Whom the form may reach. */
   #to: readonly string[] = [];
   /** In each document: what lets no form be sent while its fields are filled in. */
   readonly #stops = new Map<Frame, JSHandle<ReturnType<typeof stopSending>>>();
+  /** The same for the lines that a page could open to whoever it likes, while somebody writes in a chat. */
+  readonly #lineStops = new Map<Frame, JSHandle<ReturnType<typeof stopLines>>>();
+  /** What tells the pieces of each document apart, and the number of that document. */
+  readonly #places = new Map<Frame, { by: JSHandle<ReturnType<typeof watchPlaces>>; no: number }>();
+  #watched = 0;
+  /** The lines that stand open. What goes through them no guard ever sees. */
+  readonly #lines = new Set<OpenLine>();
   #dialog: { type: string; message: string } | null = null;
 
   private constructor(page: Page, p: TabParts, guard: Guard) {
@@ -246,8 +297,9 @@ export class Tab {
     page.on('dialog', (d) => void this.#dismiss(d));
     page.on('framenavigated', (f) => {
       if (f === page.mainFrame()) this.#documents += 1;
-      // What stood in a frame that has gone on is not what was judged either.
-      this.#look = null;
+      // What stood in a frame that has gone on is not what was judged either. In a check for a person that was seen already
+      // nothing is ever judged or touched, and those load themselves anew as they like.
+      if (this.#look?.challenge == null || !isInCheck(f)) this.#look = null;
     });
     page.on('request', (q) => this.#noteSent(q));
     page.on('response', (r) => this.#note(r));
@@ -256,14 +308,16 @@ export class Tab {
       if (sent !== undefined) sent.isOver = true;
     });
     // What goes through a line that stays open is held back by nobody, and has no answer that could be told.
-    page.on('websocket', (line) =>
+    page.on('websocket', (line) => {
+      this.#lines.add(line);
+      line.on('close', () => this.#lines.delete(line));
       line.on('framesent', ({ payload }) => {
         this.#isOut = true;
         const url = URL.parse(line.url());
         if (this.#guard.isHeld && url !== null && !this.#to.includes(url.origin.replace(/^ws/, 'http')))
           if (this.#finder.isIn('', String(payload))) this.#stray(url);
-      }),
-    );
+      });
+    });
   }
 
   static async on(page: Page, p: TabParts): Promise<Tab> {
@@ -417,12 +471,13 @@ export class Tab {
   #begins(): void {
     [this.#sent, this.#form, this.#strayed] = [[], null, null];
     [this.#isOut, this.#sentItself, this.#held] = [false, false, []];
+    [this.#message, this.#isElsewhere, this.#saidAt, this.#isAstray] = [null, false, null, false];
     this.#gone.clear();
   }
   /** Nobody fills in a form here any more, so nothing that leaves the page is held back. */
   async letGo(): Promise<void> {
     [this.#keeps, this.#finder, this.#short, this.#to] = [[], new Finder([]), new Set(), []];
-    await this.#freeForms();
+    await Promise.all([this.#freeForms(), this.#end(this.#lineStops)]);
     await this.#guard.letGo();
   }
   /** It wanted to open another window, which nobody can watch. */
@@ -512,8 +567,9 @@ export class Tab {
       .filter((l) => l.frame === null || !guarded.has(l.frame))
       .map((line) => ({ line, text: shown(clean(line, known.get(line.ref ?? ''))) }));
     const challenge = this.#challengeIn(frames, guarded, documents.said);
+    const checks = await this.#checksSeen();
     return {
-      ...{ id: randomUUID(), known, rows, money, page: about, guarded, hasUnread, challenge },
+      ...{ id: randomUUID(), known, rows, money, page: about, guarded, hasUnread, challenge, checks },
       refusal: challenge === null ? refusalIn(this.#status(), documents.said[0]?.text ?? '') : null,
       frames: new Map([...frames].flatMap(([ref, f]) => (f === null ? [] : [[ref, originOf(f.url())]]))),
     };
@@ -721,44 +777,63 @@ export class Tab {
    * Does it. Whoever calls has judged it, and has what is asked for in hand. `again` looks once more when the pointer is
    * there and before anything is pressed. An error with `applied: false` proves that the page was given nothing; after
    * any other one it may have taken it. `to`: the origins that what stands in the form may go to, and no other. Without
-   * `sends` nothing that this act touches may send the form.
+   * `sends` nothing that this act touches may send the form. `talks`: also with it nothing of what is written leaves before
+   * the press itself, and nothing is written where that cannot be held; and the press sends it to that case alone.
    */
   async act(
     snapshotId: string,
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
-    { to, sends, signal, bankCheck, makesAccount }: Holding = {},
+    { to, sends, signal, bankCheck, makesAccount, talks }: Holding = {},
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
     sent?: Sent;
   }> {
-    if (this.#look?.id !== snapshotId) throw stale();
+    // Here the page was given nothing yet, and the error says so.
+    if (this.#look?.id !== snapshotId) throw notGiven(stale(), false);
     const look = this.#look;
-    if ('ref' in a && a.ref !== undefined) this.#at(snapshotId, a.ref);
+    try {
+      if ('ref' in a && a.ref !== undefined) this.#at(snapshotId, a.ref);
+    } catch (e) {
+      throw notGiven(e, false);
+    }
     const target = 'ref' in a && a.ref !== undefined ? this.page.getByRef(a.ref) : null;
     const [documents, before] = [this.#documents, this.#before];
     this.#dialog = null;
     this.#guard.take();
-    if (SENDS.has(a.kind)) this.#begins();
-    this.#sentItself = false;
     const isFilling = to !== undefined && sends !== true;
+    const isTalk = talks !== undefined && to !== undefined;
+    this.#cases = talks ?? [];
+    // In a chat the page may have tried it since the message was written.
+    const hasTried = isTalk && !isFilling && (await this.#hasSentItself());
+    if (SENDS.has(a.kind)) this.#begins();
+    this.#sentItself = hasTried;
+    let isPressed = false;
     const end = this.#p.clock.elapsed() + ACT_MS;
     // Zero would be no limit at all for the library.
     const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
     try {
-      await this.#reach(a, target, look, left, makesAccount === true);
+      if (isTalk) this.#keepIn(a);
+      if (!isTalk) await this.#reach(a, target, look, left, makesAccount === true);
       if (to !== undefined) {
         this.#to = to;
-        const bank = sends === true && a.kind === 'click' ? bankCheck : undefined;
+        // A bank asks at a checkout alone. In a chat nothing of the kind is let through.
+        const bank = sends === true && a.kind === 'click' && !isTalk ? bankCheck : undefined;
         await this.#guard.hold(
-          (r) => this.#mayGo(r, isFilling, signal?.aborted ? undefined : bank),
+          (r) =>
+            isTalk && !isPressed
+              ? this.#staysHere(r)
+              : this.#mayGo(r, isFilling, isTalk, signal?.aborted ? undefined : bank),
           bank !== undefined,
         );
+        if (isTalk) await this.#holdLines();
         if (isFilling) await this.#holdForms();
         else if (signal === undefined) await this.#freeForms();
       }
+      // The pointer alone can make a page send what stands in it, so in a chat all of it is held before.
+      if (isTalk) await this.#reach(a, target, look, left, makesAccount === true);
     } catch (e) {
       throw notGiven(e, this.page.isClosed());
     }
@@ -768,6 +843,7 @@ export class Tab {
         // Whoever allows it is asked last, so nothing is waited for between that and the press.
         if (isSigned && target !== null) await this.#placeOf(target);
         if (CHANGES.has(a.kind)) await again();
+        if (isTalk) await this.#requireHeld();
         if (isFilling && target !== null && 'ref' in a) await this.#requireQuiet(a.ref ?? '');
         if (left() < LEAST_MS) throw new XinuError('tool_failed', NOT_USABLE);
       } catch (e) {
@@ -781,9 +857,11 @@ export class Tab {
         this.#finder = new Finder(this.#keeps);
         this.#short = new Set([...this.#short, ...(form?.all ?? []), ...typed]);
       }
+      if (isTalk && !isFilling) this.#saidAt = this.#p.clock.elapsed();
       if (!isSigned || target === null) {
         this.#isPressing = SENDS.has(a.kind);
-        return this.#do(a, target, look, files, left);
+        isPressed = !isFilling;
+        return this.#do(a, target, look, files, left, isTalk);
       }
       const at = await this.#placeOf(target);
       // A checkout keeps the hold through the last check of the bill and the button.
@@ -793,6 +871,7 @@ export class Tab {
       }
       if (signal?.aborted) throw new EffectNotApplied();
       this.#isPressing = true;
+      isPressed = true;
       // What the press leads to is waited for below.
       const late = (): Error => new Error('Timeout: the page did not answer the press');
       await withDeadline(this.#p.clock, left(), this.page.mouse.click(at.x, at.y), late);
@@ -817,8 +896,10 @@ export class Tab {
     const changed = await this.#answered(documents, before, left).finally(() => (this.#isPressing = false));
     const { refused } = this.#guard.take();
     if (refused !== null) throw blocked(refused);
+    if (isTalk && isFilling && (await this.#hasLine()))
+      throw new XinuError('tool_failed', HAS_LINE, { applied: 'unknown', because: HAS_LINE });
     if (isFilling && (await this.#hasSentItself()))
-      throw new XinuError('policy_blocked', SENDS_ITSELF, { sendsItself: true });
+      throw new XinuError('policy_blocked', isTalk ? SENDS_WRITTEN : SENDS_ITSELF, { sendsItself: true });
     if (a.kind !== 'scroll' && a.kind !== 'hover' && this.#look === look) await this.#again(look);
     // It is set by the page while the act runs, which the compiler does not see.
     const dialog = this.#dialog as { type: string; message: string } | null;
@@ -855,11 +936,23 @@ export class Tab {
   // While a form is filled in and sent.
 
   /** Whether this may leave the page: what stands in the form goes to nobody who is not on the sheet. */
-  #mayGo(r: Going, isFilling: boolean, bankCheck?: Holding['bankCheck']): boolean | 'challenge' {
+  #mayGo(
+    r: Going,
+    isFilling: boolean,
+    isTalk: boolean,
+    bankCheck?: Holding['bankCheck'],
+  ): boolean | 'challenge' {
     const url = URL.parse(r.url);
     if (url === null || !/^https?:$/.test(url.protocol)) return true;
     const onlyAsks = ONLY_ASKS.has(r.method);
-    const holds = this.#finder.isIn(r.url, r.body);
+    const isSaying = isTalk && this.#isSaying;
+    const takes = isTalk && this.#takesWritten(r);
+    // The browser asks so before a message to another origin. Its address could take the message along, so none is let go.
+    if (r.method === 'OPTIONS' && (isSaying || takes)) {
+      this.#isAstray ||= this.#message === null;
+      return false;
+    }
+    const holds = takes || this.#finder.isIn(r.url, r.body);
     if (this.#to.includes(url.origin)) {
       // A page that goes on by itself with what stands in it has sent its form.
       const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || tells(r.url, this.#short, this.url));
@@ -867,6 +960,7 @@ export class Tab {
         this.#sentItself = true;
         return false;
       }
+      if (isTalk && !this.#isOnly(r, takes)) return false;
       if (!onlyAsks && !isFilling && (r.isDocument || holds) && this.#isAgain(r)) return false;
       if (!onlyAsks || holds || r.isTop) this.#isOut = true;
       return true;
@@ -891,9 +985,128 @@ export class Tab {
     const isUnread = r.hasBody && r.body === undefined;
     // Whoever only counts visitors gets nothing either, and that says nothing of the form.
     const isForm = holds || isUnread || (r.isDocument && !onlyAsks);
-    if (!isForm && (onlyAsks || isOfSite)) return true;
+    const mayPass =
+      isTalk && r.isLedOn ? onlyAsks && this.#isLedRight(r, takes) : !isSaying && (onlyAsks || isOfSite);
+    if (!isForm && mayPass) return true;
     if (isForm) this.#stray(url);
     return false;
+  }
+  /** Whether a request takes along what is written in the chat, as far as code can read it. */
+  #takesWritten(r: Going): boolean {
+    const { finder, short } = this.#written;
+    return finder.isIn(r.url, r.body) || saysWhole(r.url, r.body, short);
+  }
+  /** A message is on its way. */
+  get #isSaying(): boolean {
+    return this.#saidAt !== null && this.#p.clock.elapsed() - this.#saidAt < SAYING_MS;
+  }
+  /**
+   * One press sends one message, and the owner's signature counts it once: whatever else is to take it along stays here, also
+   * under another number or to another address. While it is on its way nothing else leaves either, not even what only asks,
+   * since nobody can say that it is not the same message in other signs; and what nobody can read is not sent at all. The one
+   * that goes has to name the case that was signed for. A site that leads it on asks for it again itself, for that case alone.
+   */
+  #isOnly(r: Going, takes: boolean): boolean {
+    if (r.isLedOn) return this.#isLedRight(r, takes);
+    const { url, method, body } = r;
+    const it = { url, method, ...(body === undefined ? {} : { body }) };
+    if (!takes) {
+      const isUnread = r.hasBody && body === undefined;
+      if (!this.#isSaying && !isUnread) return true;
+      this.#held = [...this.#held, { ...it, isNew: true }];
+      return false;
+    }
+    const first = this.#message;
+    const isIts = goesToCase(it, this.#cases);
+    if (first === null) {
+      this.#isAstray ||= !isIts;
+      if (this.#isAstray) this.#held = [...this.#held, { ...it, isNew: true }];
+      else this.#message = it;
+      return !this.#isAstray;
+    }
+    const isNew = first.url !== url || first.method !== method || first.body !== body;
+    this.#held = [...this.#held, { ...it, isNew }];
+    this.#isElsewhere ||= !isIts || first.method !== method || addressIn(first.url) !== addressIn(url);
+    return false;
+  }
+  /**
+   * Whether the site leads a request on to where it may go. With the message in it, it has to name the signed case there as
+   * well; without, it only names no other one. The site has had the message by then, so nobody can say what became of it.
+   */
+  #isLedRight({ url, method, body: said }: Going, takes: boolean): boolean {
+    const onlyAsks = ONLY_ASKS.has(method);
+    // It takes the same body along, also where Chrome does not tell it once more. One that only asks takes none.
+    const body = said ?? (onlyAsks ? undefined : this.#message?.body);
+    const isIts =
+      takes || !onlyAsks
+        ? goesToCase({ url, ...(body === undefined ? {} : { body }) }, this.#cases)
+        : !namesOther({ url }, this.#cases);
+    this.#isElsewhere ||= !isIts;
+    return isIts;
+  }
+  /** Nobody has seen that the message left once and that the site has answered it. What the page shows proves nothing. */
+  get #isUntold(): boolean {
+    if (this.#saidAt === null) return false;
+    const it = this.#message;
+    if (it === null || this.#isElsewhere) return true;
+    // Of a beacon or a picture that takes it along no answer comes, so it is not among these.
+    const sent = this.#sent.find(({ request: q }) => isRequest(q, it));
+    return sent?.isOver !== true || sent.status === null || sent.status >= 400;
+  }
+  /** What is to be written in a chat is known before the page is given any of it, so that no request can carry it off. */
+  #keepIn(a: BrowserAct): void {
+    if (a.kind !== 'type') return;
+    const text = flat(a.text);
+    this.#written = { finder: new Finder([text]), short: new Set(text.length < LEAST_FOUND ? [text] : []) };
+  }
+  /**
+   * Of a chat, until the very press that sends a message: nothing is sent to anybody, and what takes the message along, or
+   * does not say what it takes, was the page sending it by itself.
+   */
+  #staysHere(r: Going): boolean {
+    const url = URL.parse(r.url);
+    if (url === null || !/^https?:$/.test(url.protocol)) return true;
+    const { finder, short } = this.#written;
+    const onlyAsks = ONLY_ASKS.has(r.method);
+    const isUnread = r.hasBody && r.body === undefined;
+    const isIt = isUnread || finder.isIn(r.url, r.body) || tells(r.url, short, this.url);
+    const leaves = r.isTop || (r.isDocument && !onlyAsks);
+    if (isIt || leaves) this.#sentItself = true;
+    return !isIt && !leaves && onlyAsks;
+  }
+  /** Where this cannot be held, or was tried already, nothing is written and nothing is pressed. */
+  async #requireHeld(): Promise<void> {
+    if (await this.#hasLine()) throw new XinuError('policy_blocked', HAS_LINE, { sendsItself: true });
+    if (await this.#hasSentItself())
+      throw new XinuError('policy_blocked', SENDS_WRITTEN, { sendsItself: true });
+  }
+  /** Whoever stands at the other end of a line that is open, or that a worker of the page could have, which nobody sees. */
+  async #linesNow(): Promise<string[]> {
+    const tried = await Promise.all(
+      [...this.#lineStops].map(async ([f, h]) =>
+        ((await this.#soon(h.evaluate((x) => x.tried()))) ?? 0) > 0 ? [originOf(f.url())] : [],
+      ),
+    );
+    const open = [...this.#lines].filter((l) => !l.isClosed());
+    const all = [...open, ...this.page.workers()].map((x) => originOf(x.url()).replace(/^ws/, 'http'));
+    return unique([...all, ...tried.flat()]).toSorted();
+  }
+  async #hasLine(): Promise<boolean> {
+    return (await this.#linesNow()).length > 0;
+  }
+  /** From now on no document of the page opens a line, until the page is let go. */
+  async #holdLines(): Promise<void> {
+    await Promise.all(
+      this.page.frames().map(async (f) => {
+        if (isInCheck(f)) return;
+        const there = this.#lineStops.get(f);
+        // It went with its document.
+        if (there !== undefined && (await this.#soon(there.evaluate((x) => x.tried()))) !== null) return;
+        const stop = await this.#soon(f.evaluateHandle(stopLines));
+        if (stop !== null) this.#lineStops.set(f, stop);
+        else if (!f.isDetached()) throw new XinuError('tool_failed', NOT_USABLE);
+      }),
+    );
   }
   /**
    * The page sends its form once more with the same in it, as one does that has two listeners for its button: the owner has
@@ -931,9 +1144,12 @@ export class Tab {
       }),
     );
   }
-  async #freeForms(): Promise<void> {
-    const all = [...this.#stops.values()];
-    this.#stops.clear();
+  #freeForms(): Promise<void> {
+    return this.#end(this.#stops);
+  }
+  async #end(stops: Map<Frame, JSHandle<{ end: () => void }>>): Promise<void> {
+    const all = [...stops.values()];
+    stops.clear();
     await Promise.all(
       all.map(async (h) => {
         await this.#soon(
@@ -982,6 +1198,13 @@ export class Tab {
 
   #checks(): Frame[] {
     return this.page.frames().filter((f) => isChallengeFrame(f.url()));
+  }
+  /** Those that somebody sees. A service keeps another one ready beside them, which counts once it is shown. */
+  async #checksSeen(): Promise<number> {
+    const all = await Promise.all(
+      this.#checks().map((f) => this.#soon(f.frameElement().then((el) => el.evaluate(isSeenByAnyone)))),
+    );
+    return all.filter((isSeen) => isSeen !== false).length;
   }
   async #isInCheck(): Promise<boolean> {
     const all = await Promise.all(this.#checks().map((f) => this.#soon(f.evaluate('document.hasFocus()'))));
@@ -1043,6 +1266,7 @@ export class Tab {
     look: Look,
     files: readonly string[],
     left: () => number,
+    isTalk = false,
   ): Promise<void> {
     const { keyboard, mouse } = this.page;
     if (a.kind === 'scroll') {
@@ -1069,6 +1293,8 @@ export class Tab {
       case 'select':
         return void (await target.selectOption(a.values, { timeout: left() }));
       case 'type':
+        // At once, so that no first half of it is ever there for a page to send.
+        if (isTalk) return target.fill(a.text, { timeout: left() });
         await this.#type(a.text, a.replace === true, target, raw, left);
         // Nobody can read it later, so it is looked at here whether the page took it as it is.
         if (raw?.isSecret === true && (await target.inputValue({ timeout: left() })) !== a.text)
@@ -1353,6 +1579,10 @@ export class Tab {
     const frames = await this.#framesOf(
       [...look.frames.keys()].map((ref) => ({ role: 'iframe', ref }) as Line),
     );
+    // One that was passed can have run out since, and another one can have come up.
+    const guarded = new Set([...frames].flatMap(([r, f]) => (isChallengeFrame(f?.url() ?? '') ? [r] : [])));
+    const found = this.#challengeIn(frames, guarded, documents.said);
+    const hasMore = (await this.#checksSeen()) > look.checks;
     await Promise.all(
       [...look.known].map(async ([ref, k]) => {
         const { frame } = k.line;
@@ -1365,6 +1595,8 @@ export class Tab {
     );
     if (this.#look !== look) throw stale();
     look.money = money;
+    look.guarded = new Set([...look.guarded, ...guarded]);
+    look.challenge = hasMore ? { kind: 'embedded', ...found, solved: false } : found;
     return this.#formOf(look, documents);
   }
   #moneyOf({ said, unread }: { said: RawMoney[]; unread: number }): PaymentFacts {
@@ -1418,6 +1650,9 @@ export class Tab {
         return { f, all, within: asks ? await this.#formsAround(f) : [] };
       }),
     );
+    const asking = framed.filter(({ all }) => all.some((w) => w.shown > 0));
+    const visit = await this.#visitOf(asking.length > 0 ? asking : framed);
+    const lines = await this.#linesNow();
     const chosen = chosenOf(
       framed.flatMap(({ f, all, within }) => {
         const origin = originOf(f.url());
@@ -1452,6 +1687,8 @@ export class Tab {
       (u) => originOf(u) === this.origin,
     );
     const signIn = await this.asksToSignIn();
+    const isOne = fields.filter((f) => f.visible && f.isOff !== true && f.inputType !== 'file').length === 1;
+    const places = isOne ? await this.#placesIn(documents.length === 0 ? [this.origin] : documents) : null;
     const forms = known.flatMap(([, k]) => k.facts?.form ?? []);
     const texts = said.map((d) => d.text);
     return {
@@ -1464,6 +1701,11 @@ export class Tab {
       ...(steps.length === 0 ? {} : { steps: steps.slice(0, MOST_STEPS) }),
       ...(look.challenge === null ? {} : { challenge: look.challenge }),
       ...(signIn === null ? {} : { signIn }),
+      ...(visit === null ? {} : { visit }),
+      ...(places === null ? {} : { places }),
+      ...(lines.length === 0 ? {} : { lines }),
+      ...(this.#isUntold ? { isUntold: true as const } : {}),
+      ...(this.#isAstray ? { isAstray: true as const } : {}),
       count: sum(chosen.parts.map((w) => w.carries.filter((c) => !c.isKept).length)),
       text: said
         .map((d) => d.text)
@@ -1482,6 +1724,38 @@ export class Tab {
       money: moneyLines(texts),
       ...{ said: this.#saidBy(said), ...this.#answerToForm },
     };
+  }
+  /** Which documents these are: when each of them was begun, which no other one has. Null: one of them does not say it. */
+  async #visitOf(all: readonly { f: Frame }[]): Promise<string | null> {
+    const begun = await Promise.all(
+      all.map(({ f }) => this.#soon(f.evaluate<number>('performance.timeOrigin'))),
+    );
+    return begun.length === 0 || begun.includes(null) ? null : begun.map(String).toSorted().join(' ');
+  }
+  /** The pieces that these documents are made of. Null: one of them does not say it, or has too many. */
+  async #placesIn(origins: readonly string[]): Promise<RawPlace[] | null> {
+    for (const f of this.#places.keys()) if (f.isDetached()) this.#places.delete(f);
+    const frames = this.page.frames().filter((f) => origins.includes(originOf(f.url())));
+    const all = await Promise.all(
+      frames.map(async (f) => {
+        const there = this.#places.get(f);
+        const known = there === undefined ? null : await this.#soon(there.by.evaluate((x) => x.now()));
+        if (there !== undefined && known !== null) return { no: there.no, known };
+        // It went with its document, and in the next one everything is counted anew.
+        const by = await this.#soon(f.evaluateHandle(watchPlaces));
+        if (by === null) return null;
+        this.#watched += 1;
+        const no = this.#watched;
+        this.#places.set(f, { by, no });
+        const now = await this.#soon(by.evaluate((x) => x.now()));
+        return now === null ? null : { no, known: now };
+      }),
+    );
+    const said = all.filter((x) => x !== null).filter((x) => x.known.length > 0);
+    if (said.length < all.length) return null;
+    return said.flatMap(({ no, known }) =>
+      known.map((x) => (x.n.startsWith('@') ? x : { ...x, n: `${no}.${x.n}` })),
+    );
   }
   /** The forms in which this frame stands, in the document around it and in those around that. Null: nobody can say it. */
   async #formsAround(frame: Frame): Promise<PlaceOf[] | null> {
@@ -1597,6 +1871,7 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
     ...(f.maxLength < 0 ? {} : { maxLength: f.maxLength }),
     ...(f.pattern === '' ? {} : { pattern: f.pattern }),
     ...(f.accept === '' ? {} : { accept: f.accept.split(',').map((a) => a.trim()) }),
+    ...(f.maxSize === '' ? {} : { maxSize: f.maxSize }),
     ...(f.group === '' ? {} : { group: `${frameOrigin}/${f.group}`, legend: f.legend }),
     ...(f.choice === '' ? {} : { choice: f.choice }),
     ...(f.isCut ? { isCut: true as const } : {}),

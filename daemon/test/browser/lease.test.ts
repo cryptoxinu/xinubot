@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { browserComputers } from '../../src/browser/computer.ts';
 import { browserModule } from '../../src/browser/module.ts';
 import type { Browser } from '../../src/browser/service.ts';
-import type { OpenTab, PageView } from '../../src/browser/tabs.ts';
+import { type OpenTab, type PageView, computerOf } from '../../src/browser/tabs.ts';
 import type { Helper } from '../../src/helper/client.ts';
+import { putAdList } from '../support/browser-lab.ts';
 import { words } from '../support/core-tools.ts';
 import { rest, until } from '../support/engine-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -13,12 +15,15 @@ const MINUTE = 60_000;
 const { signal } = new AbortController();
 
 /** The real engine, its leases and the module of the browser, on a clock that a test moves. No Chrome is started. */
-async function lab(t: TestContext) {
+async function lab(t: TestContext, { hasAds = false } = {}) {
   const asked: string[] = [];
   const call = (what: string): Promise<null> => Promise.resolve(asked.push(what)).then(() => null);
   const x = await webLab(t, {
     wire: (h) => h.provide('helper', { call } as unknown as Helper),
-    more: (root, web) => [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })],
+    more: (root, web) => {
+      if (hasAds) putAdList(root, []);
+      return [browserModule({ folder: root, ca: web.ca, app: () => '/no/Chrome.app' })];
+    },
   });
   const browser = x.p.port('browser') as Browser;
   const { tabs } = browser;
@@ -201,6 +206,77 @@ test('lifecycle.solved: what the owner solved stays for the run until it has loo
   await x.pass(2 * MINUTE);
   assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
   await x.w.end();
+});
+
+test('lifecycle.left: a page that an errand has left to the owner outlives its run, until it is let go', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  x.tabs.pin(o.id, x.p.clock.now() + 60 * MINUTE, 'errand');
+  assert.equal(x.browser.isLeft(o), false);
+  await x.w.end();
+  await x.pass(20 * MINUTE);
+  assert.deepEqual([x.tabs.get(o.id), x.closed, x.browser.isLeft(o)], [o, [], true]);
+  // The errand lets go of it, as it does when the owner closes its card.
+  x.tabs.unpin(o.id);
+  await x.pass(1);
+  assert.throws(() => x.tabs.get(o.id), codeIs('not_found'));
+  assert.deepEqual([x.closed, x.rows()], [[o.id], 0]);
+});
+
+test('lifecycle.left: with only such a page open no bot is at work, and the owner can stop the browser', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  x.tabs.pin(o.id, x.p.clock.now() + 60 * MINUTE, 'errand');
+  const pcs = browserComputers({
+    ...{ browser: x.browser, clock: x.p.clock },
+    spaces: () => [{ id: SPACE, name: 'Mine' }],
+  });
+  assert.equal(pcs.list()[0]?.work?.runId, x.w.run.id);
+  await assert.rejects(pcs.stop(computerOf(SPACE)), codeIs('conflict'));
+  await x.w.end();
+  await rest();
+  assert.equal(x.tabs.get(o.id), o);
+  assert.equal(pcs.list()[0]?.work, undefined);
+  await pcs.stop(computerOf(SPACE));
+  assert.deepEqual([x.closed, x.rows()], [[o.id], 0]);
+});
+
+test('lifecycle.left: such a page gives its place to whoever needs one, but not while the owner looks', async (t) => {
+  const x = await lab(t);
+  const o = await x.lease(false);
+  x.tabs.pin(o.id, x.p.clock.now() + 60 * MINUTE, 'errand');
+  await x.w.end();
+  const isOver = x.browser.watch();
+  const w = await x.p.atWork();
+  // Without the advertising list there is just one place.
+  const next = x.browser.take({ runId: w.run.id, space: SPACE, as: 'public' });
+  await until('the next one waits', () => x.browser.line(w.run.id) !== null);
+  assert.deepEqual([x.tabs.get(o.id), x.closed], [o, []]);
+  isOver();
+  const tab = await next;
+  assert.deepEqual([x.closed, x.tabs.all], [[o.id], [tab]]);
+  await w.end();
+});
+
+test('lifecycle.left: a third form takes the place of the oldest page that was left, and never of one in work', async (t) => {
+  const x = await lab(t, { hasAds: true });
+  await x.w.end();
+  const until24 = x.p.clock.now() + 24 * 60 * MINUTE;
+  const form = async (): Promise<{ o: OpenTab; w: Awaited<ReturnType<typeof x.p.atWork>> }> => {
+    const w = await x.p.atWork();
+    const o = await x.browser.take({ runId: w.run.id, space: SPACE, as: 'public' });
+    return { o, w };
+  };
+  const [a, b, c] = [await form(), await form(), await form()];
+  x.browser.pin(a.o.id, until24, 'errand');
+  x.browser.pin(b.o.id, until24, 'errand');
+  // Both are in work, so the third is told so.
+  assert.throws(() => x.browser.pin(c.o.id, until24, 'errand'), codeIs('lease_limit'));
+  await a.w.end();
+  await b.w.end();
+  x.browser.pin(c.o.id, until24, 'errand');
+  assert.deepEqual(x.tabs.all, [b.o, c.o]);
+  await c.w.end();
 });
 
 test('lifecycle.idle: a tab that is taken before the module had its turn keeps its lease, and closes with it', async (t) => {

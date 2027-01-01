@@ -18,6 +18,8 @@ export interface Dom {
   id: string;
   className: unknown;
   childElementCount: number;
+  childNodes: ArrayLike<DomNode>;
+  attributes: ArrayLike<{ name: string; value: string }>;
   shadowRoot: DomTree | null;
   style: { cssText: string; setProperty(name: string, value: string, priority: string): void };
   innerText?: string;
@@ -49,6 +51,11 @@ export interface Dom {
   querySelectorAll(selector: string): ArrayLike<Dom>;
   getBoundingClientRect(): { width: number; height: number; top: number; left: number };
 }
+/** A text has the type 3, and only a text has data here. */
+export interface DomNode {
+  nodeType: number;
+  data?: string;
+}
 /** A part of the page with a tree of its own. */
 export interface DomTree {
   children: ArrayLike<Dom>;
@@ -76,6 +83,10 @@ declare global {
   var scrollY: number;
   function getComputedStyle(el: Dom): { opacity: string };
   var customElements: { get(tag: string): { formAssociated?: boolean } | undefined };
+  var MutationObserver: new (does: (all: ArrayLike<{ target: object }>) => void) => {
+    observe(root: object, o: { characterData: true; subtree: true }): void;
+    takeRecords(): ArrayLike<{ target: object }>;
+  };
   function addEventListener(name: string, does: (e: DomEvent) => void, isFirst: boolean): void;
   function removeEventListener(name: string, does: (e: DomEvent) => void, isFirst: boolean): void;
 }

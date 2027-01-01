@@ -14,6 +14,7 @@ import { tempRoot } from '../../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 import { laysChanging } from './changing.ts';
 import { laysForms } from './forms.ts';
+import { laysLong } from './long.ts';
 
 interface Shown {
   errandId: string;
@@ -118,6 +119,7 @@ export async function errandDay(
   if (after === undefined) {
     laysForms(web);
     laysChanging(web);
+    laysLong(web);
   }
   const bot = new Bot();
   const d = (await wholeDaemon(t, make(bot), {

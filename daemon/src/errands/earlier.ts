@@ -70,6 +70,8 @@ export const isUnderWay = (x: Pick<Earlier, 'state'>): boolean =>
  * make no difference.
  */
 export function earlierOf(r: Reader, e: Errand, now: number): Earlier[] {
+  // Whoever writes to a desk once more makes no second request of it.
+  if (e.plan.chat !== undefined) return [];
   return errandsWhere(
     r,
     `(app_key = ? OR (space = ? AND form_digest = ?)) AND id <> ? AND by IS NOT NULL AND (
@@ -79,6 +81,7 @@ export function earlierOf(r: Reader, e: Errand, now: number): Earlier[] {
      ORDER BY state IN ('running', 'puzzle'), ifnull(pressed_at, created_at) DESC, id DESC`,
     [e.appKey, e.space, e.formDigest, e.id, now - SAME_FOR_MS],
   )
+    .filter((x) => x.plan.chat === undefined)
     .filter((x) => (x.formDigest !== '' && x.formDigest === e.formDigest) || !saysOtherwise(r, e, x))
     .slice(0, 20)
     .map((x) => ({

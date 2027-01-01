@@ -99,6 +99,8 @@ export interface FormField {
   maxLength?: number;
   pattern?: string;
   accept?: string[];
+  /** Of a file field: how large a file may be, as the page declares it. */
+  maxSize?: string;
   /** What the page had set. Empty for a secret. */
   value: string;
   /** Of a secret, which is told to nobody: something stands in it. */
@@ -171,6 +173,17 @@ export interface FormFacts {
   challenge?: ChallengeSeen;
   /** A page to sign in at, or one that leads there. */
   signIn?: 'form' | 'link';
+  /** Which documents its questions stand in: the same address opened once more is another one. Missing: nobody could say. */
+  visit?: string;
+  /**
+   * Of a page with one field, as the window of a chat is: the pieces that it is made of. One that was put in the place of
+   * another has another `n`, also when it says the same, and of `3/1` the last number says how often its text was written
+   * anew. A name that the page gives begins with `@`, and `holds` says that it is one of the part around the field. Missing:
+   * nobody could tell them apart.
+   */
+  places?: { n: string; text: string; holds?: true }[];
+  /** Whoever a page can talk to through a line that stays open, which nobody can hold back. */
+  lines?: string[];
   /**
    * After a press: `nothing` has left the page, it was `held` back whole since it was to go to somebody who is not on the
    * sheet, the answer to the form was `seen`, or nobody can say what came of it.
@@ -180,6 +193,13 @@ export interface FormFacts {
   lastRequest?: { status: number; method: string };
   /** The form went to one address more than once, with something else in it each time. */
   isRepeated?: true;
+  /** Of a message in a chat: nobody has seen that it left once and that the site has answered it. */
+  isUntold?: true;
+  /**
+   * Of a message in a chat: the page wanted to send it to another case than the signed one, or did not say to which. It has not
+   * left.
+   */
+  isAstray?: true;
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;
   /** The same as origins, for a sheet that names them. Empty: it was to go through another window. */
@@ -240,6 +260,12 @@ export interface Press {
   /** The owner has allowed this very press on a sheet that says that it orders or pays (R-711). */
   orders?: true;
   /**
+   * It writes in a chat, or sends what was written there: not a word leaves before the very press that `sends` it. Where the
+   * browser cannot hold it, nothing is written, and the error says `sendsItself`. In it stand the numbers of the case, one of
+   * which the message has to name where it goes.
+   */
+  talks?: readonly string[];
+  /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.
    */
@@ -281,8 +307,13 @@ export interface BrowserService {
    * The account that this run signs in with at a site (R-498): the one that its bot may use, one of several by what the owner
    * said, or a new one, for which the owner's order or their yes is there already (`floor.new_site`). `another`: they want
    * one beside those that there are. `which`: only the owner can say it. Null: nobody of theirs asked, and there is none for
-   * this bot. It is never signed in by this.
+   * this bot. It is never signed in by this. `written`: nobody has judged that order yet, so a new one takes the site in the
+   * words that they wrote for this work.
    */
-  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice;
+  chooseSite(
+    space: string,
+    origin: string,
+    by: { runId: string; another?: boolean; written?: true },
+  ): SiteChoice;
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }

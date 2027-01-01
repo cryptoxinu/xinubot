@@ -16,7 +16,7 @@ import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { isBlind, spaceOf } from '../accept.ts';
-import { WHO_WRITES, actOnAnswer, askedAs } from '../asked.ts';
+import { actOnAnswer, askedAs, isWhoWrites } from '../asked.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
@@ -137,7 +137,7 @@ type Answered = { cardId: string; threadId: string; stays?: AnswerRef };
  * door opens. They are proved like an order, over the card and the whole answer.
  */
 const isProvable = (r: Pick<SqlDriver, 'prepare'>, card: CardRecord): boolean =>
-  (card.kind === 'question' && askedAs(r, card.id) === WHO_WRITES) ||
+  (card.kind === 'question' && isWhoWrites(askedAs(r, card.id))) ||
   (card.kind === 'house' && card.body.ask?.kind === 'house');
 
 /** Everything the owner does on a card. */

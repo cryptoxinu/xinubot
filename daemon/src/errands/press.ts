@@ -1,21 +1,23 @@
 import { pressGateFor } from '../browser/press-gate.ts';
 import type { ActResult } from '../browser/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
-import { NONE } from '../tools/labels.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isProvedUndone } from './fill.ts';
 import { end, requireFirst, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf, saidOn, wentOn } from './outcome.ts';
-import { withNew, withPage } from './pages.ts';
+import { lookForChat, withNew, withPage, withTalk } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
+import { chatOf, withChat } from './chat-cards.ts';
+import { begun, opensChat } from './talk.ts';
 import { givenBy } from './password.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
 import { type ErrandTabs, type Look, click } from './tab.ts';
 import { linesNow, signedLines } from './typed.ts';
-import type { Control, Errand, KeptPage } from './types.ts';
-import { requireAsSigned } from './verify.ts';
+import type { Control, Errand, KeptPage, PageMap } from './types.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
+import { isPuzzleLeft, requireAsSigned } from './verify.ts';
 
 export interface PressOrder {
   e: Errand;
@@ -43,6 +45,27 @@ export function controlFor(look: Look, ref: string, is: 'step' | 'final'): Contr
   throw new XinuError(isTheirs ? 'policy_blocked' : 'invalid_argument', `${say} (${c.why})`);
 }
 
+/** What the owner still does on a page that is filled in and has a check for a person on it (K37), in words. */
+export function puzzleWords({ button }: Pick<PageMap, 'button'>): string {
+  const press = button === undefined ? 'send the page yourself' : `press “${insideQuotes(button.label)}”`;
+  return `everything else on the page is filled in. It has a check that only you can do: do it there, and then ${press}`;
+}
+/**
+ * The check has come up, or has run out, between the last look and the press. Nothing was sent, and all the rest stands
+ * there as it was signed: the owner does the check and presses the button themselves.
+ */
+function leavesPuzzle(p: ErrandParts, tabs: ErrandTabs, e: Errand, was: Look): never {
+  const why = puzzleWords(was.map);
+  tabs.dropMade(e.id);
+  p.store().tx((t) =>
+    end(p, t, readErrand(t, e.id), {
+      ...{ state: 'handed_over', step: 'puzzle' },
+      more: { outcome: { said: why }, pressId: undefined, pressedAt: undefined, followUpDue: undefined },
+    }),
+  );
+  throw new XinuError('approval_mismatch', why, { applied: false });
+}
+
 /**
  * Presses once. All that was signed is checked against the page twice: before the page is touched, and when the pointer is
  * there (rule 20). What differs ends it with the proof that nothing was sent.
@@ -52,7 +75,7 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
   tabs.mark(e, was);
   const target = ctx.approved?.target ?? {};
   const { orders, money } = target;
-  return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
+  const pressing = p.browser().press(tabs.lease(e), snapshotId, click(ref), {
     async check(now) {
       const map = await tabs.again(e, now);
       // What is posted there is claimed before it goes, and a form that is filled in says nothing of that.
@@ -77,13 +100,17 @@ async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: L
     ...(was.map.wants === 'account' ? { makesAccount: true } : {}),
     ...(orders === undefined ? {} : { orders: true }),
   });
+  return pressing.catch((error: unknown) => {
+    if (isPuzzleLeft(error)) return leavesPuzzle(p, tabs, e, was);
+    throw error;
+  });
 }
 /**
  * The page wanted to send it to somebody who is not on the sheet, and all of it was held back: nothing has gone out. They
  * go on the next sheet by name, with all that the page has changed at the press, such as where its button sends it now:
  * one signature is enough for both. A form that is sent through another window is the owner's.
  */
-function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
+export function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
   if (look?.facts.pressed !== 'held') return;
   const { wanted = [] } = look.facts;
   const why =
@@ -108,7 +135,7 @@ function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
   throw new Quoted(new XinuError('approval_mismatch', `${why}${names}`, { applied: false, because: why }));
 }
 /** A picture for the owner. The errand does not hang on it. */
-async function printOf(p: ErrandParts, tabs: ErrandTabs, e: Errand): Promise<string | undefined> {
+export async function printOf(p: ErrandParts, tabs: ErrandTabs, e: Errand): Promise<string | undefined> {
   try {
     return (await p.browser().capture(tabs.lease(e))).sha256;
   } catch (error) {
@@ -141,7 +168,7 @@ export async function unlessTakenBack(
     .reads(
       {
         ...{ of: { runId, bot, space, threadId }, ...(ctx === undefined ? {} : { stepId: ctx.stepId }) },
-        labels: { ...NONE, spaces: [space], untrusted: true },
+        labels: e.labels,
         text: saidOn(look.facts, e.record?.receives ?? []).join('\n'),
       },
       ctx?.signal ?? new AbortController().signal,
@@ -164,8 +191,8 @@ export async function unlessTakenBack(
 
 export interface Stepped {
   look: Look | null;
-  /** `stays`: nothing has left the page. `refused`: the site did not take it. `sent`: what was to lead on has sent the form. */
-  is: 'known' | 'covered' | 'new' | 'stays' | 'refused' | 'sent' | 'unclear';
+  /** `talk`: the window of the chat stands open. `stays`: nothing has left the page. `refused`: the site did not take it. `sent`: what was to lead on has sent the form. */
+  is: 'known' | 'covered' | 'new' | 'stays' | 'refused' | 'sent' | 'unclear' | 'talk';
   said?: Said;
 }
 /** Sends the form on to its next page. */
@@ -173,13 +200,41 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   const { e } = o;
   const before = tabs.at(e, o.snapshotId);
   controlFor(before, o.ref, 'step');
+  // Whatever stands on the page from here on came by this button, also when it says once more that it opens a chat.
+  const opens = e.plan.chat !== undefined && before.talk === undefined && opensChat(before.facts) === o.ref;
+  const opened = (isOpened?: true): void => {
+    if (!opens) return;
+    p.store().tx((t) => withChat(p, t, readErrand(t, e.id), { isOpened }));
+  };
   await pressOnce(p, tabs, o, before);
+  opened(true);
   let look = await lookAfter(tabs, e);
   if (look === null) return { look, is: 'unclear' };
   requireLetOut(p, e, look);
+  if (e.plan.chat !== undefined) {
+    // Its window comes up some time after the form before it was sent.
+    if (look.talk === undefined ? look.map.fields.length === 0 : look.talk.cases.length === 0)
+      look = await lookForChat(p, tabs, e, { page: e.plan.at, isOpened: opens, signal: o.ctx.signal });
+    const { talk } = look;
+    const { visit } = look.facts;
+    if (talk !== undefined) {
+      const is = p.store().tx((t) => {
+        const now = readErrand(t, e.id);
+        const found = withTalk(now, talk.receives);
+        const chat = begun(chatOf(now), { talk, visit }, p.clock.now(), (s) => t.clean(s, now.threadId));
+        change(t, e.id, p.clock.now(), { plan: { ...found.plan, chat } });
+        return found.is;
+      });
+      return { look, is };
+    }
+  }
   const about = { sent: before.map.fields.map((f) => f.id), receives: e.record?.receives ?? [] };
   const went = wentOn(look, { ...about, page: before.map.page });
-  if (went.is === 'nothing') return { look, is: 'stays' };
+  if (went.is === 'nothing') {
+    // Nothing has come of it, so the same button may be pressed once more.
+    opened();
+    return { look: opens ? ((await lookAfter(tabs, e)) ?? look) : look, is: 'stays' };
+  }
   if (went.is === 'refused') {
     // As after the last press: whatever goes out from here on needs a new signature.
     p.store().tx((t) => {

@@ -132,6 +132,21 @@ import XinuVerify
     #expect(ErrandWords.obligation(.unknown("new")) != nil)
   }
 
+  @Test func theSheetOfAChatSaysThatTheBotWritesThere() throws {
+    let record = samples.errandRecord {
+      $0.instruction.purpose = "Support chat: my money back"
+      $0.releases.submit = false
+    }
+    let chat = try verify(
+      errand: samples.card(
+        samples.errand(
+          record: record, offer: samples.errandOffer(record, sends: false, writes: true)))
+    )
+    #expect(chat.writes && ErrandWords.act(chat) == "Let it write there")
+    #expect(ErrandWords.asks(chat) == "Write in this support chat as you?")
+    #expect(ErrandWords.sending(chat).contains("in your name"))
+  }
+
   /// Whose words a line has is said, for the owner answers for all of them.
   @Test func aLineSaysWhoWroteIt() {
     let sources: [ErrandSource] = [

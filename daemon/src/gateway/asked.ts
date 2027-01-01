@@ -17,6 +17,9 @@ import { type CodeQuestion, type QuestionKind, questionKinds } from './ports.ts'
 const ASKED = 'question:';
 /** They ask whether a person or a program writes to them. Its notice can be answered as it stands on a locked phone. */
 export const WHO_WRITES = 'who_writes';
+/** The same question in a support chat, where the answer goes into the window on the page. */
+export const WHO_WRITES_CHAT = 'who_writes_chat';
+export const isWhoWrites = (kind: string | null): boolean => kind === WHO_WRITES || kind === WHO_WRITES_CHAT;
 const streamOf = (cardId: string): string => `card:${cardId}`;
 /** Something else than what the kind knows of stood in the way. */
 const NOT_DONE = 'I could not do that any more, so nothing was changed. Say it once more, please.';

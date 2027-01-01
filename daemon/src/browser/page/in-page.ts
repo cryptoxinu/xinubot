@@ -571,6 +571,128 @@ export function stopSending(): { tried: () => number; end: () => void } {
 }
 
 /**
+ * While somebody writes in a chat no document of it opens a line that stays open: nobody could hold back what goes through
+ * it. What this gives back tells how often that was tried, and gives the page its lines back.
+ */
+export function stopLines(): { tried: () => number; end: () => void } {
+  let count = 0;
+  const all = globalThis as unknown as Record<string, unknown>;
+  const names = ['WebSocket', 'WebTransport', 'RTCPeerConnection', 'webkitRTCPeerConnection'];
+  const was = names.filter((n) => typeof all[n] === 'function').map((n) => [n, all[n]] as const);
+  const none = function (): never {
+    count += 1;
+    throw new Error('no line can be opened now');
+  };
+  for (const [n] of was) all[n] = none;
+  return {
+    tried: () => count,
+    end: () => {
+      for (const [n, own] of was) all[n] = own;
+    },
+  };
+}
+
+/** One piece of what a window is made of. `n`: which one it is. Another one with the same words has another number. */
+export interface RawPlace {
+  /** `3/1`: the third one, whose text was written anew once. */
+  n: string;
+  /** What it says. Empty for a field, and for what the page calls the window. */
+  text: string;
+  /** Such a name, of the very part of the page in which somebody writes: its address, or an element around the field. */
+  holds?: true;
+}
+/**
+ * Tells the pieces of a window apart by what they are and not by what they say: a chat that is replaced by another one
+ * greets with the same words, and those are other pieces of the page then. With them goes by what name the page calls it, as
+ * in its address or beside an element. Nothing at all: there are too many of them to tell.
+ */
+export function watchPlaces(): { now: () => RawPlace[] } {
+  const list = <T>(x: ArrayLike<T>): T[] => Array.prototype.slice.call(x) as T[];
+  const known = new WeakMap<object, { no: number; anew: number }>();
+  let last = 0;
+  const numberOf = (x: object): string => {
+    const it = known.get(x) ?? { no: ++last, anew: 0 };
+    known.set(x, it);
+    return `${it.no}/${it.anew}`;
+  };
+  const note = (all: ArrayLike<{ target: object }>): void => {
+    for (const { target } of list(all)) {
+      const it = known.get(target);
+      if (it !== undefined) it.anew += 1;
+    }
+  };
+  const observer = new MutationObserver(note);
+  const watched = new WeakSet<object>();
+  const names = /session|case|ticket|thread|conversation|chat|uuid|(?:^|[-_])(?:id|key)$/i;
+  /** It changes with what somebody does there, and says nothing of which one it is. */
+  const changes =
+    /(?:state|status|count|unread|open|size|width|height|index|time|[-_]at|version|focus(?:ed)?)$/i;
+  const most = 4000;
+  return {
+    now: () => {
+      note(observer.takeRecords());
+      const trees: (DomDocument | DomTree)[] = [document];
+      const found: RawPlace[] = [];
+      const named: { e: Dom; n: string }[] = [];
+      const fields: Dom[] = [];
+      for (let i = 0; i < trees.length && i < 2000; i++) {
+        const tree = trees[i];
+        if (tree === undefined) break;
+        if (!watched.has(tree)) observer.observe(tree, { characterData: true, subtree: true });
+        watched.add(tree);
+        for (const e of list(tree.querySelectorAll('*'))) {
+          if (e.shadowRoot !== null) trees.push(e.shadowRoot);
+          if (found.length + named.length > most) return [];
+          for (const { name, value } of list(e.attributes)) {
+            // Its own name says something only when it speaks of a chat: many a page makes up new ones all the time.
+            const isName = name === 'id' ? /\d/.test(value) && names.test(value) : names.test(name);
+            if (isName && !changes.test(name) && !/^(?:|true|false|open|closed)$/.test(value))
+              named.push({ e, n: `@ ${name} ${value.slice(0, 300)}` });
+          }
+          if (e.tagName === 'INPUT' && e.type === 'hidden') {
+            const { name = '', value = '' } = e;
+            if (names.test(name)) named.push({ e, n: `@ ${name} ${value.slice(0, 300)}` });
+            continue;
+          }
+          if (/^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName)) continue;
+          if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          const isField = e.matches('input, textarea, [contenteditable]');
+          if (isField) found.push({ n: numberOf(e), text: '' });
+          if (isField && e.type !== 'file') fields.push(e);
+          // What somebody writes in a field is no part of the window.
+          if (isField || e.isContentEditable === true) continue;
+          for (const x of list(e.childNodes)) {
+            const text = x.nodeType === 3 ? (x.data ?? '').replace(/\s+/g, ' ').trim() : '';
+            if (text !== '') found.push({ n: numberOf(x), text: text.slice(0, 200) });
+          }
+        }
+      }
+      const around = new Set<Dom>();
+      for (const f of fields)
+        for (let e: Dom | null = f; e !== null; e = e.parentElement ?? e.getRootNode().host ?? null)
+          // What stands at the whole page is said of the visit, and not of the chat in it.
+          if (!/^(?:HTML|BODY)$/.test(e.tagName)) around.add(e);
+      const holds = (e: Dom): boolean =>
+        around.has(e) || (e.type === 'hidden' && e.form != null && fields.some((f) => f.form === e.form));
+      const nameOf = (n: string, isIts: boolean): RawPlace =>
+        isIts ? { n, text: '', holds: true } : { n, text: '' };
+      return [
+        nameOf(`@ ${document.location.href}`, fields.length > 0),
+        ...named.map(({ e, n }) => nameOf(n, holds(e))),
+        ...found,
+      ];
+    },
+  };
+}
+
+/** Whether a person could see this frame. */
+export function isSeenByAnyone(el: unknown): boolean {
+  const own = el as Dom;
+  const { width, height } = own.getBoundingClientRect();
+  return own.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && width > 0 && height > 0;
+}
+
+/**
  * Hears whether a person does anything in this document: with a pointer, with the keyboard, or by what is put into a field.
  * What a script of the page makes up is no hand. What this gives back tells it at any time.
  */
@@ -596,6 +718,8 @@ export interface RawField {
   maxLength: number;
   pattern: string;
   accept: string;
+  /** How large a file may be, as the page declares it for its own script. */
+  maxSize: string;
   /** Its name or its place in the form, by which it is found again on the next visit. */
   key: string;
   /** Of a round button: the group that it is one of, what that is called, and what the button stands for. */
@@ -744,6 +868,15 @@ export function readField(el: Dom, keeps?: boolean): RawField {
     maxLength: el.maxLength ?? -1,
     pattern: el.pattern ?? '',
     accept: el.accept ?? '',
+    maxSize:
+      el.type === 'file'
+        ? cut(
+            ['data-max-size', 'data-max-file-size', 'data-maxsize', 'data-max-filesize', 'data-maxfilesize']
+              .map((name) => el.getAttribute(name) ?? '')
+              .find((x) => x !== ''),
+            40,
+          )
+        : '',
     key: `${nameOf(el)}/${place}`,
     group:
       type !== 'radio'

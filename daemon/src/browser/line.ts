@@ -164,6 +164,10 @@ export class Line {
   holds(id: string): boolean {
     return this.#held.has(id);
   }
+  /** How many wait for a place. */
+  get waits(): number {
+    return this.#waiting.length;
+  }
   get held(): readonly Readonly<Held>[] {
     return [...this.#held.values()];
   }

@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { Labels, SitePage } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import type { Downloads } from '../engine/downloads.ts';
-import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
+import { ACTIVE, type Reader, findRun, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
 import { Quoted, XinuError, withMore } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
@@ -121,6 +121,9 @@ export interface Order {
   to?: readonly string[];
   sends?: true;
   makesAccount?: true;
+  talks?: readonly string[];
+  /** Whoever asks looks at the page after it, so the page is not read anew here, which would void the look that they have. */
+  looksItself?: true;
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
   check(now: Judged, page: PageView): void | Promise<void>;
 }
@@ -227,7 +230,7 @@ export class Browser implements BrowserService {
     });
     this.challenges = new Challenges({
       ...{ clock, store },
-      pin: (id, until, why) => this.tabs.pin(id, until, why),
+      pin: (id, until, why) => this.pin(id, until, why),
       unpin: (id) => this.tabs.unpin(id),
       keep: (id) => this.tabs.keep(id),
       isOver: (o, kind, asked) => (kind === 'challenge' ? this.#isPassed(o) : this.#isSignedIn(o, asked)),
@@ -296,8 +299,14 @@ export class Browser implements BrowserService {
       policy.stageFor(t, [item], asks, { ...NONE, spaces: [space] });
     });
   }
-  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice {
+  chooseSite(
+    space: string,
+    origin: string,
+    by: { runId: string; another?: boolean; written?: true },
+  ): SiteChoice {
     this.#checkSite(origin);
+    // A row can be left from a build that had sites. Without them nobody can sign in to it, so none is chosen or made.
+    this.sites.requireThere();
     const add = (t: Tx, namedTo: string[]): string => this.sites.add(t, { space, origin, namedTo });
     return this.#p.store().tx((t) => chooseSite(t, { space, origin, ...by }, add));
   }
@@ -446,6 +455,7 @@ export class Browser implements BrowserService {
     const site = mine();
     const chrome = site === null ? space : this.sites.profileOf(site);
     const bound = site?.binding ?? null;
+    this.#giveWay(() => this.tabs.isShort(1));
     const tab = await this.tabs.lease({ runId, space, as, home, chrome, bound }, { wait, signal });
     this.#changed();
     return tab;
@@ -628,10 +638,12 @@ export class Browser implements BrowserService {
           ...(order.to === undefined ? {} : { to: order.to }),
           ...(order.sends === undefined ? {} : { sends: order.sends }),
           ...(order.makesAccount === undefined ? {} : { makesAccount: order.makesAccount }),
+          ...(order.talks === undefined ? {} : { talks: order.talks }),
         });
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
-        const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
+        const isNews = done.outcome === 'navigated' || (page.mayAsk && order.looksItself !== true);
+        const seen = isNews ? { seen: await this.#seen(o, page) } : {};
         o.title = await page.title();
         return { ...done, url: page.url, title: o.title, ...seen, ...this.tabs.windows(o) };
       },
@@ -1062,11 +1074,14 @@ export class Browser implements BrowserService {
       if (!isActive) this.files.forget(runId);
       if (!isActive) this.#refused.delete(runId);
       for (const o of this.tabs.ofRun(runId)) {
+        // The page of an errand can be the owner's by now. The errand lets go of it itself, or its pin runs out.
+        if (!isActive && o.pin?.why === 'errand') continue;
         if (!isActive) void this.drop(o).catch((e: unknown) => this.#p.failed('browser.close', e));
         else if (needs === 'approval' && o.pin === null)
           this.tabs.pin(o.id, this.#p.clock.now() + APPROVAL_MS, 'approval');
         else if (needs !== 'approval' && o.pin?.why === 'approval') this.tabs.unpin(o.id);
       }
+      if (!isActive) this.#giveWay(() => this.tabs.isShort());
     } catch (e) {
       this.#p.failed('browser.follow', e);
     }
@@ -1145,6 +1160,23 @@ export class Browser implements BrowserService {
     const all = this.tabs.all.filter((o) => o.space === space && this.tabs.line.holds(o.id));
     return all.find((o) => o.id === this.#last.get(space)) ?? all.at(-1) ?? null;
   }
+  /** Its run is over and the page is the owner's to go on with (rule 11), so no bot is at work there. */
+  isLeft({ runId, pin }: OpenTab): boolean {
+    if (runId === null || pin?.why !== 'errand') return false;
+    const run = this.#read((r) => findRun(r, runId));
+    return run === null || !ACTIVE.includes(run.state);
+  }
+  /**
+   * Pages that were left to the owner give their place to whoever needs one, the oldest first: they must not keep every
+   * other task out for a day. While the owner looks at the browser none of them goes.
+   */
+  #giveWay(isNeeded: () => boolean): void {
+    for (const o of this.tabs.all) {
+      if (this.#watchers > 0 || !isNeeded()) return;
+      if (o.hold !== null || this.#frozen.has(o.space) || !this.isLeft(o)) continue;
+      void this.drop(o).catch((e: unknown) => this.#p.failed('browser.close', e));
+    }
+  }
   /** The owner takes over, or gives back. The tabs of its runs stay for as long as that lasts. */
   freeze(space: string, on: boolean): void {
     if (on) this.#frozen.add(space);
@@ -1163,6 +1195,7 @@ export class Browser implements BrowserService {
       if (isOver) return;
       isOver = true;
       this.#watchers -= 1;
+      this.#giveWay(() => this.tabs.isShort());
       this.tabs.line.pass();
       this.running.used();
     };
@@ -1197,12 +1230,14 @@ export class Browser implements BrowserService {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
   }
   press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
-    const { files, to, sends, makesAccount, orders, signal } = o;
+    const { files, to, sends, makesAccount, talks, orders, signal } = o;
     let isLookedAt = false;
     const order: Order = {
       ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
       ...(sends === undefined ? {} : { sends }),
       ...(makesAccount === undefined ? {} : { makesAccount }),
+      ...(talks === undefined ? {} : { talks }),
+      looksItself: true,
       async check(now, page) {
         isLookedAt = true;
         const isOrder = (now.class === 'order' || now.class === 'sign') && orders !== true;
@@ -1227,6 +1262,7 @@ export class Browser implements BrowserService {
     return this.running.state(space);
   }
   pin(id: string, until: number, why: PinReason): void {
+    if (why === 'errand' || why === 'challenge') this.#giveWay(() => this.tabs.isPinFull(id));
     this.tabs.pin(id, until, why);
   }
   unpin(id: string): void {

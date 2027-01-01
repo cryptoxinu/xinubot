@@ -9,6 +9,8 @@ import { errandTool } from '../tools/errand/errand-tool.ts';
 import { answered } from './card-answers.ts';
 import { onRelease, onRunEnd as runEnded, onSigned, onStop, redraw, takesOut } from './flow.ts';
 import { FormsKey } from './key.ts';
+import { onChatAnswers } from './chat-cards.ts';
+import { chatReader } from './chat-reader.ts';
 import { pageReader } from './page-reader.ts';
 import { type ErrandParts, TOOL } from './parts.ts';
 import { FORMS } from './open.ts';
@@ -42,6 +44,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
         signals: () => h.port('signals'),
         logins: () => h.optional('newLogins'),
         reads: pageReader(callParts(h, 'background')),
+        chats: chatReader(callParts(h, 'background')),
         key: new FormsKey({
           ...{ clock, store: () => h.store },
           secrets: () => ({
@@ -68,15 +71,16 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
         );
       registerFacts(TOOL, 'open', ['address']);
       registerFacts(TOOL, '*', []);
-      for (const op of ['fill', 'operate', 'step', 'submit'])
+      for (const op of ['fill', 'operate', 'step', 'submit', 'say'])
         registerSubjectRule(TOOL, op, null, ({ digest }) =>
           typeof digest === 'string' && SHA.test(digest) ? [{ kind: 'errand', digest }] : [],
         );
       // The last press is asked for in every mode, unless the box was ticked on the sheet for this very record (rule 13).
       registerFloor(TOOL, 'submit', null, () => [term('errand')]);
-      for (const op of ['fill', 'operate', 'step', 'submit']) onActionState(TOOL, op, onRelease(p));
+      for (const op of ['fill', 'operate', 'step', 'submit', 'say']) onActionState(TOOL, op, onRelease(p));
       onRunEnd((t, runId) => runEnded(p, t, runId));
       registerTakesOut(takesOut(p));
+      onChatAnswers(p);
       onCardAnswer('errand', (t, card, answer, c) => answered(p, t, card, answer, c, isOpen));
       h.extend('mandates', (m) => {
         if (isOpen) m.onSigned((t) => onSigned(p, t));

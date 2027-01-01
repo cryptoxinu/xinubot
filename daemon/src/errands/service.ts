@@ -1,6 +1,8 @@
 import type { JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
-import type { BrowserAct } from '../browser/types.ts';
+import { labelsOfTab } from '../browser/tabs.ts';
+import type { BrowserAct, TabLease } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
 import { LOOKS } from '../engine/reconcile.ts';
 import type { Action } from '../engine/types.ts';
@@ -8,27 +10,33 @@ import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import { nameOfFile } from './files.ts';
 import { type Filled, fillPage } from './fill.ts';
+import { linesFromRun } from './from-row.ts';
 import { end, expire, idOf, isLapsed, layOut, letGo, requireSigned, set, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf } from './outcome.ts';
 import { plainButton, untold } from './map.ts';
-import { readPages, withButton, withNew } from './pages.ts';
+import { readChat, readPages, withButton, withNew } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
 import {
   type Stepped,
   type Submitted,
   controlFor,
+  printOf,
+  puzzleWords,
   keepOutcome,
   step,
   submit,
   unlessTakenBack,
 } from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
-import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
+import { answerWith, digestOfValue, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
 import { type Asked, type Instruction, type Who, begin } from './start.ts';
 import { addToRelease, change, errandFor, findErrand, readErrand, releasesOf } from './store.ts';
 import { ErrandTabs, type Look, click, refOf } from './tab.ts';
+import { Chats, type Heard, type Told, theirsIn, wordsFor } from './chat.ts';
+import { CHAT_PAGE, begun } from './talk.ts';
+import type { SiteChoice } from '../browser/new-site.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
-import type { Control, Errand, KeptField, PageMap, PlanLine } from './types.ts';
+import type { Control, Errand, KeptField, PageMap, Plan, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
 import { keptOn, requireSamePlace, stateOf, undecided } from './verify.ts';
 import { payloadOf } from './words-of.ts';
@@ -43,8 +51,21 @@ export interface LineArgs {
   blank?: true;
   draft?: string;
 }
+/** Of a chat: what the bot may tell there, by the name of it. */
+export interface FactArgs {
+  label: string;
+  answer?: string;
+  draft?: string;
+}
+export interface SayArgs {
+  errandId: string;
+  text?: string;
+  /** The words that the owner has given or allowed on a card. */
+  typed?: true;
+}
 export interface PlanArgs {
   errandId: string;
+  facts?: FactArgs[];
   lines?: LineArgs[];
   /** Files that a page nobody has seen yet may ask for (rule 14). */
   files?: string[];
@@ -65,11 +86,43 @@ export interface PressArgs {
   snapshotId: string;
   ref: string;
 }
-export type Release = 'fill' | 'operate' | 'step' | 'submit';
+export type Release = 'fill' | 'operate' | 'step' | 'submit' | 'say';
 
+/** What a look at the form came to. `account`: it is behind a sign-in of the owner there, and nobody is signed in now. */
+export type Read =
+  | { e: Errand; look: Look; why: string | null }
+  | { e: Errand; signIn: { account: string } | { which: { account: string; label: string }[] } }
+  /** Nothing that a bot does leads into it. */
+  | { e: Errand; theirs: string };
+type PagesRead = Awaited<ReturnType<typeof readPages>> & { lease: TabLease };
+
+/** So often one form may want the owner to sign in before it is theirs. */
+const MOST_SIGN_INS = 2;
 /** So often an answer may bring questions that bring further ones. */
 const MOST_ROUNDS = 4;
 const isWaiting = (e: Errand): boolean => e.state === 'waiting_owner' || e.state === 'proposed';
+const factOf = (label: string): string => `c${sha256Hex(label.trim().toLowerCase()).slice(0, 20)}`;
+/** What may be told in a chat stands on its page of the sheet, each fact by its name. */
+function withFacts(plan: Plan, facts: readonly FactArgs[]): Plan {
+  if (plan.chat === undefined) throw new XinuError('invalid_argument', 'only a chat has facts to tell');
+  const put = (k: Plan['pages'][number]): Plan['pages'][number] => {
+    if (k.page !== CHAT_PAGE) return k;
+    const all = new Map(k.fields.map((f) => [f.id, f]));
+    for (const { label } of facts) {
+      const id = factOf(label);
+      all.set(id, {
+        id,
+        label: label.trim(),
+        required: false,
+        kind: 'long_text',
+        origin: k.origin,
+        value: '',
+      });
+    }
+    return { ...k, fields: [...all.values()] };
+  };
+  return { ...plan, pages: plan.pages.map(put) };
+}
 /** What on this page is for the owner's own hands, whatever its buttons are. */
 function theirs(map: PageMap, keepsLogins: boolean): string | null {
   if (map.wants === 'account' && !keepsLogins) return 'nothing here could keep the password of a new account';
@@ -83,12 +136,14 @@ function theirs(map: PageMap, keepsLogins: boolean): string | null {
 export class Errands {
   readonly #p: ErrandParts;
   readonly tabs: ErrandTabs;
+  readonly #chats: Chats;
   /** Of each press in doubt, how often its page was looked at since. */
   readonly #looks = new Map<string, number>();
 
   constructor(p: ErrandParts) {
     this.#p = p;
     this.tabs = new ErrandTabs(p);
+    this.#chats = new Chats(p, this.tabs);
   }
   mine(id: string, who: Who): Errand {
     return this.#p.store().readTx((r) => errandFor(r, id, who));
@@ -99,19 +154,99 @@ export class Errands {
   begin(a: Asked, who: Who, instruction: Instruction): Errand {
     return this.#p.store().tx((t) => begin(this.#p, t, a, who, instruction));
   }
-  /** Reads the form, once the owner has named its address. Nothing is typed (rules 4 and 5). */
-  async read(id: string, ctx: ToolContext): Promise<{ e: Errand; look: Look; why: string | null }> {
+  /**
+   * Reads the form, once the owner has named its address. Nothing is typed (rules 4 and 5). A page that first wants the
+   * owner to sign in is opened anew in their own account there, which code finds or makes and never signs in to (rule 30).
+   */
+  async read(id: string, ctx: ToolContext, account?: string): Promise<Read> {
     const p = this.#p;
-    const e = this.mine(id, ctx);
+    let e = this.mine(id, ctx);
     if (e.by === null || e.state !== 'planning')
       throw new XinuError('conflict', 'this form waits for something else', { state: e.state });
+    if (account !== undefined && account !== e.plan.as?.account) e = this.#openAs(e, this.#named(e, account));
+    try {
+      const seen = await this.#readOnce(e, ctx);
+      if (seen.look.map.wants !== 'sign_in' || e.plan.as !== undefined) return this.#took(id, seen);
+      const choice = this.#choose(e, seen.look.map.origin);
+      if (choice === null) return this.#took(id, seen);
+      // The page of nobody in particular is of no use any more, and a run has only so many tabs.
+      await this.tabs.close(e);
+      if ('which' in choice) return { e, signIn: choice };
+      e = this.#openAs(e, choice.account);
+      return this.#took(id, await this.#readOnce(e, ctx));
+    } catch (error) {
+      if (!(error instanceof XinuError) || error.code !== 'needs_sign_in' || e.plan.as === undefined)
+        throw error;
+      const { as } = e.plan;
+      const asked = as.asked + 1;
+      e = p.store().tx((t) => change(t, id, p.clock.now(), { plan: { ...e.plan, as: { ...as, asked } } }));
+      if (asked <= MOST_SIGN_INS) return { e, signIn: { account: as.account } };
+      return {
+        e,
+        theirs: 'the site wants a sign-in again and again, so this form is the owner’s to fill in',
+      };
+    }
+  }
+  /**
+   * In whose account a site is opened. Null: no bot can do anything about its sign-in, also where this build has no sites
+   * to sign in to, and then the form is the owner's as it stands. So it is where a form leads on to the sign-in of a site
+   * that they have no login at and did not write themselves.
+   */
+  #choose(e: Errand, origin: string): SiteChoice {
+    try {
+      return this.#p.browser().chooseSite(e.space, origin, { runId: e.runId, written: true });
+    } catch (error) {
+      if (error instanceof XinuError && error.code === 'unsupported') return null;
+      throw error;
+    }
+  }
+  /** The bot may name one of the accounts that the owner has at this very site, and no other one. */
+  #named(e: Errand, account: string): string {
+    const choice = this.#choose(e, e.origin);
+    const all =
+      choice === null ? [] : 'which' in choice ? choice.which.map((x) => x.account) : [choice.account];
+    if (!all.includes(account)) throw new XinuError('not_found', 'there is no such account at this site');
+    return account;
+  }
+  /** From here on what the form shows is the owner's own, wherever it is told. */
+  #openAs(e: Errand, account: string): Errand {
+    const p = this.#p;
+    const labels = labelsOfTab({ as: { account }, space: e.space });
+    return p
+      .store()
+      .tx((t) => change(t, e.id, p.clock.now(), { labels, plan: { ...e.plan, as: { account, asked: 0 } } }));
+  }
+  async #readOnce(e: Errand, ctx: ToolContext): Promise<PagesRead> {
     const lease = await this.tabs.open(e, ctx.signal);
-    const { look, pages, isWhole, maps } = await readPages(p, this.tabs, e, ctx.signal);
+    if (e.plan.chat === undefined) return { lease, ...(await readPages(this.#p, this.tabs, e, ctx.signal)) };
+    try {
+      return { lease, ...(await readChat(this.#p, this.tabs, e, ctx.signal)) };
+    } catch (error) {
+      // A run has only so many tabs, and this one leads nowhere.
+      await this.tabs.close(e);
+      throw error;
+    }
+  }
+  #took(id: string, { lease, look, pages, isWhole, maps }: PagesRead): Read {
+    const p = this.#p;
     const next = p.store().tx((t) => {
       const now = readErrand(t, id);
       if (now.state !== 'planning') throw new XinuError('conflict', 'the owner has closed it');
-      const plan = { ...now.plan, pages, isWhole, at: look.map.page };
-      return change(t, id, p.clock.now(), { plan, leaseId: lease.id });
+      const { fromRun } = now.plan;
+      const given = new Set(now.plan.lines.map((l) => l.field));
+      const more = fromRun === undefined ? [] : linesFromRun(sourcesIn(p, t, now), fromRun, pages, given);
+      const { chat } = now.plan;
+      const { talk } = look;
+      const at = p.clock.now();
+      const plan = {
+        ...{ ...now.plan, pages, isWhole, at: look.map.page, lines: [...now.plan.lines, ...more] },
+        ...(chat === undefined || talk === undefined
+          ? {}
+          : {
+              chat: begun(chat, { talk, visit: look.facts.visit }, at, (s) => t.clean(s, now.threadId)),
+            }),
+      };
+      return change(t, id, at, { plan, leaseId: lease.id });
     });
     const why =
       this.ownersPart(look) ?? maps.map((m) => this.#theirs(m)).find((x) => x !== null) ?? tooMuch(next.plan);
@@ -125,30 +260,42 @@ export class Errands {
     const { puzzle, controls } = look.map;
     const why = this.#theirs(look.map) ?? (plan === undefined ? null : tooMuch(plan));
     if (why !== null) return why;
-    if (puzzle !== 'none') return 'the page has a check that only the owner can do';
+    if (look.talk !== undefined) return theirsIn(look);
+    // One that stands beside the fields comes last: everything else is filled in before it (rule 27).
+    if (puzzle === 'wall') return 'the site shows a check that only the owner can pass';
     const goesOn = controls.some((c) => c.class !== 'order' || c.orders !== undefined);
     if (!goesOn && controls.length > 0) return 'the last press here changes a password, so it is the owner’s';
     return null;
   }
-  handOver(id: string, why: string): Errand {
+  /**
+   * What is left on a page that is filled in and has a puzzle on it: the owner does the check and presses the button
+   * themselves (K37). Nothing of ours touches the check, and nothing is pressed after it. Null: there is none.
+   */
+  puzzlePart({ map }: Look): string | null {
+    return map.puzzle === 'embedded' ? puzzleWords(map) : null;
+  }
+  handOver(id: string, why: string, step: 'handed_over' | 'puzzle' = 'handed_over'): Errand {
     const p = this.#p;
     this.tabs.dropMade(id);
     return p.store().tx((t) =>
       end(p, t, readErrand(t, id), {
-        ...{ state: 'handed_over', step: 'handed_over', more: { outcome: { said: why } } },
+        ...{ state: 'handed_over', step, more: { outcome: { said: why } } },
       }),
     );
   }
 
   plan(
-    { errandId, lines = [], files, buttons = [] }: PlanArgs,
+    { errandId, lines: given = [], facts = [], files, buttons = [] }: PlanArgs,
     who: Who,
   ): { e: Errand; problems: JsonObject[] } {
     const p = this.#p;
     return p.store().tx((t) => {
-      const e = errandFor(t, errandId, who);
+      let e = errandFor(t, errandId, who);
       if (!['planning', 'waiting_owner', 'running', 'refused_by_site'].includes(e.state))
         throw new XinuError('conflict', 'nothing can be planned for this form now', { state: e.state });
+      const told = facts.map(({ label, ...a }) => ({ field: factOf(label), ...a }));
+      if (told.length > 0) e = { ...e, plan: withFacts(e.plan, facts) };
+      const lines = [...given, ...told];
       const parts = sourcesIn(p, t, e);
       const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
       const mine = new Map(e.plan.lines.map((l) => [l.field, l]));
@@ -287,6 +434,7 @@ export class Errands {
     const { errandId } = args as { errandId: string };
     const e = this.mine(errandId, ctx);
     const { record } = e;
+    const words = op === 'say' ? wordsFor(e, args as SayArgs) : '';
     if (record === undefined)
       throw new XinuError('approval_mismatch', 'the owner has signed nothing yet: use `ask`');
     const digest = digestOfRecord(record);
@@ -303,6 +451,23 @@ export class Errands {
       const page = linesNow(p, r, now).filter((l) => l.page === now.plan.at);
       return { lines: page, n: (releasesOf(r, errandId).at(-1)?.n ?? 0) + 1 };
     });
+    if (op === 'say') {
+      const { ready } = e.plan.chat ?? {};
+      // The owner has typed it, or has read it on a card and said that it goes.
+      const isAllowed = (args as SayArgs).typed === true && ready !== undefined;
+      const target = { ...at, page: CHAT_PAGE, fields: { message: digestOfValue('text', words) } };
+      const said = [{ label: 'Message', value: words, source: { kind: 'draft' } }];
+      return {
+        ...{ subject: { kind: 'errand', digest }, risks: [], machine: 'host', account: null, target },
+        payload: payloadOf(e, { does: 'Write in the support chat', lines: said }),
+        // The owner may say of themselves what they like, and nobody holds their own words against a rule for bots. What
+        // the bot words by itself no sheet has shown them, so something private in it asks as everywhere else.
+        typed: isAllowed
+          ? { origin: e.origin, text: ready.by === 'owner' ? '' : words, planned: true }
+          : { origin: e.origin, text: words, worded: true },
+        intentId: `errand:${e.id}:${n}`,
+      };
+    }
     let does = 'Fill in the form';
     let ordered: { orders: NonNullable<Control['orders']>; money: MoneyLines } | null = null;
     if (op === 'step' || op === 'submit') {
@@ -486,6 +651,21 @@ export class Errands {
     const e = this.mine(a.errandId, ctx);
     return submit(this.#p, this.tabs, { e, snapshotId: a.snapshotId, ref: a.ref, is: 'final', ctx });
   }
+  listen(id: string, ctx: ToolContext): Promise<Heard> {
+    const e = this.mine(id, ctx);
+    if (e.state === 'running' && e.plan.at !== CHAT_PAGE)
+      throw new XinuError(
+        'conflict',
+        'the chat is not open yet: fill in the form before it if there is one, and open it with `step`',
+      );
+    return this.#chats.listen(e.id, ctx);
+  }
+  async say(a: SayArgs, ctx: ToolContext): Promise<Told> {
+    const e = this.mine(a.errandId, ctx);
+    if (e.plan.at !== CHAT_PAGE)
+      throw new XinuError('conflict', 'the chat is not open yet', { applied: false });
+    return this.#chats.say(e.id, a, ctx);
+  }
   /** What was to lead on has sent the form, and the site says so. */
   keep(id: string, said: Said, key: string): void {
     const p = this.#p;
@@ -545,13 +725,18 @@ export class Errands {
 
   async close(id: string, who: Who): Promise<Errand> {
     const p = this.#p;
+    const was = this.mine(id, who);
+    // What was agreed in a chat stands nowhere else once its window is gone.
+    const isTalk = was.state === 'running' && was.plan.at === CHAT_PAGE;
+    const after = isTalk ? await printOf(p, this.tabs, was) : undefined;
     const e = p.store().tx((t) => {
       const now = errandFor(t, id, who);
       if (now.state === 'pressed' || now.state === 'accepted' || now.state === 'unconfirmed')
         throw new XinuError('conflict', 'it has gone out already, so it stays on the list', {
           state: now.state,
         });
-      return now.state === 'closed' ? now : end(p, t, now, { state: 'closed', step: 'closed' });
+      const proof = after === undefined ? {} : { more: { proof: { ...now.proof, after } } };
+      return now.state === 'closed' ? now : end(p, t, now, { state: 'closed', step: 'closed', ...proof });
     });
     await this.tabs.close(e);
     return e;

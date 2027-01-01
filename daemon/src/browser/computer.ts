@@ -98,7 +98,10 @@ export function browserComputers(p: {
         : why === null
           ? 'asleep'
           : 'unavailable';
-    const work = tab?.runId == null ? undefined : { bot: browser.whoIs(tab.runId).bot, runId: tab.runId };
+    const work =
+      tab?.runId == null || browser.isLeft(tab)
+        ? undefined
+        : { bot: browser.whoIs(tab.runId).bot, runId: tab.runId };
     return {
       ...{
         id: computerOf(space),
@@ -158,8 +161,9 @@ export function browserComputers(p: {
     },
     async stop(id) {
       const space = spaceOf(id);
-      if (browser.tabs.all.some((o) => o.space === space && o.runId !== null))
-        throw new XinuError('conflict', 'a bot is at work in it');
+      const ofRuns = browser.tabs.all.filter((o) => o.space === space && o.runId !== null);
+      if (ofRuns.some((o) => !browser.isLeft(o))) throw new XinuError('conflict', 'a bot is at work in it');
+      await Promise.all(ofRuns.map((o) => browser.drop(o)));
       if (own?.tab.space === space) await browser.drop(own.tab);
       if (browser.running.key?.split('/')[0] === space) await browser.running.close();
     },

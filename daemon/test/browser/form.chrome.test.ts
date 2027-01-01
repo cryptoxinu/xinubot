@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
-import type { FormFacts, FormField } from '../../src/browser/types.ts';
+import type { BrowserAct, FormFacts, FormField } from '../../src/browser/types.ts';
 import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import { type ChromeLab, Ends, chromeLab, noChrome } from '../support/chrome-lab.ts';
+import { until } from '../support/model-lab.ts';
 
 const SITE = 'https://www.example.com';
 const OTHER = 'https://shop.example.net';
@@ -401,6 +402,290 @@ describe('what a form asks', { skip: noChrome }, () => {
       await tab.page.waitForURL(`${SITE}/send*`);
       assert.equal(x.web.hits('/send'), before + 1, what);
     }
+  });
+
+  test('press.talks: what is written in a chat leaves by its button alone, and nothing is written where that cannot be held', async () => {
+    x.web.set('/desk', { body: 'ok' });
+    x.web.set('/line', { stall: 'start' });
+    const post = "fetch('/desk', { method: 'POST', body: this.value })";
+    const chat = (attrs: string, script = ''): string =>
+      `<textarea aria-label=Message ${attrs}></textarea><button type=button onclick="fetch('/desk?case=HD-20417', { method: 'POST',
+        body: document.querySelector('textarea').value })">Send</button><script>${script}</script>`;
+    const ways: [what: string, body: string, isHeld: boolean][] = [
+      ['its button', chat(''), true],
+      ['what is typed', chat(`oninput="${post}"`), false],
+      [
+        'an address with it in',
+        chat(`oninput="new Image().src = '/desk?' + encodeURIComponent(this.value)"`),
+        false,
+      ],
+      [
+        'the pointer on its way to the button',
+        chat(
+          '',
+          `document.querySelector('button').addEventListener('pointerenter', () => {
+            fetch('/desk', { method: 'POST', body: document.querySelector('textarea').value }) })`,
+        ),
+        false,
+      ],
+      [
+        'an open line',
+        chat('', `window.line = new WebSocket('${SITE.replace('https', 'wss')}/line')`),
+        false,
+      ],
+      ['a line at the first word', chat(`oninput="new WebSocket('wss://shop.example.net/line')"`), false],
+    ];
+    for (const [n, [what, body, isHeld]] of ways.entries()) {
+      x.web.set(`/talks/${n}`, { body });
+      const before = x.web.hits('/desk');
+      const tab = await opened(`/talks/${n}`);
+      const does = async (role: string, name: string, act: (ref: string) => BrowserAct, sends: boolean) => {
+        const s = await tab.snapshot();
+        const a = act(tab.locate({ role, name })[0]?.ref ?? assert.fail(`${what}: no ${name}`));
+        await tab.judgedNow(s.snapshotId, a);
+        await tab.act(s.snapshotId, a, [], undefined, {
+          to: [SITE],
+          talks: ['HD-20417'],
+          ...(sends ? { sends } : {}),
+        });
+      };
+      const says = (async (): Promise<void> => {
+        const text = 'Robin Lark, order LK-20417';
+        await does('textbox', 'Message', (ref) => ({ kind: 'type', ref, text, replace: true }), false);
+        assert.equal(x.web.hits('/desk') - before, 0, `${what}: it left before the press`);
+        await does('button', 'Send', (ref) => ({ kind: 'click', ref }), true);
+      })();
+      if (isHeld) {
+        await says;
+        await until(`${what}: it has arrived`, () => x.web.hits('/desk') - before === 1);
+        continue;
+      }
+      await assert.rejects(
+        says,
+        (e: unknown) =>
+          e instanceof XinuError &&
+          (e.details?.['sendsItself'] === true || e.details?.['applied'] === 'unknown'),
+        what,
+      );
+      assert.equal(x.web.hits('/desk') - before, 0, what);
+    }
+  });
+
+  test('press.one_message: of one press one request takes the message along, under whatever number and to whatever address', async () => {
+    const desks = ['/desk', '/desk/2', '/desk/HD-20418'];
+    for (const path of desks) x.web.set(path, { body: 'ok' });
+    x.web.set('/leads/across', { status: 307, headers: { location: '/desk/HD-20418?case=HD-20417' } });
+    for (const [path, status, id] of [
+      ['/leads', 307, 'HD-20417'],
+      ['/leads/away', 307, 'HD-20418'],
+      ['/leads/after', 303, 'HD-20418'],
+    ] as const)
+      x.web.set(path, { status, headers: { location: `/desk?case=${id}` } });
+    x.web.set('/leads/nowhere', { status: 303, headers: { location: '/desk?text=Order%20LK-20417' } });
+    const post = (path: string, body: string, to = '?case=HD-20417'): string =>
+      `fetch('${path}${to}', { method: 'POST', body: ${body} })`;
+    const REVERSED = "[...text].reverse().join('')";
+    const numbered = (n: number): string => `JSON.stringify({ id: ${n}, text })`;
+    const ways: [what: string, text: string, sends: string[], arrives: number, how?: 'untold' | 'astray'][] =
+      [
+        ['once', 'Order LK-20417', [post('/desk', numbered(1))], 1],
+        [
+          'with another number',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk', numbered(2))],
+          1,
+        ],
+        ['a short one', 'Yes', [post('/desk', numbered(1)), post('/desk', numbered(2))], 1],
+        [
+          'in the address',
+          'Order LK-20417',
+          [
+            "fetch('/desk?case=HD-20417&id=1&text=' + encodeURIComponent(text))",
+            "fetch('/desk?case=HD-20417&id=2&text=' + encodeURIComponent(text))",
+          ],
+          1,
+        ],
+        [
+          'beside something else',
+          'Order LK-20417',
+          [post('/desk', "'typing'"), post('/desk', numbered(1))],
+          1,
+        ],
+        [
+          'once more in other signs',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk', REVERSED)],
+          1,
+        ],
+        [
+          'and then in an address that nobody can read',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), `fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`],
+          1,
+        ],
+        [
+          'after such an address',
+          'Order LK-20417',
+          [`fetch('/desk?q=' + encodeURIComponent(${REVERSED}))`, post('/desk', numbered(1))],
+          1,
+        ],
+        ['beside a plain question', 'Order LK-20417', [post('/desk', numbered(1)), "fetch('/desk/2')"], 1],
+        [
+          'to two addresses',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk/2', numbered(2))],
+          1,
+          'untold',
+        ],
+        ['as nobody can read it', 'Order LK-20417', [post('/desk', REVERSED)], 0, 'untold'],
+        ['nowhere at all', 'Order LK-20417', [], 0, 'untold'],
+        ['to no case', 'Order LK-20417', [post('/desk', numbered(1), '')], 0, 'astray'],
+        ['to another case', 'Order LK-20417', [post('/desk', numbered(1), '?case=HD-20418')], 0, 'astray'],
+        [
+          'to another case in its body',
+          'Order LK-20417',
+          [post('/desk', "JSON.stringify({ conversationId: 'HD-20418', text })")],
+          0,
+          'astray',
+        ],
+        [
+          'to the signed case and to another one',
+          'Order LK-20417',
+          [post('/desk', numbered(1)), post('/desk', numbered(1), '?case=HD-20418')],
+          1,
+          'untold',
+        ],
+        [
+          'to one case by its path and to another one behind it',
+          'Order LK-20417',
+          [post('/desk/HD-20418', numbered(1))],
+          0,
+          'astray',
+        ],
+        ['led on to such an address', 'Order LK-20417', [post('/leads/across', numbered(1))], 0, 'untold'],
+        ['led on within the case', 'Order LK-20417', [post('/leads', numbered(1))], 1],
+        ['led on to another case', 'Order LK-20417', [post('/leads/away', numbered(1))], 0, 'untold'],
+        ['led to another case after it', 'Order LK-20417', [post('/leads/after', numbered(1))], 0, 'untold'],
+        [
+          'led on with the message and without the case',
+          'Order LK-20417',
+          [post('/leads/nowhere', "JSON.stringify({ caseId: 'HD-20417', text })")],
+          0,
+          'untold',
+        ],
+        [
+          'in the address of a question whether it may',
+          'Order LK-20417',
+          [
+            "fetch('/desk?case=HD-20417&text=' + encodeURIComponent(text), { method: 'OPTIONS' })",
+            post('/desk', numbered(1)),
+          ],
+          0,
+          'astray',
+        ],
+        [
+          'to another origin, where the browser asks first',
+          'Order LK-20417',
+          [
+            `fetch('${OTHER}/desk?case=HD-20417&text=' + encodeURIComponent(text), { method: 'POST',
+            headers: { 'content-type': 'application/json' }, body: ${numbered(1)} })`,
+          ],
+          0,
+          'untold',
+        ],
+      ];
+    const count = (): number => desks.reduce((n, path) => n + x.web.hits(path), 0);
+    for (const [n, [what, text, sends, arrives, how]] of ways.entries()) {
+      x.web.set(`/one/${n}`, {
+        body: `<textarea aria-label=Message></textarea><button type=button>Send</button><script>
+          document.querySelector('button').addEventListener('click', () => {
+            const text = document.querySelector('textarea').value;
+            document.body.append('You: ' + text);
+            Promise.allSettled([${sends.join(', ')}]).then(() => { document.title = 'settled' }) })</script>`,
+      });
+      const before = count();
+      const tab = await opened(`/one/${n}`);
+      const does = async (
+        role: string,
+        name: string,
+        act: (ref: string) => BrowserAct,
+        more: { sends?: true },
+      ) => {
+        const s = await tab.snapshot();
+        const a = act(tab.locate({ role, name })[0]?.ref ?? assert.fail(`${what}: no ${name}`));
+        await tab.judgedNow(s.snapshotId, a);
+        await tab.act(s.snapshotId, a, [], undefined, { to: [SITE, OTHER], talks: ['HD-20417'], ...more });
+      };
+      await does('textbox', 'Message', (ref) => ({ kind: 'type', ref, text, replace: true }), {});
+      await does('button', 'Send', (ref) => ({ kind: 'click', ref }), { sends: true });
+      await tab.page.waitForFunction("document.title === 'settled'");
+      assert.equal(count() - before, arrives, what);
+      const { isUntold, isAstray } = await tab.form();
+      assert.equal(isUntold, how === undefined ? undefined : true, what);
+      if (how === 'astray') assert.equal(isAstray, true, what);
+    }
+  });
+
+  test('form.places: a window that is replaced by one with the same words is made of other pieces', async () => {
+    x.web.set('/places', {
+      body: `<section id=w data-case=A><p id=log>Welcome to the help desk.</p></section>
+        <textarea aria-label=Message></textarea>`,
+    });
+    const tab = await opened('/places');
+    const places = async (): Promise<string[]> =>
+      ((await tab.form()).places ?? assert.fail('nobody can tell them apart')).map((p) => p.n);
+    const first = await places();
+    await tab.page.evaluate("document.querySelector('textarea').value = 'Hello'");
+    assert.deepEqual(await places(), first, 'nothing was replaced');
+    await tab.page.evaluate("document.querySelector('section').append('How can I help?')");
+    const more = await places();
+    assert.ok(more.length > first.length && first.every((n) => more.includes(n)), 'a line came to it');
+    const log = "document.getElementById('log')";
+    for (const [what, does] of [
+      ['the whole window', "{ const w = document.getElementById('w'); w.innerHTML = String(w.innerHTML) }"],
+      ['the line', `${log}.textContent = 'Welcome to the help desk.'`],
+      ['what the line says', `${log}.firstChild.data = 'Welcome to the help desk.'`],
+      ['the name of the case', "document.getElementById('w').dataset.case = 'B'"],
+      ['the address', "history.pushState(null, '', '/places?of=B')"],
+    ] as const) {
+      const before = await places();
+      await tab.page.evaluate(does);
+      const now = await places();
+      assert.ok(!before.every((n) => now.includes(n)), what);
+    }
+  });
+
+  test('form.places: a name of a chat counts for the field when it stands around it, in its form or in its address', async () => {
+    x.web.set('/named', {
+      body: `<body data-case-id=20419><div data-ticket-id=20418><p>An older one</p></div>
+        <main data-session-id=ab12cd><form><input type=hidden name=thread_id value=t-4711>
+        <textarea aria-label=Message></textarea></form></main>`,
+    });
+    const tab = await opened('/named?case=20417');
+    const { places = [] } = await tab.form();
+    assert.deepEqual(
+      // What stands at the whole page is said of the visit.
+      places.filter((p) => p.holds === true).map((p) => p.n),
+      [`@ ${SITE}/named?case=20417`, '@ data-session-id ab12cd', '@ thread_id t-4711'],
+    );
+    assert.ok(places.some((p) => p.n === '@ data-ticket-id 20418' && p.holds === undefined));
+  });
+
+  test('form.now: a check for people that has run out since the look is told as open', async () => {
+    const check = 'challenges.cloudflare.com';
+    x.web.net.names.set(check, ['45.20.0.1']);
+    x.web.set(`${check}/turnstile/x`, { body: '<label><input type=checkbox> I am a person</label>' });
+    x.web.set('/checked', {
+      body: named(`<iframe title=Check src="https://${check}/turnstile/x"></iframe>
+        <input type=hidden name=cf-turnstile-response value=passed>`),
+    });
+    const tab = await opened('/checked');
+    await tab.page.waitForLoadState('load');
+    const { snapshotId, challenge } = await tab.form();
+    assert.deepEqual([challenge?.kind, challenge?.solved], ['embedded', true]);
+    assert.equal((await tab.formNow(snapshotId)).challenge?.solved, true);
+    await tab.page.evaluate("document.querySelector('[name=cf-turnstile-response]').value = ''");
+    assert.equal((await tab.formNow(snapshotId)).challenge?.solved, false);
   });
 
   test('form.facts: a form in a frame inside the form is a part of it, and one beside it is another matter', async () => {

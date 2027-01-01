@@ -542,6 +542,25 @@ test('typed.text', async (t) => {
     assert.deepEqual(logged(p), [], 'and it takes nothing from the limits of what was not');
   });
 
+  await t.test(
+    'what a bot words under a signature has no limit, and what is private in it is asked for',
+    async (t) => {
+      const { p, judge } = await named(t, 'Look at shop.example for me');
+      for (const [labels, answer] of [
+        [NO_LABELS, 'allow'],
+        [PRIVATE, 'allow'],
+        [TAINTED, 'allow'],
+        [BOTH, 'ask'],
+      ] as const) {
+        const worded = typeInto(OTHER, a(1900), { typed: { origin: OTHER, text: a(1900), worded: true } });
+        const d = await judge(worded, labels, { mode: 'run_everything' });
+        assert.equal(d.answer, answer);
+        if (answer === 'ask') assert.equal(ruleIds(d).at(-1), 'tight.disclosure');
+      }
+      assert.deepEqual(logged(p), []);
+    },
+  );
+
   await t.test('a tool that states nothing counts as too much', async (t) => {
     const { p, judge } = await named(t, 'Look at shop.example for me');
     const silent = typeInto(NAMED, 'a');

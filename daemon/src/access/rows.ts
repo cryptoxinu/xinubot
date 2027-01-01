@@ -25,9 +25,10 @@ export const FORM_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
     op('errands.ask', 'errand.ask', 'internal_write', 'L46a'),
     op('errands.status', 'errand.status', 'read', 'L46a'),
     op('errands.close', 'errand.close', 'internal_write', 'L46a'),
+    op('errands.listen', 'errand.listen', 'read', 'L46b'),
   ],
   // What is typed and sent goes by the sheet that the owner signs for that one form.
-  never: ['fill', 'operate', 'step', 'submit'].map((x) => ({ what: `errand.${x}`, rule: 'R-616' })),
+  never: ['fill', 'operate', 'step', 'submit', 'say'].map((x) => ({ what: `errand.${x}`, rule: 'R-616' })),
 };
 /** Of calls to businesses. The bot puts one sheet up, and nothing but a signature under it dials (R-643). */
 export const CALL_MANIFEST: Pick<Manifest, 'on'> = {

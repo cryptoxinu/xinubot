@@ -143,6 +143,17 @@ export class Tabs {
     return held.every((h) => h.runId === runId) && mine.length >= Math.min(this.#p.most(), TABS_A_RUN);
   }
 
+  /** There are more wishes than places, with `more` beside those that wait. The place of a page being closed is free soon. */
+  isShort(more = 0): boolean {
+    const held = this.all.filter((o) => this.line.holds(o.id)).length;
+    return held + this.line.waits + more > this.#p.most();
+  }
+  /** As many as may wait for the owner do so already, beside this one. */
+  isPinFull(id: string): boolean {
+    const others = this.all.filter((x) => x.id !== id && x.pin !== null && COUNTED.has(x.pin.why));
+    return others.length >= MOST_PINNED;
+  }
+
   /** Waits in the line and answers when the tab may open. */
   async lease(
     w: Pick<OpenTab, 'runId' | 'space' | 'as' | 'home' | 'chrome'> & { bound?: number | null },
@@ -384,8 +395,7 @@ export class Tabs {
   /** Keeps it until then, whatever becomes of its run (rule 11). */
   pin(id: string, until: number, why: PinReason): void {
     const o = this.get(id);
-    const others = this.all.filter((x) => x !== o && x.pin !== null && COUNTED.has(x.pin.why));
-    if (COUNTED.has(why) && others.length >= MOST_PINNED)
+    if (COUNTED.has(why) && this.isPinFull(id))
       throw new XinuError('lease_limit', 'two tabs wait for the owner already', { reason: 'pin_limit' });
     this.#p.leases().pin(id, until);
     o.pin = { why, until };
