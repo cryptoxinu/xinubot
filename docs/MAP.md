@@ -36,14 +36,21 @@ A message goes through `gateway/`, `engine/`, `runtime/`, `prompt/` and `models/
 
 ## Parts of the daemon
 
-Paths here are below `daemon/src/`. A part starts in its `module.ts` unless another file is named.
+Paths here are below `daemon/src/`. Where a folder has a `module.ts`, the part starts there. These folders have none:
+
+- `helper/host-ports.ts` and `tools/core-tools.ts` start their parts; `tools/shell/` has a `module.ts` of its own.
+- `connectors/`: each service has a `module.ts` of its own, but `contacts` begins in `connectors/contacts/index.ts`, and
+  `dav` and `shared` are code for the others.
+- `audit/log.ts`, `link/choice.ts`, `local-model/runner.ts`, `news/job.ts`, `prompt/assemble.ts`,
+  `redact/pattern-redactor.ts` and `reminders/talk.ts` are no parts of their own: others call them. Read these first.
+- `sources/origins.json` is data.
 
 **Core and data**
 
 - `store/`: SQLite, blobs, migrations. Every write is in a transaction (`store/tx.ts`).
 - `engine/`: runs, leases, effects, receipts and budgets. What makes work survive a crash.
 - `gateway/`: the way in for devices and apps. Routes in `gateway/routes/`, notices to phones in `gateway/push/`.
-- `helper/`: the channel to Xinu Host. `helper/client.ts`, ports in `helper/host-ports.ts`.
+- `helper/`: the channel to Xinu Host. `helper/host-ports.ts` starts it and has its ports; the wire is `helper/client.ts`.
 - `link/`: which relay the link uses. `link/choice.ts`.
 - `host/`: the Mac underneath: power, readiness, restarts.
 - `audit/`: the chained record of what was decided, approved and done. `audit/log.ts`.
@@ -224,7 +231,9 @@ The owner signs the list of what "Full access" turns on, so each operation of a 
 ## Checks
 
 - All: `pnpm check`. GitHub runs them in `.github/workflows/ci.yml`, and those of the apps in `.github/workflows/mac.yml`.
-- Tests: `pnpm test:area <area>`, `pnpm test --package cli`, or `node --test <file>` for one file.
+- Tests: `pnpm test:area <area>` for a folder below `test/`, `pnpm --filter @xinu/daemon test -- <name>` for the tests whose
+  name begins so, `pnpm test --package cli` for a package. All go through `tools/src/run-tests.ts`, which keeps a test away
+  from the folders and the Trash of whoever runs it. Node's own test command, called by hand, has no such guard.
 - Types and lint: `pnpm typecheck`, `pnpm lint`; for one folder `pnpm lint:part <path>`.
 - Format: `pnpm format` for TypeScript and JavaScript; `xcrun swift-format lint --strict --recursive --parallel apps`.
 - Generated: `pnpm codegen:check`, `pnpm check:manifest`.
