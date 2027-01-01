@@ -68,6 +68,17 @@ test('phrases: they count at the edge of a word, in the sentence they stand in, 
   assert.equal(ownWords(text), 'one "two" three');
 });
 
+test('phrases.cheap: a text is looked at only by the patterns whose words it holds, in any letters', (t) => {
+  const classes = (text: string): string[] => phrasesIn(text, { answersBot: true }).map((p) => p.class);
+  const looks = t.mock.method(RegExp.prototype, Symbol.search);
+  assert.deepEqual(classes('my shed password is [vault: Shed]'), []);
+  assert.equal(looks.mock.callCount(), 0, 'each of them would be compiled for it');
+  // A pattern without regard to capitals takes these for a k and an s too.
+  assert.deepEqual(classes('\u212Aeep in mind: level 3'), ['fact']);
+  assert.deepEqual(classes('It is alway\u017F level 3'), ['standing']);
+  assert.ok(looks.mock.callCount() > 0);
+});
+
 test('audience.word: "only you" and "tell everyone" in the same breath, and about what was said before', async (t) => {
   const s = captureLab(t);
   const chat = s.chat();

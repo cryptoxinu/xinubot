@@ -36,9 +36,13 @@ export const accountId = (id: string): string => `acc_${id.padStart(26, '0')}`;
 
 /**
  * A sign-in at a provider as the owner has set it up: the account, the signed entry of its space, and the prices.
- * `by`: the account is there already, and the owner signs in and signs again with this key.
+ * `by`: the account is there already, and the owner signs in and signs again with this key. `at`: when they sign, now
+ * without it. The entry that was signed first names the model that answers first.
  */
-export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock; by?: Signer }): string {
+export function putSignIn(
+  tx: Tx,
+  o: SignIn & { store: () => Store; clock: Clock; by?: Signer; at?: number },
+): string {
   const account = accountId(o.id);
   const { slug, wire, baseUrl, keyName, allowance, clock, space = 'personal' } = o;
   const models = [
@@ -79,7 +83,7 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
       ? {}
       : { everyModel: { [account]: { at: baseUrl, outputUpTo: o.everyModel } } }),
   };
-  signed(tx, { kind: 'provider_entry', key: `${space}/${slug}`, value, at: clock.now() }, o.by);
+  signed(tx, { kind: 'provider_entry', key: `${space}/${slug}`, value, at: o.at ?? clock.now() }, o.by);
   if (o.by !== undefined) return account;
   for (const { model } of o.published === true ? [] : models)
     new PriceBook(o.store, clock).put(tx, {

@@ -294,9 +294,9 @@ test('accounts.acted: after a tool has run the turn is not begun again with anot
   );
   await switching(d, 'automatic');
   const { state } = await asks(d, 'Write it down.');
+  assert.deepEqual(d.asked(), [PERSONAL], 'what has acted goes on where it is');
   assert.notEqual(state, 'succeeded');
   assert.equal(desk.ran.length, 1);
-  assert.deepEqual(d.asked(), [PERSONAL], 'what has acted goes on where it is');
 });
 
 /** The run waits for a limit, and not for the owner's yes. */
