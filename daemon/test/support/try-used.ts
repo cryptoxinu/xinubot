@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { TryFolder } from '../../src/try/folder.ts';
-import { TRIES, inTry, refused, tryIsGone, tryOut } from './try-out.ts';
+import type { JsonObject, TryStatus } from '@xinu/proto';
+import { TryFolder, type TryNote } from '../../src/try/folder.ts';
+import type { TryOut } from '../../src/try/out.ts';
+import { until } from './model-lab.ts';
+import { TRIES, inTry, refused, tryIsGone, tryOut, tryStatus } from './try-out.ts';
 import { says } from './used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
@@ -68,3 +71,25 @@ export const asPhone = (next: WholeDaemon, d: WholeDaemon): WholeDaemon => {
   Object.assign(next.phone, { id, sign, approve, epoch, daemonPub });
   return next;
 };
+export const noteOf = (d: WholeDaemon): TryNote =>
+  new TryFolder(d.root).note() ?? assert.fail('there is no copy');
+/** Once nothing is under way any more. */
+export async function rests(d: WholeDaemon): Promise<TryStatus> {
+  for (const end = performance.now() + 60_000; performance.now() < end;) {
+    const now = await tryStatus(d.phone);
+    if (now.state !== 'making' && now.state !== 'removing') return now;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return assert.fail('it does not come to rest');
+}
+export const deleted = (d: WholeDaemon, body: JsonObject = {}, by = d.phone): Promise<JsonObject> =>
+  by.change('DELETE', '/try', body);
+/** The host needed the memory. It is free again, but only the owner can start this copy again. */
+export async function stoppedCopy(d: WholeDaemon, id: string): Promise<TryStatus> {
+  const own = d.host.port('tryOut') as TryOut;
+  own.short();
+  await until('the copy has stopped', () => own.status().fault === 'no_memory');
+  const stopped = await tryStatus(d.phone);
+  assert.deepEqual([stopped.id, stopped.state, stopped.fault], [id, 'stopped', 'no_memory']);
+  return stopped;
+}

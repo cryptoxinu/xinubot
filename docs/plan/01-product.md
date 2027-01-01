@@ -408,7 +408,7 @@ story uses an `approval` card and a fixture effect in place of the draft and the
 1. A vendor asks by e-mail to confirm a delivery time. The automation drafts a reply in the voice `personal-logistics`,
    and the card says why.
 2. The run is unattended and tainted, so nothing goes out without the owner. The run becomes `needs_owner` and waits on
-   its draft with `draft_review`, a deadline and a push of its own.
+   its draft with `draft_review` and a push of its own, until the owner answers (R-707).
 3. The push is time-sensitive. It opens the exact `draft` card, which shows recipient, account and full text.
 4. The owner taps Send and signs with Face ID just as the phone loses its connection. The app shows the answer as
    waiting to send.
@@ -417,12 +417,14 @@ story uses an `approval` card and a fixture effect in place of the draft and the
    expiry, writes the audit entry and sends the mail once.
 7. The card changes to sent, the waiting run goes on once with the result, and the audit log records which device
    approved it.
-8. In a second case the owner does nothing. At its deadline the run goes on once, with the result that nothing was sent.
-   The draft stays in the inbox for 7 days, and after that it can still be reopened.
+8. In a second case the owner does nothing. Nothing is sent, and the run waits for them, however long that takes (R-707).
+   When they answer after days, the mail goes out once and the run goes on once. An open draft is kept for 7 days after its
+   last edit and can be reopened after that.
 
-**Acceptance check:** the vendor's test mailbox has exactly one reply in the first case and none in the second, and in
-both the run ended once. Force the daemon to stop between dispatch and confirmation: after restart the action is
-`confirmed` by checking the mailbox, or `unconfirmed` with the run shown as `outcome_unknown`. It is not sent again.
+**Acceptance check:** the vendor's test mailbox has exactly one reply in the first case, where the run ended once. In the
+second it has none, and the run still waits, until the owner answers. Force the daemon to stop between dispatch and
+confirmation: after restart the action is `confirmed` by checking the mailbox, or `unconfirmed` with the run shown as
+`outcome_unknown`. It is not sent again.
 With push switched off, the inbox is right within two seconds of reconnecting. Changing one character after approval
 makes the approval invalid. A later run of the automation for the same mail sends no second reply.
 

@@ -1,38 +1,22 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { readdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject, TryStatus } from '@xinu/proto';
-import type { Need, Piece } from '../../src/engine/types.ts';
+import type { JsonObject } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
-import { TryChild } from '../../src/try/child.ts';
-import { Door } from '../../src/try/door.ts';
-import { TRY_MS, TryFolder, type TryNote } from '../../src/try/folder.ts';
-import type { TryOut } from '../../src/try/out.ts';
-import { wantedIn } from '../../src/try/wanted.ts';
+import { TryFolder } from '../../src/try/folder.ts';
 import { until } from '../support/model-lab.ts';
-import { TRIES, copyOf, inTry, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
-import { again, gone, used } from '../support/try-used.ts';
+import { TRIES, copyOf, inTry, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { again, deleted, gone, noteOf, rests, used } from '../support/try-used.ts';
 import { says } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
-/* What two reviews of the try-out have found, each through the whole daemon. */
+/*
+ * What two reviews of the try-out have found, each through the whole daemon. What they found of a copy that stands in the
+ * place of an earlier one is in `replaced.test.ts`, and of the end of a copy that has stopped in `lifecycle.test.ts`.
+ */
 
 const GB = 1024 ** 3;
-const noteOf = (d: WholeDaemon): TryNote => new TryFolder(d.root).note() ?? assert.fail('there is no copy');
-/** Once nothing is under way any more. */
-async function rests(d: WholeDaemon): Promise<TryStatus> {
-  for (const end = performance.now() + 60_000; performance.now() < end;) {
-    const now = await tryStatus(d.phone);
-    if (now.state !== 'making' && now.state !== 'removing') return now;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  return assert.fail('it does not come to rest');
-}
-const deleted = (d: WholeDaemon, body: JsonObject = {}, by = d.phone): Promise<JsonObject> =>
-  by.change('DELETE', '/try', body);
 
 for (const [what, change] of [
   [
@@ -94,205 +78,6 @@ test('try.found: what a question may have cost when the daemon was cut off count
   assert.equal((await tryIsOn(next)).spentMicro, 3020);
   assert.deepEqual([noteOf(d).spentMicro, noteOf(d).heldMicro], [3020, 0]);
 });
-
-test('try.found: a late repeat of a request neither ends the next copy nor makes one', async (t) => {
-  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
-  await until('the bots', () => d.rows("SELECT 1 FROM meta WHERE key = 'home_commit'").length > 0);
-  const makes = { clientOpId: randomUUID(), model: false };
-  await d.phone.change('POST', '/try', makes);
-  await tryIsOn(d);
-  const ends = { clientOpId: randomUUID() };
-  await deleted(d, ends);
-  await tryIsGone(d);
-  // The answer to the first request was lost, so the phone sends it again. The copy it made is long over.
-  await d.phone.change('POST', '/try', makes);
-  assert.equal((await rests(d)).state, 'none');
-
-  const other = await d.device('phone').pair(d.host.port('pairing').begin().qr);
-  await other.change('POST', '/try', { model: false });
-  const { id } = await tryIsOn(d);
-  await deleted(d, ends);
-  assert.equal((await tryStatus(d.phone)).id, id);
-  // The page of the phone still showed an earlier copy.
-  assert.deepEqual(await deleted(d, { id: '00000000' }), { deleted: false });
-  assert.equal((await tryStatus(d.phone)).id, id);
-  assert.deepEqual(await deleted(d, { id: id ?? '' }), { deleted: true });
-  await tryIsGone(d);
-});
-
-/** The host needed the memory. It is free again, but only the owner can start this copy again. */
-async function stoppedCopy(d: WholeDaemon, id: string): Promise<TryStatus> {
-  const own = d.host.port('tryOut') as TryOut;
-  own.short();
-  await until('the copy has stopped', () => own.status().fault === 'no_memory');
-  const stopped = await tryStatus(d.phone);
-  assert.deepEqual([stopped.id, stopped.state, stopped.fault], [id, 'stopped', 'no_memory']);
-  return stopped;
-}
-
-for (const why of ['short', 'fell'])
-  test(`try.lifecycle: the seven days still end on time after the child stopped (${why})`, async (t) => {
-    const d = await used(t);
-    const own = d.host.port('tryOut') as TryOut;
-    const { id } = noteOf(d);
-    // The hourly job is not due at the deadline.
-    t.mock.method(own, 'tidy', () => Promise.resolve());
-    if (why === 'short') await stoppedCopy(d, id);
-    else {
-      execFileSync('pkill', ['-KILL', '-f', `data .*${copyOf(d.root)}`]);
-      await until('the child fell', () => own.status().fault === 'fell');
-    }
-    await d.waited(TRY_MS);
-    assert.notEqual(own.status().state, 'stopped');
-    await gone(d);
-    await refused(d.phone.change('POST', '/try', { id, model: false }), 'not_found', 'no_try');
-  });
-
-test('try.lifecycle: a restart cannot run an expired copy before its timer fires', async (t) => {
-  const d = await used(t);
-  const { id } = noteOf(d);
-  await stoppedCopy(d, id);
-  const starts = t.mock.method(TryChild.prototype, 'isUp').mock;
-  d.setClock(TRY_MS);
-  await refused(d.phone.change('POST', '/try', { id, model: false }), 'not_found', 'no_try');
-  assert.equal(starts.callCount(), 0);
-});
-
-for (const wait of ['memory', 'door'])
-  for (const end of ['delete', 'purge', 'expiry'])
-    test(`try.lifecycle: ${end} while waiting for the ${wait} prevents launch`, async (t) => {
-      const d = await used(t);
-      const { id } = noteOf(d);
-      await stoppedCopy(d, id);
-      const own = d.host.port('tryOut') as TryOut;
-      const held = Promise.withResolvers<void>();
-      let waiting = false;
-      const hold = async (at: string): Promise<void> => {
-        if (wait !== at) return;
-        waiting = true;
-        await held.promise;
-      };
-      const pieces = d.host.port('bigPieces');
-      const take = pieces.take.bind(pieces);
-      let returned = 0;
-      t.mock.method(pieces, 'take', async (piece: Piece, need: Need) => {
-        const release = await take(piece, need);
-        if (piece !== 'try') return release;
-        await hold('memory');
-        return () => {
-          returned += 1;
-          release();
-        };
-      });
-      const listens = t.mock.method(Door.prototype, 'listen', async function (this: Door) {
-        listens.mock.restore();
-        await this.listen();
-        await hold('door');
-      });
-      const closes = t.mock.method(Door.prototype, 'close').mock;
-      const starts = t.mock.method(TryChild.prototype, 'isUp').mock;
-      let removal: Promise<JsonObject> | undefined;
-      try {
-        await d.phone.change('POST', '/try', { id, model: false });
-        await until('the restart is waiting', () => waiting);
-        if (end === 'delete') {
-          removal = deleted(d, { id });
-          await until('delete has begun', () => own.status().state === 'removing');
-        } else if (end === 'purge') await own.purged();
-        else {
-          assert.equal((await tryStatus(d.phone)).state, 'making');
-          d.setClock(TRY_MS);
-          assert.equal((await tryStatus(d.phone)).state, 'removing', 'expiry during restart');
-          assert.equal(d.store.readTx(wantedIn), null);
-        }
-      } finally {
-        held.resolve();
-      }
-      await removal;
-      const now = await rests(d);
-      assert.equal(starts.callCount(), 0, 'no child started');
-      assert.equal(listens.mock.callCount(), wait === 'memory' ? 0 : 1);
-      assert.equal(closes.callCount(), 1);
-      assert.equal(returned, 1);
-      assert.equal(now.state, 'none');
-      await gone(d);
-    });
-
-for (const look of ['tidy', 'watch'])
-  test(`try.lifecycle: a late disk result from ${look} leaves the replacement running`, async (t) => {
-    const held = Promise.withResolvers<number>();
-    let delay = false;
-    const free = (): Promise<number> => {
-      if (!delay) return TRIES.free();
-      delay = false;
-      return held.promise;
-    };
-    const d = await used(t, { tries: { ...TRIES, free } });
-    const own = d.host.port('tryOut') as TryOut;
-    const { id } = noteOf(d);
-    delay = true;
-    const checked = look === 'tidy' ? own.tidy() : d.waited(1000);
-    if (look === 'watch') await checked;
-    assert.equal(delay, false);
-    await deleted(d, { id });
-    await tryIsGone(d);
-    const next = await tryOut(d);
-    held.resolve(GB);
-    await checked;
-    const now = await tryStatus(d.phone);
-    assert.deepEqual([now.id, now.state, now.fault], [next.id, 'on', undefined]);
-    await d.phone.call('GET', inTry(d, '/snapshot', next.id));
-  });
-
-test('try.found: a repeated start leaves the replacement stopped until its own restart', async (t) => {
-  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
-  await until('the bots', () => d.rows("SELECT 1 FROM meta WHERE key = 'home_commit'").length > 0);
-  const makes = { clientOpId: randomUUID(), model: false };
-  const answer = await d.phone.change('POST', '/try', makes);
-  const { id: first } = await tryIsOn(d);
-  assert.ok(first && answer['id'] === first);
-  assert.deepEqual(await deleted(d, { id: first }), { deleted: true });
-  await tryIsGone(d);
-
-  const { id } = await tryOut(d);
-  assert.ok(id && id !== first);
-  const stopped = await stoppedCopy(d, id);
-  const later = await d.device('phone').pair(d.host.port('pairing').begin().qr);
-  assert.deepEqual(await d.phone.change('POST', '/try', makes), answer);
-  assert.deepEqual(await tryStatus(d.phone), stopped);
-
-  await d.phone.change('POST', '/try', { id, model: false });
-  assert.equal((await tryIsOn(d)).id, id);
-  await d.phone.call('GET', inTry(d, '/snapshot', id));
-  await refused(later.call('GET', inTry(d, '/snapshot', id)), 'conflict', 'not_in_try');
-  assert.deepEqual(await deleted(d, { id }), { deleted: true });
-  await tryIsGone(d);
-  await gone(d);
-});
-
-for (const request of ['stale', 'repeated false', 'repeated true'])
-  test(`try.found: a ${request} delete leaves the replacement stopped`, async (t) => {
-    const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
-    const { id: first } = await tryOut(d);
-    assert.ok(first);
-    const original = { id: first, clientOpId: randomUUID() };
-    assert.deepEqual(await deleted(d, original), { deleted: true });
-    await tryIsGone(d);
-    assert.deepEqual(await deleted(d, { id: first }), { deleted: true });
-
-    const { id } = await tryOut(d);
-    assert.ok(id && id !== first);
-    const late = { id: first, clientOpId: randomUUID() };
-    if (request === 'repeated false') assert.deepEqual(await deleted(d, late), { deleted: false });
-
-    const stopped = await stoppedCopy(d, id);
-    const replay = request === 'repeated true';
-    assert.deepEqual(await deleted(d, replay ? original : late), { deleted: replay });
-    assert.deepEqual(await tryStatus(d.phone), stopped);
-    assert.deepEqual(await deleted(d, { id }), { deleted: true });
-    await tryIsGone(d);
-    await gone(d);
-  });
 
 /** One whose making stands still at the look for room number `at`, until `goesOn`. */
 async function halfMade(

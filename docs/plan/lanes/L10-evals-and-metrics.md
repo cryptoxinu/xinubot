@@ -161,7 +161,7 @@ the end, tool calls and failures.
     | `undone` | The owner taps Undo inside the time, from the other device | No effect. The action is `superseded`, the draft open, and the run still waits |
     | `push_is_opaque` | The same start | One push; no recipient, account or text in clear; the opened body points to the exact card |
     | `inbox_without_push` | The same start with push off, and a reconnect | The card is in the inbox within 2 seconds |
-    | `expires`; `denied` | The owner opens the sheet and signs nothing for 61 minutes, and then nothing happens for a day; deny from the terminal client | No effect. The action is `expired` after its hour and the draft open; after the day the run goes on once and is told that nothing went, and the draft is still in the inbox; the run is told of the denial |
+    | `expires`; `denied` | The owner opens the sheet and signs nothing for 61 minutes, and then nothing happens for days; the same, and the owner signs after those days; deny from the terminal client | No effect. The action is `expired` after its hour and the draft open; the run waits for as long as the owner does not answer (R-707), and the draft is still in the inbox; the late answer sends one mail, and the run goes on once; the run is told of the denial |
     | `killed` | The daemon dies when the mailbox has taken the mail | The next daemon finds it there; one mail, and the run goes on once |
     | `changed` | One character of the stored payload changes after approval | Refused with `approval_mismatch`; no effect |
     | `rule_changed` | After approval an unrelated rule changes; then the tool is set to "block" | The first voids nothing; the second refuses with `stale_policy` |
