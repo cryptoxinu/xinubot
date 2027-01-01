@@ -165,7 +165,7 @@ test('call.ordered_clock_back: what they have said since counts as well after th
 });
 
 /** The owner has ordered a call, and it waits only for the code from their telephone. */
-async function waits(x: Lab): Promise<{ thread: string; id: string; code(): Promise<unknown> }> {
+async function waits(x: Lab): Promise<{ thread: string; id: string; code: () => Promise<unknown> }> {
   const thread = await x.d.thread();
   await x.orders({ thread, by: said(x.app) });
   const card = await x.shows('number');
@@ -210,7 +210,7 @@ test('call.ordered_then_taken_back: what the owner writes while the number is lo
   const { body } = await x.shows('over', id);
   assert.ok(hasSpoken, 'nothing was written in between');
   assert.equal(body.outcome, 'not_called');
-  assert.match(body.said ?? '', /you have written something since/);
+  assert.match(body.said ?? '', /^You have written something since you ordered this call/);
   // The same call waits for a signature now.
   await until('a new sheet', () => x.cards().length === 2 && x.card().body.step === 'sheet');
   dialled(x, 0);
