@@ -61,7 +61,10 @@ final class StockRelay: Sendable {
 /// The file and failover tests check which relay the transport reports.
 @Suite(
   "link.real_relay", .serialized, .timeLimit(.minutes(5)),
-  .enabled(if: RealCarrier.isBuilt && StockRelay.program != nil))
+  .enabled(
+    if: RealCarrier.isBuilt && StockRelay.program != nil,
+    "needs RealCarrier.isBuilt and the relay of its maker; runs by hand: XINU_RELAY=<relay> swift test"
+  ))
 struct RealRelayTests {
   private let phone = LinkKeys.newSecret()
   private var key: LinkKey { LinkKeys.publicKey(of: phone)! }

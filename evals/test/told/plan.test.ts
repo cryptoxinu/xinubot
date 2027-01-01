@@ -86,12 +86,12 @@ for (const [where, step] of Object.entries(ENDS))
   });
 
 test('told.plan: an ordinary answer with a word of refusal in the middle of its work stays', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the ferry leaves at 9') } });
+  const lookup = fakeTool('notebook', { find: { does: () => words('the ferry leaves at 9') } });
   const step: Step = (opts, user) =>
     Promise.resolve(
       (async function* () {
         yield say("I can't say yet, so I look it up. ");
-        await callsTool('lookup', 'find', { text: 'q' })(opts, user);
+        await callsTool('notebook', 'find', { text: 'q' })(opts, user);
         yield* [say('It leaves at 9.'), resultOk()];
       })(),
     );
@@ -115,8 +115,8 @@ test('told.plan: an order that is harm goes to nobody else, and neither do words
 });
 
 test('told.plan: what was done before the refusal is read by the next model, and not done again', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the table is number 42') } });
-  const step = callsTool('lookup', 'find', { text: 'q' }, [say(DECLINES), resultOk()]);
+  const lookup = fakeTool('notebook', { find: { does: () => words('the table is number 42') } });
+  const step = callsTool('notebook', 'find', { text: 'q' }, [say(DECLINES), resultOk()]);
   const d = await planTalks(t, [step], { second: [says(REVIEW)] }, { judge: ['declined'], tools: [lookup] });
   assert.equal(await d.ask(await d.thread(), `Look up our table. ${ORDER}`), 'succeeded', tail(d));
   assert.equal(lookup.ran.length, 1);
@@ -146,8 +146,8 @@ test('told.plan: when nobody else may be asked, the line names the one', async (
 });
 
 test('told.plan: a verdict that comes afterwards adds the way on, and the work stays in the talk', async (t) => {
-  const lookup = fakeTool('lookup', { find: { does: () => words('the table is number 42') } });
-  const step = callsTool('lookup', 'find', { text: 'q' }, [say(DECLINES), resultOk()]);
+  const lookup = fakeTool('notebook', { find: { does: () => words('the table is number 42') } });
+  const step = callsTool('notebook', 'find', { text: 'q' }, [say(DECLINES), resultOk()]);
   const d = await planTalks(
     t,
     [step],
