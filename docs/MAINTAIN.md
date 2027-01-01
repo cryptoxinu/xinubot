@@ -20,7 +20,7 @@ The owner's Mac builds nothing and gets no code of ours but a signed release. Al
 
 | Question | Place |
 |---|---|
-| Which parts does the daemon have, and in which order do they start? | `daemon/src/modules.ts` |
+| What is in which folder, and which switches are off? Which parts does the daemon start, in which order? | `docs/MAP.md`, `daemon/src/modules.ts` |
 | How does a message become an answer? | `daemon/src/engine/`, `daemon/src/prompt/`, `daemon/src/runtime/` |
 | What may a bot do without asking? | `daemon/src/policy/`, `daemon/src/access/rows.ts` |
 | What are bots, skills and voices made of? | `recipes/`, `daemon/src/bots/`, `daemon/src/skills/` |

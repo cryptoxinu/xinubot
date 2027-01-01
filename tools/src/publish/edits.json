@@ -5,6 +5,16 @@
     "to": ""
   },
   {
+    "path": "docs/MAP.md",
+    "from": "\n## The plan\n\n`docs/plan/` says why things are as they are, in about 5 MB. Begin at `docs/plan/README.md`; the brief of one piece of work is\nin `docs/plan/lanes/`. Comments in the code name a rule by its id, such as `R-101`: search `docs/plan/08-rulings.md` for\nit, and never read that file, `CHANGES.md` or `07-contracts.md` whole.\n",
+    "to": ""
+  },
+  {
+    "path": "AGENTS.md",
+    "from": "The files of `docs/plan/` are up to 2 MB each: search them for an id such as `R-101`, and never read one whole.\n",
+    "to": ""
+  },
+  {
     "path": ".github/workflows/mac.yml",
     "from": "  # A draft takes none of the account's five Macs: they run once it is marked ready. Back to a draft, it frees them.",
     "to": "  # A draft starts none of the jobs on a Mac: they run once it is marked ready."
