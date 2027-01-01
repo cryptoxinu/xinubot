@@ -197,7 +197,7 @@ public final class Connection {
       // It may have been carried out, and only its answer was lost. Or somebody else was quicker, and this device did not
       // hear it because its way is gone: without the new `rev` no later choice would count either.
       await read(over: other)
-      await retry()
+      await retryUnlessLive()
       guard case DaemonError.refused(let body) = error, body.code == .conflict else {
         throw Failure.notLive
       }
@@ -209,13 +209,15 @@ public final class Connection {
     }
     await take(new)
     // Without a line there was nothing to keep, and the new plan leads somewhere.
-    await retry()
+    await retryUnlessLive()
   }
 
-  /// Begins again where nothing is live, but never while the sync is paused. The app can be locked at each step that
-  /// waits here, so this looks again after every one of them, which `engine.retry()` cannot.
-  private func retry() async {
-    guard await !engine.isLive, !isPaused else { return }
+  private func retryUnlessLive() async { if await !engine.isLive { await retry() } }
+
+  /// Begins again, but never while the sync is paused. The app can be locked at each step that waits here, so this looks
+  /// again after every one of them, which `engine.retry()` cannot.
+  func retry() async {
+    guard !isPaused else { return }
     await engine.stop()
     while !isPaused {
       await engine.start()

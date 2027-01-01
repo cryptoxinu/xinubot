@@ -444,6 +444,39 @@ extension Workspace {
     await workspace.close()
   }
 
+  /// The tap comes right before the lock, or a button that was touched then is only heard now.
+  @Test(
+    "Try again starts no sync behind the cover of a held app", arguments: [false, true])
+  func triedAgainWhileHeld(isBefore: Bool) async throws {
+    await daemon.set(link: link())
+    let device = try await device()
+    let client = device.client
+    let workspace = try await device.open()
+    try await eventually("it is live") { workspace.link.isLive }
+    workspace.line(isOn: true)
+    device.session.set(opens: false)
+
+    let before: Task<Void, Never>? = isBefore ? Task { await workspace.retry() } : nil
+    await client.take(.locked)
+    await before?.value
+    #expect(client.isHeld)
+    func greetings() -> Int {
+      net.log.withLock { $0.count { $0.hasPrefix("line ") && $0.hasSuffix(" POST /v1/hello") } }
+    }
+    let known = greetings()
+    if !isBefore { await workspace.retry() }
+    // A sync that had begun again would have greeted the Mac by then.
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(await !workspace.engine.isLive, "the sync stands still")
+    #expect(greetings() == known, "nobody has turned to the Mac over the line")
+
+    device.session.set(opens: true)
+    await client.unlock()
+    #expect(!client.isHeld)
+    try await eventually("the owner is back, and so is the line") { workspace.link.isLive }
+    await workspace.close()
+  }
+
   @Test("an app that is put away lets its line rest")
   func rests() async throws {
     let workspace = try await device().open()

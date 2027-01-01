@@ -644,7 +644,8 @@ public final class Workspace {
     await engine.set(presence: .idle)
   }
 
-  public func retry() async { await engine.retry() }
+  /// "Try again". The app can be locked in the middle of it, and a paused sync stays as it is.
+  public func retry() async { await connection.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
   public var fillsInMessages: Bool { links.fillsInMessages }
   /// Shows Messages with a text that the owner sends there themself.
