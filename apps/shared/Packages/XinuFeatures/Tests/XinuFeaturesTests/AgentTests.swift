@@ -47,7 +47,8 @@ import XinuSync
     let (demo, workspace, stage, editor) = try await opened("mara")
     var wish = AgentWish(only: AgentOnly(profile: Self.plan))
     await editor.take(wish)
-    #expect(try await sent(demo, "/models/agent").last?["elsewhere"] == .bool(false))
+    let first = try await sent(demo, "/models/agent").last
+    #expect(first?["elsewhere"] == .bool(false))
     (wish.elsewhere, wish.efficient) = (true, true)
     await editor.take(wish)
     #expect(editor.agent == wish)
@@ -59,7 +60,8 @@ import XinuSync
   @Test func theSameChoiceIsNotSentAgain() async throws {
     let (demo, _, _, editor) = try await opened("mara")
     await editor.take(AgentWish())
-    #expect(try await sent(demo, "/models/agent").isEmpty)
+    let bodies = try await sent(demo, "/models/agent")
+    #expect(bodies.isEmpty)
   }
 
   /// What the Mac refuses changes nothing, and the owner reads why.
@@ -108,12 +110,14 @@ import XinuSync
     let (demo, workspace) = try await open()
     var wish = Maker.Wish()
     (wish.name, wish.job) = ("Pantry", "Plan dinners for the week.")
-    #expect(await NewBotModel(workspace).ask(for: wish, from: nil) != nil)
-    let plain = try #require(try await sent(demo, "/bots").last)
+    _ = try #require(await NewBotModel(workspace).ask(for: wish, from: nil))
+    let first = try await sent(demo, "/bots").last
+    let plain = try #require(first)
     #expect(plain["only"] == nil && plain["elsewhere"] == nil && plain["efficient"] == nil)
     wish.agent = AgentWish(only: AgentOnly(profile: Self.plan), efficient: true)
-    #expect(await NewBotModel(workspace).ask(for: wish, from: nil) != nil)
-    let kept = try #require(try await sent(demo, "/bots").last)
+    _ = try #require(await NewBotModel(workspace).ask(for: wish, from: nil))
+    let second = try await sent(demo, "/bots").last
+    let kept = try #require(second)
     #expect(kept["only"] == .object(["profile": .string(Self.plan)]))
     #expect(kept["elsewhere"] == nil && kept["efficient"] == .bool(true))
   }

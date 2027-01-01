@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuStore
 
 /// Which agent a bot is to work with (R-736). Without `only` any can answer.
 public struct AgentWish: Sendable, Equatable {

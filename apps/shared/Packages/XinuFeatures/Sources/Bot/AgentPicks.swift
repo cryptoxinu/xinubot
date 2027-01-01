@@ -30,16 +30,17 @@ struct AgentPicks: View {
           line: wish.elsewhere
             ? "When it cannot answer, the models that you chose for every bot do. Those can cost money."
             : "When it cannot answer, the bot says so and nobody else is asked.",
-          isOn: wish.elsewhere
-        ) { wish in wish.elsewhere.toggle() }
+          isOn: wish.elsewhere,
+          turned: AgentWish(only: only, elsewhere: !wish.elsewhere, efficient: wish.efficient))
       }
       turn(
         "Token-efficient mode", id: "agent.efficient",
         line: wish.only?.model == nil
           ? "Quick and simple work goes to a small model, hard work to a strong one. Each answer says which."
           : "This needs more than one model to choose from.",
-        isOn: wish.efficient
-      ) { wish in wish.efficient.toggle() }
+        isOn: wish.efficient,
+        turned: AgentWish(
+          only: wish.only, elsewhere: wish.elsewhere, efficient: !wish.efficient))
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -66,20 +67,12 @@ struct AgentPicks: View {
     change(new)
   }
 
+  /// `turned`: the whole wish once it is the other way round.
   private func turn(
     _ title: LocalizedStringKey, id: String, line: LocalizedStringKey, isOn: Bool,
-    _ turned: @escaping (inout AgentWish) -> Void
+    turned: AgentWish
   ) -> some View {
-    Toggle(
-      isOn: Binding(
-        get: { isOn },
-        set: { on in
-          guard on != isOn else { return }
-          var new = wish
-          turned(&new)
-          change(new)
-        })
-    ) {
+    Toggle(isOn: Binding(get: { isOn }, set: { if $0 != isOn { change(turned) } })) {
       VStack(alignment: .leading, spacing: Space.hair) {
         Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink)
         Text(line).font(Letters.second).foregroundStyle(Tint.text2)
