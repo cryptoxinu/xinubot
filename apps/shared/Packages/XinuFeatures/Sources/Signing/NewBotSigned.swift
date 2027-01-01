@@ -119,11 +119,14 @@ struct NewBotFacts: View {
 }
 
 /// One text of its folder, letter by letter: all that it is told to be, or what it brings.
-private struct NewBotPassage: View {
+struct NewBotPassage: View {
   let title: String
   let text: String
   let id: String
 
+  init(title: String, text: String, id: String) {
+    (self.title, self.text, self.id) = (title, text, id)
+  }
   init(job: String) { (title, text, id) = ("What it is told", job, "new_bot.job") }
   init(talk: [String]) {
     title = "What you said of it, and what is only assumed"

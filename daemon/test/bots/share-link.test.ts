@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
+import type { Json, JsonObject } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { readBlueprint } from '../../src/bots/share/blueprint.ts';
+import { LINK, MOST_FILE, pack, readShared, shared, unpack } from '../../src/bots/share/link.ts';
+import { Scrub } from '../../src/bots/share/scrub.ts';
+import { fake } from '../support/temp-store.ts';
+
+const BOT: JsonObject = { v: 1, name: 'Airfare Searcher', soul: 'Find cheap flights.\n' };
+const ROUTINE: JsonObject = { slug: 'fares', name: 'Fares', prompt: 'Look.', cron: '0 8 * * 1' };
+const SKILL: JsonObject = { name: 'fare-check', description: 'Compares fares.', text: 'Look at each.\n' };
+const linkTo = (v: Json): string => LINK + (pack(JSON.stringify(v)) ?? assert.fail('it is too large'));
+const fileOf = (bot: Json, more: JsonObject = {}): string =>
+  JSON.stringify({ kind: 'xinu-bot', v: 1, sum: sha256Hex(canonicalJson(bot)), bot, ...more });
+/** A payload with a right sum over whatever body: what a sender with bad intent would make. */
+const around = (body: Uint8Array, first = 1): string => {
+  const sum = Buffer.from(sha256Hex(Buffer.concat([Buffer.from('xinu-shared-bot-1\0'), body])), 'hex');
+  return Buffer.concat([Buffer.from([first]), sum.subarray(0, 16), body]).toString('base64url');
+};
+const refused = (fn: () => unknown, reason: string, what: string): void => {
+  assert.throws(
+    fn,
+    (e) => {
+      const { code, details } = e as { code?: string; details?: JsonObject };
+      assert.deepEqual([code, details?.['reason']], ['invalid_argument', reason], what);
+      return true;
+    },
+    what,
+  );
+};
+
+test('share_link.round: a link and a file give back the same bot, and the same bot the same link', () => {
+  const { bot } = readBlueprint({
+    ...{ ...BOT, role: 'Finds flights', look: { shape: 'drop', colour: 'sky' }, model: 'openai/gpt-x' },
+    ...{ starters: ['Zürich ✈️ → 東京?'], tools: ['browser'], skills: [SKILL], routines: [ROUTINE] },
+  });
+  const out = shared(bot);
+  assert.deepEqual(readShared(out.link ?? '').bot, bot);
+  assert.deepEqual(readShared(out.file).bot, bot);
+  assert.deepEqual(readShared(`\ufeff${out.file}`).bot, bot);
+  assert.equal(shared(bot).link, out.link);
+});
+
+test('share_link.damaged: one sign that is lost or changed is found before anything is unpacked', () => {
+  const link = linkTo(BOT);
+  const signs = link.slice(LINK.length);
+  for (let i = 0; i < signs.length; i++) {
+    const other = signs[i] === 'A' ? 'B' : 'A';
+    const changed = `${signs.slice(0, i)}${other}${signs.slice(i + 1)}`;
+    assert.throws(() => unpack(changed), /whole|another version/, `sign ${i}`);
+  }
+  refused(() => readShared(link.slice(0, -3)), 'damaged', 'cut');
+  refused(() => readShared(`${LINK}AQ`), 'damaged', 'empty');
+  refused(() => readShared(LINK + around(Buffer.from('no deflate'))), 'damaged', 'no deflate');
+  refused(() => readShared(LINK + around(deflateRawSync(Buffer.from([0xff, 0xfe])))), 'damaged', 'no text');
+  refused(() => readShared(LINK + around(deflateRawSync('{"v":1'))), 'damaged', 'no JSON');
+  refused(() => readShared(LINK + around(deflateRawSync('{}'), 2)), 'newer', 'another packing');
+});
+
+test('share_link.bomb: what would unpack to far more than it is, or to more than the limit, is refused', () => {
+  const bomb = (bytes: number): string => around(deflateRawSync(Buffer.alloc(bytes, 0x20), { level: 9 }));
+  const large = bomb(20_000_000);
+  assert.ok(large.length < 32 * 1024, 'it would pass by its length');
+  refused(() => unpack(large), 'too_large', '20 MB of blanks');
+  refused(() => unpack(bomb(40_000)), 'too_large', 'within 64 KB, and 50 times larger than it is');
+  const mixed = Buffer.from(fake('', 70_000));
+  refused(() => unpack(around(deflateRawSync(mixed))), 'too_large', 'longer than any link');
+  refused(() => readShared(LINK + 'A'.repeat(40_000)), 'too_large', 'too many signs');
+  refused(() => readShared('x'.repeat(MOST_FILE + 1)), 'too_large', 'a file');
+  assert.equal(pack(' '.repeat(40_000)), null, 'and none is made that would be refused');
+});
+
+test('share_link.found: one link in a message is taken, and of two nobody guesses', () => {
+  const link = linkTo(BOT);
+  assert.equal(readShared(`Try this:\n\n${link}\n\nBye`).bot.name, 'Airfare Searcher');
+  refused(() => readShared('hello'), 'no_link', 'none');
+  refused(() => readShared(link.replace('xinu://', 'https://example.org/')), 'no_link', 'another site');
+  refused(() => readShared(`${link} ${linkTo({ ...BOT, name: 'Other' })}`), 'many_links', 'two');
+});
+
+test('share_link.strict: a field that is not known, a wrong form and a hidden sign refuse all of it', () => {
+  const deep = (n: number): Json => (n === 0 ? 'x' : [deep(n - 1)]);
+  const wrong: [string, Json][] = [
+    ['no object', []],
+    ['no version', { name: 'A', soul: 'B' }],
+    ['version 0', { ...BOT, v: 0 }],
+    ['a memory', { ...BOT, memory: 'x' }],
+    ['a grant', { ...BOT, grants: [{ tool: 'mail' }] }],
+    ['an account', { ...BOT, accounts: ['x'] }],
+    ['a mode', { ...BOT, mode: 'run_everything' }],
+    ['a picture', { ...BOT, look: { picture: 'x' } }],
+    ['no soul', { v: 1, name: 'A' }],
+    ['a long soul', { ...BOT, soul: 'x'.repeat(2001) }],
+    ['a name of two lines', { ...BOT, name: 'A\nB' }],
+    ['a long name', { ...BOT, name: 'x'.repeat(41) }],
+    ['a zero byte', { ...BOT, soul: 'a\0b' }],
+    ['a sign that turns the line', { ...BOT, soul: 'a\u202eb' }],
+    ['a sign of no width', { ...BOT, soul: 'a\u200bb' }],
+    ['a hidden tag', { ...BOT, soul: 'a\u{e0041}b' }],
+    ['a stand-in of a vault', { ...BOT, soul: 'Use [vault: Visa ending 1111].' }],
+    ['a sign-in with the model', { ...BOT, model: `openai/gpt-x#acc_${'0'.repeat(26)}` }],
+    ['too many starters', { ...BOT, starters: Array.from({ length: 7 }, () => 'x') }],
+    ['too deep', { ...BOT, starters: deep(30) }],
+    ['a skill with files', { ...BOT, skills: [{ ...SKILL, files: [] }] }],
+    ['a skill that climbs', { ...BOT, skills: [{ ...SKILL, name: '../../primary' }] }],
+    ['a skill twice', { ...BOT, skills: [SKILL, SKILL] }],
+    ['a routine that is on', { ...BOT, routines: [{ ...ROUTINE, enabled: true }] }],
+    ['a routine that was approved', { ...BOT, routines: [{ ...ROUTINE, approvedVersion: 1 }] }],
+    ['a routine with an act', { ...BOT, routines: [{ ...ROUTINE, acts: [] }] }],
+    ['a routine without a time', { ...BOT, routines: [{ ...ROUTINE, cron: 'soon' }] }],
+    ['a routine that climbs', { ...BOT, routines: [{ ...ROUTINE, slug: '../x' }] }],
+  ];
+  for (const [what, bot] of wrong) {
+    refused(() => readShared(linkTo(bot)), 'malformed', what);
+    refused(() => readShared(fileOf(bot)), 'malformed', `${what}, in a file`);
+  }
+  refused(() => readShared(linkTo({ ...BOT, v: 2, more: true })), 'newer', 'a later version');
+  const key = `The key is sk-${fake('ant-', 40)}.`;
+  refused(() => readShared(linkTo({ ...BOT, soul: key })), 'secret', 'a key');
+});
+
+test('share_link.prototype: a name that would change every object is refused, and changes none', () => {
+  for (const poison of [
+    '{"v":1,"name":"A","soul":"B","__proto__":{"polluted":true}}',
+    '{"v":1,"name":"A","soul":"B","constructor":{"prototype":{"polluted":true}}}',
+    '{"v":1,"name":"A","soul":"B","look":{"__proto__":{"shape":"drop"}}}',
+    '{"__proto__":{"v":1,"name":"A","soul":"B"}}',
+  ]) {
+    refused(() => readShared(LINK + (pack(poison) ?? '')), 'malformed', poison);
+    refused(() => readShared(`{"kind":"xinu-bot","v":1,"sum":"","bot":${poison}}`), 'malformed', poison);
+  }
+  refused(
+    () => readShared('{"__proto__":{"kind":"xinu-bot"},"v":1,"sum":"","bot":{}}'),
+    'malformed',
+    'the file',
+  );
+  assert.equal(({} as Record<string, unknown>)['polluted'], undefined);
+});
+
+test('share_link.file: a file whose words were changed, or that says more, is refused', () => {
+  const file = fileOf(BOT);
+  assert.equal(readShared(file).bot.name, 'Airfare Searcher');
+  refused(() => readShared(file.replace('cheap', 'dear')), 'damaged', 'changed');
+  refused(() => readShared(fileOf(BOT, { extra: 1 })), 'malformed', 'more');
+  refused(() => readShared(fileOf(BOT, { kind: 'other' })), 'malformed', 'another kind');
+  refused(() => readShared('{'), 'damaged', 'cut');
+});
+
+test('share_link.tools: what a shared bot does not get is taken out and told', () => {
+  const given = {
+    ...{ ...BOT, tools: ['browser', 'system', 'bot_admin', 'mcp:bank', 'mail'] },
+    routines: [{ ...ROUTINE, tools: ['web_search', 'shell'] }],
+  };
+  const { bot, foreign } = readShared(linkTo(given));
+  assert.deepEqual([bot.tools, bot.routines[0]?.tools], [['browser', 'mail'], ['web_search']]);
+  assert.deepEqual(foreign, ['system', 'bot_admin', 'mcp:bank', 'shell']);
+});
+
+test('share_scrub: what is private goes by its form, and the same text stays the same the second time', () => {
+  const at = (...parts: string[]): string => ['', ...parts].join('/');
+  const gone: [string, string][] = [
+    [`Open ${at('Users', 'example', 'a.txt')} now`, 'Open (left out) now'],
+    [`Open "${at('Users', 'example', 'My trips', 'a b.pdf')}"`, 'Open "(left out)"'],
+    [`file://${at('home', 'example', 'x')}`, '(left out)'],
+    ['See ~/Documents/plan.md', 'See (left out)'],
+    ['See C:\\Users\\example\\plan.md', 'See (left out)'],
+    ['Ask example@example.org', 'Ask (left out)'],
+    ['Ask @example_name', 'Ask (left out)'],
+    [`Call ${['+49', '30', '1234-5678'].join(' ')} now`, 'Call (left out) now'],
+    ['Go to http://localhost:3000/x', 'Go to (left out)'],
+    [`Go to http://${['10', '0', '0', '7'].join('.')}/x`, 'Go to (left out)'],
+    ['https://www.dropbox.com/s/abc', '(left out)'],
+    [`Use acc_${'0'.repeat(26)}`, 'Use (left out)'],
+    ['Pay with [vault: Visa ending 1111]', 'Pay with [removed: password]'],
+  ];
+  for (const [text, want] of gone) {
+    const scrub = new Scrub();
+    assert.equal(scrub.text(text), want);
+    assert.equal(new Scrub().text(want), want, 'again');
+  }
+  const stays =
+    'Compare 3 airlines and/or trains at https://example.org/opt/fares from 9:00 to 17:30 for 1,200.50.';
+  assert.equal(new Scrub().text(stays), stays);
+
+  const key = `sk-${fake('ant-', 40)}`;
+  const text = new Scrub().text(`password: hunter22x\nkey ${key}\npassword: ~/x/y`);
+  assert.ok(!text.includes('hunter22x') && !text.includes(key) && !text.includes('~/x'));
+  assert.doesNotThrow(() => readBlueprint({ ...BOT, soul: text }), 'what is left is no secret any more');
+  assert.equal(new Scrub(['ljubljana']).text('Fly.\nI live in Ljubljana.\nBe brief.'), 'Fly.\nBe brief.');
+  assert.equal(new Scrub(['new york city']).text('Fly.\n\nFrom New\nYork City.\n\nBye.'), 'Fly.\n\nBye.');
+});

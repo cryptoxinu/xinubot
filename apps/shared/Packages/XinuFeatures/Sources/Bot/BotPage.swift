@@ -110,6 +110,9 @@ struct BotPage: View {
         PageCard(
           "lightbulb", "Ideas", line: IdeaWords.card(entry.face.name), id: "bot.ideas"
         ) { go(.surface(IdeasSurface.route(bot))) }
+        PageCard(
+          "square.and.arrow.up", "Share bot", line: "A copy for somebody else", id: "bot.share"
+        ) { go(.shareBot(bot)) }
       }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
       PageCard("slider.horizontal.3", "How it works", line: "Character and model", id: "bot.change")
