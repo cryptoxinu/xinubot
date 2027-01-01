@@ -475,6 +475,7 @@ public final class Workspace {
 
   func pauseSync() async {
     secrets.left()
+    connection.isPaused = true
     await engine.stop()
   }
 
@@ -498,10 +499,12 @@ public final class Workspace {
 
   /// To send what the owner answered on a notice. Nobody is in front of the app.
   func resumeForAMoment() async {
+    connection.isPaused = false
     await engine.set(presence: .idle)
     await engine.start()
   }
   func resumeSync() async {
+    connection.isPaused = false
     lookAtApproving()
     await engine.start()
     // Off the way of whoever comes back: it asks the daemon.

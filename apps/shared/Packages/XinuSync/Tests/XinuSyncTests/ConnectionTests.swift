@@ -395,6 +395,55 @@ extension Workspace {
     await workspace.close()
   }
 
+  /// The choice goes over a way of its own, so its answer still comes when the line is closed already.
+  @Test(
+    "a choice that is answered behind the cover of a held app starts no sync",
+    arguments: [false, true])
+  func answeredWhileHeld(isLost: Bool) async throws {
+    await daemon.set(link: link())
+    let device = try await device()
+    let client = device.client
+    let workspace = try await device.open()
+    try await eventually("it knows") {
+      workspace.connection.view != nil && workspace.link.isLive
+    }
+    await daemon.turn {
+      $0.holdsAnswer = "/link/choice"
+      if isLost { $0.lostRoutes = ["/link/choice": 1] }
+    }
+    let choosing = Task { try await workspace.connection.choose(.own) }
+    try await eventually("the Mac has it") { await daemon.waiting == 1 }
+
+    workspace.line(isOn: true)
+    device.session.set(opens: false)
+    await client.take(.locked)
+    #expect(client.isHeld)
+    #expect(await !workspace.engine.isLive)
+    func greetings() -> Int {
+      net.log.withLock { $0.count { $0.hasPrefix("line ") && $0.hasSuffix(" POST /v1/hello") } }
+    }
+    let before = greetings()
+
+    await daemon.letGo()
+    if isLost {
+      await #expect(throws: Connection.Failure.notLive) { try await choosing.value }
+    } else {
+      try await choosing.value
+    }
+    #expect(workspace.connection.view?.choice == .own)
+    // A sync that had begun again would have greeted the Mac by then.
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(client.isHeld)
+    #expect(await !workspace.engine.isLive, "the sync stands still")
+    #expect(greetings() == before, "nobody has turned to the Mac over the line")
+
+    device.session.set(opens: true)
+    await client.unlock()
+    #expect(!client.isHeld)
+    try await eventually("the owner is back, and so is the line") { workspace.link.isLive }
+    await workspace.close()
+  }
+
   @Test("an app that is put away lets its line rest")
   func rests() async throws {
     let workspace = try await device().open()

@@ -41,6 +41,9 @@ public final class Connection {
   @ObservationIgnored private var watching: Task<Void, Never>?
   /// How many events were heard. An answer that was on its way meanwhile may be older than the last one.
   @ObservationIgnored private var events = 0
+  /// The sync stands still, as behind the cover of a held app or once the workspace is closed. Only whoever stopped it
+  /// starts it again.
+  @ObservationIgnored var isPaused = false
 
   init(
     engine: SyncEngine, transport: any Transport, identity: Identity, clock: any Clock<Duration>,
@@ -69,7 +72,10 @@ public final class Connection {
     }
   }
 
-  func close() { watching?.cancel() }
+  func close() {
+    isPaused = true
+    watching?.cancel()
+  }
 
   // MARK: What holds
 
@@ -191,7 +197,7 @@ public final class Connection {
       // It may have been carried out, and only its answer was lost. Or somebody else was quicker, and this device did not
       // hear it because its way is gone: without the new `rev` no later choice would count either.
       await read(over: other)
-      if await !engine.isLive { await engine.retry() }
+      await retry()
       guard case DaemonError.refused(let body) = error, body.code == .conflict else {
         throw Failure.notLive
       }
@@ -203,6 +209,18 @@ public final class Connection {
     }
     await take(new)
     // Without a line there was nothing to keep, and the new plan leads somewhere.
-    if await !engine.isLive { await engine.retry() }
+    await retry()
+  }
+
+  /// Begins again where nothing is live, but never while the sync is paused. The app can be locked at each step that
+  /// waits here, so this looks again after every one of them, which `engine.retry()` cannot.
+  private func retry() async {
+    guard await !engine.isLive, !isPaused else { return }
+    await engine.stop()
+    while !isPaused {
+      await engine.start()
+      guard isPaused else { return }
+      await engine.stop()
+    }
   }
 }
