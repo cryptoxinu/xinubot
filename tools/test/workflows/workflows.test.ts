@@ -622,12 +622,12 @@ test(
     };
     assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
     assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
-    const fourteen = Array.from({ length: 14 }, (_, i) => `part_${String(i + 1)}`);
+    const sixteen = Array.from({ length: 16 }, (_, i) => `part_${String(i + 1)}`);
     assert.deepEqual(
       jobs.test.outputs,
-      Object.fromEntries(fourteen.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+      Object.fromEntries(sixteen.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
     );
-    assert.equal(said(last(jobs.test), { PART: '14/14' }).output, 'part_14=14/14\n');
+    assert.equal(said(last(jobs.test), { PART: '16/16' }).output, 'part_16=16/16\n');
 
     assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
     assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
@@ -635,21 +635,21 @@ test(
     assert.equal(count?.id, 'count');
     assert.deepEqual(count.env, {
       STATIC: '${{ needs.static.outputs.passed }}',
-      TESTS: fourteen.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+      TESTS: sixteen.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
     });
     const passed = (STATIC: string, parts: readonly string[]): boolean => {
-      const TESTS = fourteen.map((_, i) => parts[i] ?? '').join(' ');
+      const TESTS = sixteen.map((_, i) => parts[i] ?? '').join(' ');
       const { status, output } = said(count.run ?? '', { STATIC, TESTS });
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
     const partsIn = (many: number): string[] =>
       Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
-    const parts = partsIn(14);
+    const parts = partsIn(16);
     assert.equal(passed('yes', parts), true, 'all of them');
     assert.equal(passed('', parts), false, 'static is red');
     parts.forEach((part, i) => assert.equal(passed('yes', parts.with(i, '')), false, `${part} is red`));
-    assert.equal(passed('yes', partsIn(13)), false, 'another division');
+    assert.equal(passed('yes', partsIn(15)), false, 'another division');
     assert.equal(passed('yes', []), false, 'no part at all');
   },
 );
@@ -1032,7 +1032,7 @@ test(
     const lists = ['lane.yml', 'ci.yml'].map(partsOf);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [14, 14],
+      [16, 16],
     );
     const files = selectTests(ROOT, {});
     for (const list of lists) {

@@ -109,7 +109,7 @@ jobs:
       - id: passed
         run: echo 'passed=yes' >> "$GITHUB_OUTPUT"
 
-  # The same parts as in `ci`: with one less each came nearer to its limit than the tests of these files allow (Jan 1).
+  # The same parts as in `ci`: with fourteen, seven of them came to their limit on slow machines (Jan 1).
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -119,20 +119,22 @@ jobs:
       matrix:
         part:
           [
-            '1/14',
-            '2/14',
-            '3/14',
-            '4/14',
-            '5/14',
-            '6/14',
-            '7/14',
-            '8/14',
-            '9/14',
-            '10/14',
-            '11/14',
-            '12/14',
-            '13/14',
-            '14/14',
+            '1/16',
+            '2/16',
+            '3/16',
+            '4/16',
+            '5/16',
+            '6/16',
+            '7/16',
+            '8/16',
+            '9/16',
+            '10/16',
+            '11/16',
+            '12/16',
+            '13/16',
+            '14/16',
+            '15/16',
+            '16/16',
           ]
     # Each part says so when its tests have passed; `linux` counts them.
     outputs:
@@ -150,6 +152,8 @@ jobs:
       part_12: ${{ steps.passed.outputs.part_12 }}
       part_13: ${{ steps.passed.outputs.part_13 }}
       part_14: ${{ steps.passed.outputs.part_14 }}
+      part_15: ${{ steps.passed.outputs.part_15 }}
+      part_16: ${{ steps.passed.outputs.part_16 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -206,13 +210,15 @@ jobs:
             ${{ needs.test.outputs.part_12 }}
             ${{ needs.test.outputs.part_13 }}
             ${{ needs.test.outputs.part_14 }}
+            ${{ needs.test.outputs.part_15 }}
+            ${{ needs.test.outputs.part_16 }}
         run: |
           # shellcheck disable=SC2086
           tests="$(echo $TESTS)"
           echo "static: $STATIC; test: $tests"
           [ "$STATIC" = yes ] || { echo '::error::static has not passed; no Mac is asked'; exit 1; }
           case "$tests" in
-            '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
+            '1/16 2/16 3/16 4/16 5/16 6/16 7/16 8/16 9/16 10/16 11/16 12/16 13/16 14/16 15/16 16/16') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::not every part of the tests has passed: $tests; no Mac is asked"; exit 1 ;;
           esac
 
