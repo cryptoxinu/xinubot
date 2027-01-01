@@ -109,6 +109,24 @@ test('remind.count: of two that were counted in New York the second comes in Los
   assert.equal(lab.stored(made.slug).nextDueAt, null);
 });
 
+test('remind.count: one that was counted before the change to summer time comes once, where the clocks do not change too', async (t) => {
+  const { lab, b, make, cards } = await start(t, { zone: 'America/New_York' });
+  const made = make({
+    text: 'Stretch',
+    when: { every: 'FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=14;BYHOUR=2,3;COUNT=1' },
+  });
+  // On that day two and three are the same moment in New York.
+  assert.equal(made.nextAt, NINE + 55 * DAY - HOUR);
+  await lab.pass(54 * DAY, DAY);
+  b.tx((x) => x.prepare("UPDATE devices SET time_zone = 'America/Phoenix' WHERE kind = 'phone'").run());
+  await lab.pass(3 * DAY, HOUR);
+  assert.deepEqual(
+    cards().map((c) => c.dueAt - NINE),
+    [55 * DAY + HOUR],
+  );
+  assert.equal(lab.stored(made.slug).nextDueAt, null);
+});
+
 test('remind.snooze: each snooze is one new firing, however often it is tapped and whatever is killed', async (t) => {
   const { lab, b, make, act, cards, deviceId } = await start(t);
   const made = make();

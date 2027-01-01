@@ -8,6 +8,11 @@ export const KEPT_STREAM = 'state_labels';
 /** Before the name of a book on paper: those of the runs that wrote in it. A state that is saved later adds nothing to them. */
 export const BOOK_STREAM = 'book_labels:';
 
+/** The system of a step, or of a book, by the beginning of a key in `cursors`. Null: it is of none. */
+export function systemOfCursor(key: string): { bot: string; slug: string } | null {
+  const [, bot, slug] = /^aut:([^/:]+)\/sys-([^:]+)-[a-z0-9]*:/.exec(key) ?? [];
+  return bot === undefined || slug === undefined ? null : { bot, slug };
+}
 /** Whether a row of `cursors` is of a step of this system: `sys-a-b` is a step of `a`, and `sys-a-b-c` one of `a-b`. */
 const isStepOf = (account: string, system: string): string => {
   const start = `'aut:' || ${system}.bot || '/sys-' || ${system}.slug || '-`;

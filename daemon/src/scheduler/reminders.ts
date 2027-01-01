@@ -150,7 +150,10 @@ function withExcept(from: Cron, days: readonly string[]): Cron {
 }
 function withoutLast(from: TimeTrigger): TimeTrigger {
   const trigger = { ...from };
-  if (trigger.kind === 'cron') delete trigger.last;
+  if (trigger.kind === 'cron') {
+    delete trigger.first;
+    delete trigger.last;
+  }
   return trigger;
 }
 const withoutDays = (t: TimeTrigger): TimeTrigger => (t.kind === 'cron' ? withExcept(t, []) : t);
