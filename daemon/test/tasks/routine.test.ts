@@ -135,10 +135,9 @@ test('watch-change-by-code, tool-by-hand: only the named change is told, once, a
   assert.equal(y.d.script.seen.length, requests);
 });
 
-test('a task is no longer just taught once its routine has done it, by code alone too', async (t) => {
-  const y = await day(t, [says('Lima.')]);
+/** The bot has just said in its chat that it learnt the task, and the owner has written there again. Gives what they can add to. */
+async function justLearnt(y: Day): Promise<() => string | null> {
   const { d, thread } = y;
-  await y.app.on(ofTask('watch', { field: 'price', only: 'down' }));
   const ownersLast = (): Record<string, unknown> =>
     d.rows(
       "SELECT id, run_id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC",
@@ -152,12 +151,37 @@ test('a task is no longer just taught once its routine has done it, by code alon
     });
   });
   assert.equal(await d.ask(thread, 'What is the capital of Peru?'), 'succeeded', logOf(d));
-  const taught = (): string | null =>
-    d.store.readTx((r) => justTaught(r, thread, String(ownersLast()['id'])));
+  const messageId = String(ownersLast()['id']);
+  const taught = (): string | null => d.store.readTx((r) => justTaught(r, thread, messageId));
   assert.equal(taught(), task().id);
+  return taught;
+}
 
-  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(d));
-  assert.deepEqual(d.rows('SELECT id FROM task_runs'), [], 'no model was asked');
+test('a task is no longer just taught once its routine has done it, by code alone too', async (t) => {
+  const y = await day(t, [says('Lima.')]);
+  await y.app.on(ofTask('watch', { field: 'price', only: 'down' }));
+  const taught = await justLearnt(y);
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(y.d));
+  assert.deepEqual(y.d.rows('SELECT id FROM task_runs'), [], 'no model was asked');
+  assert.equal(taught(), null);
+});
+
+test('a routine that does another task by now has still done the one before', async (t) => {
+  const y = await day(t, [says('Lima.')]);
+  const watch = { field: 'price', only: 'down' } as const;
+  await y.app.on(ofTask('watch', watch));
+  const oats = { id: `tsk-${'2'.repeat(26)}`, name: 'oats', title: 'Oat prices' };
+  y.teach(task({ ...oats, when: 'Whenever I ask for oats' }));
+  const taught = await justLearnt(y);
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(y.d));
+
+  await y.app.put(ofTask('watch', undefined, { task: { name: 'oats', inputs: {}, watch } }));
+  const { waiting } = await y.app.one('watch');
+  if (waiting !== undefined) await y.app.enable(waiting.ref);
+  const [now] = y.d.rows(
+    "SELECT position FROM cursors WHERE account_id = 'aut:primary/watch' AND stream = 'task'",
+  );
+  assert.ok(String(now?.['position']).startsWith(oats.id), 'it does the other one from now on');
   assert.equal(taught(), null);
 });
 

@@ -42,16 +42,6 @@ export function pin(p: StandingParts, t: Tx, id: AutomationId, a: TaskAutomation
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
   ).run([stateAccount(id), STREAM, `${task} ${change}`, p.clock.now()]);
 }
-/** Whether a routine has done this task since then. What code does of it alone is in no run of the task. */
-export const hasFiredSince = (r: Reader, task: string, at: number): boolean =>
-  r
-    .prepare(
-      `SELECT 1 FROM occurrences o JOIN cursors c
-         ON c.account_id = 'aut:' || o.bot || '/' || o.automation AND c.stream = '${STREAM}'
-       WHERE o.started_at IS NOT NULL AND (o.ended_at IS NULL OR o.ended_at >= ?2)
-         AND substr(c.position, 1, instr(c.position, ' ') - 1) = ?1 LIMIT 1`,
-    )
-    .get([task, at]) !== undefined;
 
 const fitsAt = (
   p: StandingParts,

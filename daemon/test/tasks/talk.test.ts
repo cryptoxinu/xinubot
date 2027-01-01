@@ -1,5 +1,5 @@
 import { available } from '../../src/tasks/pick/available.ts';
-import { askedByName } from '../../src/tasks/pick/runs.ts';
+import { askedByName, startTask } from '../../src/tasks/pick/runs.ts';
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MessageBlock, TaskNote, TaskChangeAnswer } from '@xinu/proto';
@@ -374,19 +374,30 @@ test('one thing more goes into the task that was taught right before it, and is 
   assert.deepEqual(d.task('rental-car'), before);
 });
 
-/** A rental car was just taught, and one place more is named after whatever the test does in between. */
-async function oneMoreAfter(t: TestContext, between: (x: { d: TeachDay; thread: string }) => unknown) {
+/**
+ * A rental car was just taught, and one place more is named after whatever the test does in between. What `between` gives
+ * back is done while the writer is at work on that place.
+ */
+async function oneMoreAfter(
+  t: TestContext,
+  between: (x: { d: TeachDay; thread: string }) => Promise<(() => void) | undefined> | undefined,
+) {
+  let meanwhile: (() => void) | undefined;
   const more = proposal({
     ...{ title: 'Rental car', when: 'Whenever I ask for a rental car' },
     sources: [place('Kestrel')],
   });
   const { d, thread, bot, tell } = await talk(t, {
-    writes: (said) => (said.includes('Kestrel') ? more : writes(said)),
+    writes: (said) => {
+      if (!said.includes('Kestrel')) return writes(said);
+      meanwhile?.();
+      return more;
+    },
   });
   await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
   const before = d.task('rental-car');
   assert.ok(before);
-  await between({ d, thread });
+  meanwhile = await between({ d, thread });
   assert.equal(d.question(thread), null);
   bot.decides = (words) => (words.startsWith('Rates at') ? { as: 'task', task: 'rental-car' } : null);
   await tell('Rates at Kestrel too.');
@@ -398,7 +409,26 @@ test('a place named after the new task ran in another chat is asked about', (t) 
   oneMoreAfter(t, async ({ d }) => {
     assert.equal(await d.ask(await d.thread(), '/rental-car'), 'succeeded');
     assert.equal(d.rows('SELECT id FROM task_runs').length, 1);
+    return undefined;
   }));
+
+test('a place is asked about when the task runs in another chat while it is written up', async (t) => {
+  let began = 0;
+  await oneMoreAfter(t, async ({ d }) => {
+    const other = await d.thread();
+    assert.equal(await d.ask(other, 'What is the capital of Peru?'), 'succeeded');
+    const runId = String(d.rows('SELECT id FROM runs WHERE thread_id = ?', other)[0]?.['id']);
+    return () => {
+      if (began++ > 0) return;
+      d.store.tx((tx) => {
+        const view = available(tx, d.host.port('homeRepo'));
+        const at = { id: `trn_${'1'.repeat(26)}`, at: Date.now(), view };
+        assert.ok(startTask(tx, { ...at, bot: 'primary', task: 'rental-car', threadId: other, runId }));
+      });
+    };
+  });
+  assert.ok(began > 0, 'the writer was at work, so nothing stood against it before');
+});
 
 test('a place named after the bot has said something else is asked about', (t) =>
   oneMoreAfter(t, ({ d, thread }) => {
@@ -408,6 +438,7 @@ test('a place named after the bot has said something else is asked about', (t) =
         blocks: [{ type: 'text', text: 'Mallard has new rates today.', inputKind: 'typed' }],
       });
     });
+    return undefined;
   }));
 
 test('a place named after the bot has put a card there is asked about', (t) =>
@@ -418,6 +449,7 @@ test('a place named after the bot has put a card there is asked about', (t) =>
         body: { title: 'Rates at Mallard', steps: [{ label: 'Look', state: 'done' }] },
       });
     });
+    return undefined;
   }));
 
 test('all my bots can do this moves the task once and keeps the space it came from', async (t) => {

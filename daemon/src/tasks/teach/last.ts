@@ -1,7 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import { findChange } from '../../bots/home-log.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { hasFiredSince } from '../routine/standing.ts';
+import { didTaskSince } from '../../scheduler/occurrences.ts';
 import type { Home } from '../schema/types.ts';
 import { type Replaced, replacedIn } from '../../vault/replaced.ts';
 import { STANDING } from './rules.ts';
@@ -145,15 +145,19 @@ export function justTaught(r: Reader, threadId: string, messageId: string): stri
     .all([String(answer['id'])]);
   const task = tasks[0]?.['task'];
   if (tasks.length !== 1 || typeof task !== 'string') return null;
+  if (hasAskedSince(r, threadId, String(answer['id']))) return null;
   const at = Number(answer['created_at']);
-  if (hasAskedSince(r, threadId, at)) return null;
-  return hasRunSince(r, { task, runId, at }) || hasFiredSince(r, task, at) ? null : task;
+  return hasRunSince(r, { task, runId, at }) || didTaskSince(r, task, at) ? null : task;
 }
 /** A card answers as well, and has no message of its own. */
-const hasAskedSince = (r: Reader, threadId: string, at: number): boolean =>
+const hasAskedSince = (r: Reader, threadId: string, messageId: string): boolean =>
   r
-    .prepare("SELECT 1 FROM cards WHERE thread_id = ? AND kind <> 'notice' AND created_at >= ? LIMIT 1")
-    .get([threadId, at]) !== undefined;
+    .prepare(
+      `SELECT 1 FROM events WHERE thread_id = ?1 AND type = 'card.created' AND payload ->> '$.card.kind' <> 'notice'
+         AND seq > ifnull((SELECT seq FROM events
+           WHERE thread_id = ?1 AND type = 'message.created' AND payload ->> '$.message.id' = ?2), 0) LIMIT 1`,
+    )
+    .get([threadId, messageId]) !== undefined;
 /** In any chat and by any bot. One that began before and was still at work by then counts too. */
 const hasRunSince = (r: Reader, o: { task: string; runId: string; at: number }): boolean =>
   r

@@ -128,6 +128,8 @@ export interface Placed extends ReadStatement {
   gives?: { items: KeptItem[]; tasks: string[] };
   /** It may be a one-off request or a text meant for somebody else. */
   asks?: true;
+  /** It needs no tap only because this task was taught right before it, which has to be so still when it is saved. */
+  adds?: string;
   /** The offered values that these words take, and whether they surely do. */
   uses?: { offers: Offer[]; isSure: boolean };
   /** Of an undo: which of the last changes the model takes it for, by its number in the note. */

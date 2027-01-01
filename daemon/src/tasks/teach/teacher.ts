@@ -428,8 +428,7 @@ export class Teacher {
         holdsTask(ask, tasks);
         const taken = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) => {
-          const id = justTaught(r, w.threadId, s.messageId);
-          const taught = tasks.find((t) => t.id === id)?.name;
+          const taught = this.#taughtBefore(r, w, s.messageId);
           return meantIn(s, read.statements, taken, ask, { tasks: tasks.map(known), taught }).map(
             (x): Placed => (s.announced === 'sure' ? { ...x, asks: true } : x),
           );
@@ -439,9 +438,21 @@ export class Teacher {
       const at = { ...w, deviceId: seen.device ?? w.deviceId };
       const written = await this.#written(at, seen.said, seen.todo, signal);
       signal.throwIfAborted();
-      const replies = this.#p.store().tx((t) => this.#settle(t, at, seen.said, seen.todo, written));
+      const replies = this.#p.store().tx((t) => {
+        // The writer took its time, and the task may have run meanwhile. Without a proposal it is written up after the tap.
+        const todo = seen.todo.map((x): Placed =>
+          x.adds === undefined || x.adds === this.#taughtBefore(t, w, x.messageId) ? x : { ...x, asks: true },
+        );
+        return this.#settle(t, at, seen.said, todo, written);
+      });
       return { replies, messageId: seen.said.at(-1)?.messageId ?? '' };
     });
+  }
+
+  /** The name of the task that the answer right before this message has taught, and that nothing was done with since. */
+  #taughtBefore(r: Reader, w: Where, messageId: string): string | undefined {
+    const id = justTaught(r, w.threadId, messageId);
+    return id === null ? undefined : this.#p.keep.around(r, w).tasks.find((t) => t.id === id)?.name;
   }
 
   // After the turn, for what neither did.
@@ -800,8 +811,11 @@ function meantIn(
   };
   // An errand reads like a rule of the task that was spoken of last, or like one of the bot: "Call the garage and ask if
   // the van is done.", "Keep the answer short." Whatever the call says that it is, only the owner's words make it one.
-  const asked = (x: Placed, was?: string): Placed =>
-    isClear(x, [s], { tasks, read: was, taught }) ? x : { ...x, asks: true };
+  const asked = (x: Placed, was?: string): Placed => {
+    if (isClear(x, [s], { tasks, read: was })) return x;
+    const isMore = taught !== undefined && isClear(x, [s], { tasks, read: was, taught });
+    return isMore ? { ...x, adds: taught } : { ...x, asks: true };
+  };
   if (ours.length > 0) return ours.map((x) => asked(read(x), x.home === 'task_rule' ? x.task : undefined));
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
