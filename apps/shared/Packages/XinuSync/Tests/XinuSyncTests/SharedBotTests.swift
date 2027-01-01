@@ -20,7 +20,8 @@ import Testing
       Issue.record("It is no shared bot")
       return
     }
-    #expect(try await source.text() == "xinu://share/bot/AXNo")
+    let text = try await source.text()
+    #expect(text == "xinu://share/bot/AXNo")
   }
 
   @Test(arguments: [
@@ -72,14 +73,16 @@ import Testing
 
   @Test func aFileIsReadWholeAndStaysWhereItIs() async throws {
     try await withFile(Data(#"{"kind":"xinu-bot"}"#.utf8)) { file in
-      #expect(try await SharedBotSource.file(file).text() == #"{"kind":"xinu-bot"}"#)
+      let text = try await SharedBotSource.file(file).text()
+      #expect(text == #"{"kind":"xinu-bot"}"#)
       #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     }
   }
 
   @Test func aFileHasALimit() async throws {
     try await withFile(Data(repeating: 97, count: SharedBotFile.longest)) { file in
-      #expect(try await SharedBotSource.file(file).text().count == SharedBotFile.longest)
+      let text = try await SharedBotSource.file(file).text()
+      #expect(text.count == SharedBotFile.longest)
     }
     for count in [SharedBotFile.longest + 1, 3 * SharedBotFile.longest + 1] {
       try await withFile(Data(repeating: 97, count: count)) { file in

@@ -94,7 +94,8 @@ import XinuSync
     await other.start()
     #expect(await other.ask() != nil)
     let plain = try #require(await demo.daemon.seen.last { $0.path == "/shared-bots" })
-    #expect(try JSONDecoder().decode(SharedBotAddRequest.self, from: plain.body).name == nil)
+    let unnamed = try JSONDecoder().decode(SharedBotAddRequest.self, from: plain.body)
+    #expect(unnamed.name == nil)
   }
 
   @Test func whatIsNoSharedBotIsSaidAndAnotherCanBeTaken() async throws {
