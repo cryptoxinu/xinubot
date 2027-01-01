@@ -508,7 +508,7 @@ test('folder.hardlink: only the same file and the child of this launch qualify',
   s.ps = [main];
   assert.deepEqual(await f.main(new AbortController().signal), main);
   assert.deepEqual(await f.processes(), [main]);
-  for (const change of [{ startedMicros: 43 }, { executable: trusted }, { uid: -1 }]) {
+  for (const change of [{ startedMicros: 43 }, { uid: -1 }]) {
     s.ps = [{ ...main, ...change }];
     assert.deepEqual(await f.processes(), []);
   }
@@ -551,6 +551,30 @@ test('folder.renamed: a Chrome that was seen before its program got a second nam
   const work = f.clear();
   await clock.advance(1000);
   assert.deepEqual([await work, s.ended, f.occupied], ['gone', [71, 72], false]);
+});
+
+test('folder.renamed_back: a Chrome that was seen by the second name of its program first stays ours by the first one', async (t) => {
+  const { clock, s, proc, folder, records } = mac(t);
+  const trusted = join(records, 'Chrome');
+  const alternate = join(await fs.realpath(records), 'other', 'Chrome');
+  await fs.mkdir(join(records, 'other'));
+  await fs.writeFile(trusted, 'one');
+  await fs.link(trusted, alternate);
+  const f = folder();
+  f.begins(never(), pinExecutable(trusted), marker);
+  const main = { ...proc(71, process.pid), executable: alternate };
+  s.ps = [main];
+  assert.deepEqual(await f.processes(), [main]);
+  const back = { ...main, executable: trusted };
+  for (const change of [{ startedMicros: 43 }, { uid: -1 }, { executable: import.meta.filename }]) {
+    s.ps = [{ ...back, ...change }];
+    assert.deepEqual(await f.processes(), []);
+  }
+  s.ps = [back];
+  assert.deepEqual(await f.processes(), [back]);
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended, f.occupied], ['gone', [71], false]);
 });
 
 test('folder.hardlink: missing files, symbolic links and replacements give no ownership', async (t) => {
