@@ -310,7 +310,7 @@ export class Resolver {
       const until = Math.min(...skipped.flatMap((s) => s.until ?? []));
       const back = skipped.find((s) => s.until === until);
       // Several accounts of one company, all of them full: that is one reason, and not as many as there are accounts.
-      const all = new Set(skipped.map((s) => s.ref.profile)).size > 1 ? this.#o.pool.held(r, skipped) : null;
+      const all = this.#o.pool.held(r, skipped);
       if (all !== null) return { ...said, outcome: 'exhausted', why: all.message };
       const other = this.#o.pool.instead(r, skipped, policy);
       const offer = other === null ? '' : ` ${other} still has room: put it first under your models.`;

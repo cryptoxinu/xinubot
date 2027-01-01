@@ -4,7 +4,7 @@
  * started with, so that a test sees which account was asked. Nothing stands in for what decides: who may take over is
  * read from the signed entries, the word on the bill and the limits that ship.
  */
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject, ModelAccounts, ModelDoorsAnswer, ModelSignIn } from '@xinu/proto';
 import { Breakers } from '../../src/models/breakers.ts';
@@ -126,8 +126,9 @@ export async function planAccounts(
     swap: (m, root) => {
       if (m.name !== 'claude-plan') return m;
       logins = join(root, 'claude', 'logins');
+      // The folder of the daemon is not there yet, so the program stands beside it.
       return claudePlanModule({
-        ...{ transport: probe, loginRoot: logins, executable: claudeProgram(root) },
+        ...{ transport: probe, loginRoot: logins, executable: claudeProgram(dirname(root)) },
         workDir: (thread) => join(root, 'claude', 'work', thread),
       });
     },

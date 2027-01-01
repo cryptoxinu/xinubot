@@ -326,8 +326,8 @@ export class AccountPool implements AccountPoolPort {
     if (skipped.length === 0) return { why: 'none', message: 'There is no account for this model.' };
     if (skipped.every((s) => s.why === 'policy' && s.detail !== EXTRA_USE_OPEN))
       return { why: 'not_allowed', message: 'This space may use none of these accounts.' };
-    const held = this.held(r, skipped);
-    if (held !== null) return held;
+    const held = this.#heldBy(r, skipped);
+    if (held !== null) return held.no;
     const back = soonest(skipped);
     const [one] = skipped;
     return {
@@ -342,8 +342,16 @@ export class AccountPool implements AccountPoolPort {
     };
   }
 
-  /** Two accounts or more of one company, each at its limit, and nothing else that could be asked. */
+  /**
+   * Two accounts or more of one company, each at its limit, and nothing else that could be asked. Of a single one whoever
+   * has asked says it in their own words.
+   */
   held(r: Reader, skipped: readonly Skipped[]): NoAccount | null {
+    const held = this.#heldBy(r, skipped);
+    return held === null || held.count < 2 ? null : held.no;
+  }
+  /** `count`: how many accounts are held. One that is paused, or not for this space, is none of them. */
+  #heldBy(r: Reader, skipped: readonly Skipped[]): { no: NoAccount; count: number } | null {
     const control = this.#o.control();
     const asked = skipped.filter((s) => s.why !== 'policy' && s.why !== 'paused');
     const ids = [...new Set(asked.map((s) => s.ref.profile))];
@@ -368,7 +376,10 @@ export class AccountPool implements AccountPoolPort {
       all.length > 1
         ? `All ${company} accounts have hit their limit.${earliest === undefined ? '' : ` ${earliest.label} is back first, ${at}.`}`
         : `${names.get(one.profile) ?? company} has hit its limit.${at === '' ? '' : ` It is back ${at}.`}`;
-    return { why: 'limit', message, ...(earliest === undefined ? {} : { earliest }) };
+    return {
+      no: { why: 'limit', message, ...(earliest === undefined ? {} : { earliest }) },
+      count: all.length,
+    };
   }
 
   /** The product that the owner pays for. */

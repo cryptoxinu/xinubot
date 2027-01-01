@@ -279,7 +279,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           allHeld: (run) => {
             const resolved = resolvedFor(run);
             if (resolved?.outcome !== 'exhausted') return null;
-            if (new Set(resolved.skipped.map(({ ref }) => signInOf(ref))).size < 2) return null;
             const all = store().readTx((r) => h.optional('accountPool')?.held(r, resolved.skipped) ?? null);
             if (all === null) return null;
             return { message: all.message, ...(all.earliest === undefined ? {} : { at: all.earliest.at }) };
