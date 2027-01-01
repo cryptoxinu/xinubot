@@ -77,6 +77,9 @@ export const PARTS: Readonly<Record<string, string>> = {
   shipped: 'What a new version brings to your bots',
   try: 'The place to try things',
   push: 'Notices to your phone',
+  checkout: 'Paying with a card that you keep',
+  nodes: 'Your other Macs',
+  lent: 'Lending another Mac to a bot',
 };
 
 /** Those that this start ought to have. One that is switched off is not missing. */

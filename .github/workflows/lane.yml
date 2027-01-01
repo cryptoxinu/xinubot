@@ -120,7 +120,7 @@ jobs:
         part: >-
           ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
           && '["1/14", "2/14", "3/14", "4/14", "5/14", "6/14", "7/14", "8/14", "9/14", "10/14", "11/14", "12/14", "13/14", "14/14"]'
-          || '["1/12", "2/12", "3/12", "4/12", "5/12", "6/12", "7/12", "8/12", "9/12", "10/12", "11/12", "12/12"]') }}
+          || '["1/13", "2/13", "3/13", "4/13", "5/13", "6/13", "7/13", "8/13", "9/13", "10/13", "11/13", "12/13", "13/13"]') }}
     # Each part says so when its tests have passed; `linux` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
@@ -199,7 +199,7 @@ jobs:
           echo "static: $STATIC; test: $tests"
           [ "$STATIC" = yes ] || { echo '::error::static has not passed; no Mac is asked'; exit 1; }
           case "$tests" in
-            '1/12 2/12 3/12 4/12 5/12 6/12 7/12 8/12 9/12 10/12 11/12 12/12' | '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
+            '1/13 2/13 3/13 4/13 5/13 6/13 7/13 8/13 9/13 10/13 11/13 12/13 13/13' | '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::not every part of the tests has passed: $tests; no Mac is asked"; exit 1 ;;
           esac
 

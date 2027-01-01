@@ -642,7 +642,7 @@ test(
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [12, 14]) {
+    for (const many of [13, 14]) {
       const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
       assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
@@ -1034,7 +1034,7 @@ test(
     const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [14, 12],
+      [14, 13],
     );
     const files = selectTests(ROOT, {});
     for (const list of [...lists, partsOf('ci.yml') as string[]]) {

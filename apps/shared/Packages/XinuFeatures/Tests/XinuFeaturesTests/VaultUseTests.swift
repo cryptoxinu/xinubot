@@ -90,7 +90,7 @@ import XinuVerify
         ], payload: "made up")
     }
     let form = use("use", ["kind": .string("document"), "name": .string("form.pdf")])
-    #expect(ActionWords.question(form) == "Write something from your vault into a file?")
+    #expect(ActionWords.question(form) == "Write something from your vault into this file?")
     #expect(ActionWords.place(form.target)?.words == "form.pdf")
     let document = VaultPlace.document(DocumentPlace(name: "form.pdf"))
     #expect(UseWords.always(document) == "Always in a copy of “form.pdf”")
@@ -101,7 +101,7 @@ import XinuVerify
         "kind": .string("reader"), "provider": .string("made-up"), "name": .string("Made Up AI"),
       ])
     #expect(
-      ActionWords.question(read) == "Let an AI model read something from your vault?")
+      ActionWords.question(read) == "Let this AI model read something from your vault?")
     #expect(ActionWords.place(read.target)?.words == "Made Up AI")
     let far = VaultPlace.reader(ReaderPlace(provider: "made-up", name: "Made Up AI"))
     #expect(UseWords.unseen(far).contains("leaves your Mac, and Made Up AI sees it"))

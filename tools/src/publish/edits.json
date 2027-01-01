@@ -185,11 +185,6 @@
     "to": "/** The scheduler names the automations that a change of a bot's tools or mode touches. */"
   },
   {
-    "path": "daemon/test/delegation/order-sentences.ts",
-    "from": " What came of it stands in R-543. The",
-    "to": " The"
-  },
-  {
     "path": "daemon/test/fakes/own-stores.ts",
     "from": "The operations of R-155 that go to a store,",
     "to": "The operations that go to a store of the owner's own,"
