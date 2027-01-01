@@ -23,6 +23,7 @@ function line() {
     params: {},
     send: (text) => void sent.push(JSON.parse(text) as JsonObject),
     sendBytes: () => undefined,
+    waiting: () => 0,
     onMessage: (fn) => void (hears = fn),
     onClose: () => undefined,
     close: (code) => void (closed = code),

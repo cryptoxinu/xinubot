@@ -78,7 +78,9 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
   // Without them a call would pass for one that never was, and who does not want one could be called.
-  ...['calls', 'call_callbacks', 'call_stops'],
+  ...['calls', 'call_callbacks', 'call_stops', 'call_sheets', 'call_talks', 'call_ins', 'call_promises'],
+  // The text of calls, where the owner has it kept.
+  'call_lines',
   // The sound is gone by then, so what was said in a meeting is nowhere else.
   ...['meetings', 'meeting_lines'],
   // Without it a purge after a restore would not reach what a bot has said from a meeting.
@@ -176,6 +178,9 @@ export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
   // Its folders are in that Mac alone, and after a restore none of them is known there.
   desk_projects: { why: "projects in the bot's own Mac, which is in no backup" },
   desk_jobs: { why: "what ran in the bot's own Mac, which is in no backup" },
+  call_lines_now: {
+    why: 'what is said in a call that goes on. Only the owner can have it kept, and then it stands elsewhere',
+  },
   sign_ins: {
     why: 'sign-ins under way and how the last ones went; the tab and the device are gone after a restore',
   },

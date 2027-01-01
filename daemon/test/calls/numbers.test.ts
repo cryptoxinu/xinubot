@@ -80,15 +80,17 @@ test('call.names: the name that is spoken at the start is a name', () => {
     assert.equal(isName(name), false, name);
 });
 
-test('call.words: no sheet sells, pays, signs or names a card, and an ordinary one passes', () => {
+test('call.words: what the owner orders is theirs to decide, and no secret and no number of a card is told', () => {
   const plain = {
     ...{ business: 'Fennel Kitchen', asks: 'A table for two at seven.' },
     ...{ tells: ['One of them eats no nuts.'], mayAgree: ['Any time from six to eight.'] },
   };
-  assert.equal(wordsForbid(plain), null);
   for (const change of [
-    ...[{ asks: 'Offer them our services.' }, { mayAgree: ['Pay a deposit.'] }, { tells: ['CVV 123'] }],
-    ...[{ tells: ['123-45-6789'] }, { tells: ['4111-1111-1111-1111'] }, { business: 'Mercy Hospital' }],
+    ...[{}, { asks: 'Do you take credit cards?' }, { mayAgree: ['A deposit of $20.'] }],
+    ...[{ business: 'Lark Animal Hospital' }, { asks: 'Offer them our services.' }],
+    { tells: ['The order is 4111-1111-1111-1112.'] },
   ])
+    assert.equal(wordsForbid({ ...plain, ...change }), null, JSON.stringify(change));
+  for (const change of [{ tells: ['123-45-6789'] }, { tells: ['4111-1111-1111-1111'] }])
     assert.notEqual(wordsForbid({ ...plain, ...change }), null, JSON.stringify(change));
 });

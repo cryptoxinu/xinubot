@@ -1,13 +1,16 @@
 import type { CallFacts } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { siteKey } from '../policy/named-sites.ts';
 import type { Clock } from '../ports.ts';
-import type { LineService, NumberFacts, Phone } from './line.ts';
+import { LineClosed, type LineService, type NumberFacts, type Phone } from './line.ts';
 import { type Rates, ratesOf } from './money.ts';
+import { spentInMonth } from './month.ts';
 import { namesBusiness } from './names.ts';
 import { standsIn } from './numbers.ts';
 import { type CallParts, NotCallable } from './parts.ts';
+import { lineIsClosed, lineOn } from './sheets.ts';
 import type { Looked, Wish } from './types.ts';
 
 const LOOK_MS = 45_000;
@@ -151,17 +154,55 @@ export interface Connected {
 export async function connected(p: CallParts, signal?: AbortSignal): Promise<Connected> {
   const { phone } = p;
   if (phone === null) throw new NotCallable('no phone service is connected');
+  const sheet = p.store().readTx(lineOn);
+  if (sheet === null) throw new NotCallable('no phone service is signed for: connect one under Calls');
+  const { service, voice } = await serviceOf(p, phone, { accountId: sheet.service.accountId }, signal);
+  if (service.generation !== sheet.service.generation)
+    throw new NotCallable('the phone service was connected anew: sign its sheet once more under Calls');
+  if (service.numbers?.includes(sheet.number) === false) {
+    closed(p, new LineClosed(`The phone service no longer has the number ${sheet.number} for you.`));
+    throw new NotCallable('the number that the bot calls from is gone: give another one under Calls');
+  }
+  return { phone, service, rates: ratesOf(p.prices(), service, voice, (s) => phone.voice.most(s)) };
+}
+
+/** The same for an account that is not signed for yet. */
+export async function serviceOf(
+  p: CallParts,
+  phone: Phone,
+  { accountId }: { accountId: string },
+  signal?: AbortSignal,
+): Promise<{ service: LineService; voice: Awaited<ReturnType<Phone['voice']['service']>> }> {
   const [service, voice] = await asked(
     p.clock,
-    (s) => Promise.all([phone.line.service(s), phone.voice.service(s)]),
+    (s) => Promise.all([phone.line.service(s, accountId), phone.voice.service(s)]),
     { ...(signal === undefined ? {} : { signal }) },
-  ).catch(() => {
+  ).catch((e: unknown) => {
+    if (e instanceof LineClosed) {
+      closed(p, e);
+      throw new NotCallable('the phone service takes no more calls of this account');
+    }
     throw new NotCallable('the phone service does not answer');
   });
+  if (service.accountId !== accountId) throw new NotCallable('the phone service is another one now');
   if (!service.keepsTime || !service.keepsPrice)
     throw new NotCallable('the phone service cannot end a call by itself, so nothing is called through it');
+  if (!service.handsOver)
+    throw new NotCallable('through this phone service you could not take a call over, so nothing is called');
   if (service.recording !== 'off')
     throw new NotCallable('the phone service does not say that recording is off');
   if (voice.recording !== 'off') throw new NotCallable('the voice does not say that recording is off');
-  return { phone, service, rates: ratesOf(p.prices(), service, voice, (s) => phone.voice.most(s)) };
+  return { service, voice };
+}
+
+/** Whoever hears it first writes it down, and no call is tried after that. */
+export function closed(p: CallParts, e: LineClosed): void {
+  p.store().tx((t) => lineIsClosed(t, t.clean(e.message, null)));
+}
+
+/** Throws where so much more would go beyond what the owner has signed for this month. */
+export function requireMonth(r: Reader, micro: number, now: number): void {
+  const sheet = lineOn(r);
+  if (sheet !== null && spentInMonth(r, now).all + micro > sheet.monthMicro)
+    throw new NotCallable('it would go over what you have signed for all calls of one month');
 }

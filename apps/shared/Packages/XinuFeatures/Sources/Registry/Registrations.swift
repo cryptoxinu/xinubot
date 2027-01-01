@@ -38,6 +38,8 @@ public let registrations: [Registration] = [
   .card(FindModule.self),
   .card(ErrandModule.self),
   .card(CallModule.self),
+  .surface(CallSurface.self),
+  .surface(CallsSurface.self),
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),
   .surface(DayHoursSurface.self),

@@ -85,11 +85,11 @@ export const UNDONE: Readonly<Record<string, string>> = {
 };
 /** The events that do not come about here, each with its reason. */
 export const UNMADE: Readonly<Record<string, string>> = {
-  'budget.warning': NOT_DONE,
   'budget.reached': NOT_DONE,
   'system.paused': NOT_DONE,
   'system.resumed': NOT_DONE,
   'lease.changed': NEEDS_OTHER,
+  'vault.openers': 'only once a device of the owner has set up the vault, which is switched off',
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
@@ -97,7 +97,6 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'host.restarting': 'only before a restart of the Mac',
   'host.low_power': 'only on an empty battery',
   'host.returned': 'only after a restart of the Mac',
-  'vault.openers': 'only once a device of the owner has set up the vault, which is switched off',
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */

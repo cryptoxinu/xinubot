@@ -532,6 +532,7 @@ public enum NoticeModule: CardModule {
       if case .string(let sender)? = place.values?["from"] { from = sender }
       return open(VaultSent.route(VaultGivenSent(account: account, message: message), from: from))
     case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
+    case .call: return place.id.map(CallSurface.open)
     case .vaultUnseen: return .open(surface: VaultUnseenSheet.id, [:])
     case .vaultItem: return place.id.map { open(VaultItemSheet.route($0)) }
     case .closedRequests: return open(ClosedRequestsSurface.page)
@@ -543,7 +544,8 @@ public enum NoticeModule: CardModule {
         return open(WikiSurface.route(space))
       }
       return open(WikiPageSurface.route(page, in: space))
-    case .unknown: return nil
+    case .routines: return open(RoutinesSurface.route())
+    case .closedRequests, .attempts, .unknown: return nil
     }
   }
   private static func open(_ route: SurfaceRoute) -> ActionEffect {

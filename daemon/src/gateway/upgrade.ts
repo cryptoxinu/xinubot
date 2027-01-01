@@ -146,6 +146,7 @@ export class Upgrades {
         onMessage: (fn) => void ws.on('message', (data, binary) => (binary ? undefined : fn(textOf(data)))),
         onClose: (fn) => void ws.on('close', () => fn()),
         close: (code) => this.#close(ws, code),
+        waiting: () => ws.bufferedAmount,
       },
       { deviceId: device.id, kind: device.kind, epoch: hello.epoch },
     );

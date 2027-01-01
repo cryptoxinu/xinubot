@@ -56,6 +56,7 @@ public actor SyncEngine {
   /// When the Mac is expected back from the restart that is prepared. The same as `News.macBackAt`.
   private var macBackAt: Millis?
   private let house: HouseFeed
+  private let calls: CallFeed
   private let notes: (any OwnerNotes)?
   private let meetings: (any OwnerMeetings)?
   private let files: (any OwnerFiles)?
@@ -110,7 +111,7 @@ public actor SyncEngine {
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
+    house: HouseFeed, calls: CallFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
     meetings: (any OwnerMeetings)? = nil,
     files: (any OwnerFiles)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
@@ -126,6 +127,7 @@ public actor SyncEngine {
     self.news = news
     self.house = house
     self.meetings = meetings
+    self.calls = calls
     self.notes = notes
     self.files = files
     self.uploads = uploads
@@ -443,6 +445,7 @@ public actor SyncEngine {
     paused = link.paused
     set(paused ? .paused : .live)
     await house.say(.linked)
+    await calls.say(.linked)
     do {
       try await follow(socket)
     } catch {
@@ -694,7 +697,7 @@ public actor SyncEngine {
         }
       }
     case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked",
-      "meeting.asked", "files.request":
+      "meeting.asked", "files.request", "call.now":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -713,6 +716,8 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // What is said on the telephone is read along and kept nowhere here.
+    case .callNow(let now): await calls.say(.now(now))
     // The phone takes seconds to find out where it is, and the stream goes on meanwhile.
     case .placeAsked(let ask):
       if let at = frame.at { Task { [onPlace] in await onPlace(ask, at) } }
@@ -1254,6 +1259,32 @@ public actor SyncEngine {
     let daemon = daemon.over(other)
     return try await daemon.send(
       method, path, daemon.bytes(body, for: method, path), mutation: true)
+  }
+
+  /// One order while nothing else may go, as from the cover of a locked app. The sync stays as it is: nothing is read, and
+  /// nothing that waits is sent. The daemon proves itself before it hears a word. Where the way breaks off, the same bytes
+  /// go again until `limit`, and it carries them out once.
+  func alone(_ mutation: Mutation, within limit: Duration) async throws -> Data {
+    let (method, path) = Self.split(mutation.route)
+    var fields = mutation.body
+    fields["clientOpId"] = .string(UUID().uuidString.lowercased())
+    // What was open before the app was locked may be dead. Nobody looks at it after this either.
+    daemon.transport.woke()
+    daemon.transport.rested()
+    return try await asked(within: limit, ContinuousClock()) { [daemon, fields, clock] in
+      var daemon = daemon
+      var sent: Data?
+      while true {
+        do {
+          daemon.spoken.max = try await daemon.hello()
+          let bytes = try sent ?? daemon.bytes(fields, for: method, path)
+          sent = bytes
+          return try await daemon.send(method, path, bytes, mutation: true)
+        } catch  where Self.mayPass(error) && !Task.isCancelled {
+          try await clock.sleep(for: .milliseconds(200))
+        }
+      }
+    }
   }
 
   /// For what is good for this moment only and is never repeated: it goes once, on a live, verified link, or not at all.

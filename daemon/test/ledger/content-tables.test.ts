@@ -79,6 +79,8 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'the calls to businesses (L97, their own rows in the list of L12)': {
     ...{ calls: 'request sheet authority looked note', call_callbacks: 'name number' },
+    ...{ call_sheets: 'sheet authority', call_talks: 'agreed left_open', call_lines: 'text' },
+    ...{ call_lines_now: 'text', call_ins: 'number caller note', call_promises: 'what event' },
   },
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },

@@ -1,12 +1,14 @@
 import { XinuError } from '../errors.ts';
 import { type Reader, epochOf, isPaused } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { sameJson } from '../policy/case.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { provedCallback } from './callback.ts';
+import { chosenOf } from './choice.ts';
 import { drawCard, isShownWhole } from './card.ts';
 import { closesAt, faultIn, opensNext } from './hours.ts';
-import { type Connected, connected, factsOf, lookAtPage, lookUpLine } from './look.ts';
+import { type Connected, connected, factsOf, lookAtPage, lookUpLine, requireMonth } from './look.ts';
 import { paid } from './money.ts';
 import { forbidden } from './numbers.ts';
 import { type CallParts, NotCallable } from './parts.ts';
@@ -23,6 +25,11 @@ export interface Order {
   /** The owner's own words. */
   ordered: string;
   before?: string;
+  /**
+   * The newest of their messages that whoever orders this had read before anything was looked up. What they write while it is
+   * prepared is newer, and nobody has read it. Undefined: nobody knows it, so they sign.
+   */
+  heard: number | undefined;
   of: Pick<Call, 'space' | 'bot' | 'runId' | 'threadId' | 'labels'>;
 }
 
@@ -57,7 +64,10 @@ function putUp(p: CallParts, t: Tx, c: Call, conn: Connected): Call {
   const now = p.clock.now();
   const callback = provedCallback(t);
   if (c.request === null || callback === null) return drawCard(p, t, c);
-  const sheet = sheetFor({ id: c.id, request: c.request, looked: c.looked }, { ...conn, callback, now });
+  const sheet = sheetFor(
+    { id: c.id, request: c.request, looked: c.looked },
+    { ...conn, callback, now, says: chosenOf(t).opening },
+  );
   const offered = move(t, c.id, { from: ['preparing'], to: 'offered', now }, { sheet, note: null });
   if (offered === null) return c;
   const drawn = drawCard(p, t, offered);
@@ -78,7 +88,8 @@ export async function make(p: CallParts, o: Order, signal?: AbortSignal): Promis
   store.readTx((r) => requireAllowed(r, wish, { space: of.space, now: p.clock.now() }));
   const conn = await connected(p, signal);
   // Before anything is paid: without a price for each step there is no step.
-  conn.rates.most(wish.minutes * 60);
+  const most = conn.rates.most(wish.minutes * 60);
+  store.readTx((r) => requireMonth(r, conn.rates.lookUp + most, p.clock.now()));
   const id = p.newId('act');
   const page = await lookAtPage(p, { space: of.space, wish }, signal);
   const line = await paid(
@@ -100,6 +111,7 @@ export async function make(p: CallParts, o: Order, signal?: AbortSignal): Promis
     const request: Request = {
       ...{ ...wish, ordered: o.ordered, facts: factsOf(wish.page) },
       ...(before === undefined ? {} : { before }),
+      ...(o.heard === undefined ? {} : { heard: o.heard }),
     };
     const c = insertCall(
       t,
@@ -119,8 +131,43 @@ export const openFor = (r: Reader, runId: string, w: Wish): Call | undefined =>
     return c.runId === runId && c.request !== null && sameJson(wishOf(c.request), w);
   });
 
-/** Goes on with every call that waited for the number at which the owner is reached. */
-export async function goOn(p: CallParts): Promise<void> {
+/** So long after the owner's words a call still goes by them, once what it waited for is there. */
+const ORDER_HOLDS_MS = 60 * 60_000;
+export const newestWord = (r: Reader, threadId: string): number =>
+  Number(
+    r
+      .prepare("SELECT ifnull(max(n), 0) AS n FROM messages WHERE thread_id = ? AND role = 'owner'")
+      .get([threadId])?.['n'] ?? 0,
+  );
+/**
+ * The newest message of the owner that this run has read. A run takes a message in the moment in which it asks a model with
+ * it, so one that came while the model answered or a tool worked is not among them.
+ */
+export const readWord = (
+  r: Reader,
+  { id, rootId, threadId }: Pick<Run, 'id' | 'rootId' | 'threadId'>,
+): number =>
+  Number(
+    r
+      .prepare(
+        "SELECT ifnull(max(n), 0) AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IN (?, ?)",
+      )
+      .get([threadId, id, rootId])?.['n'] ?? 0,
+  );
+/**
+ * The owner has said something in this chat that whoever put up the call had not read. Whether they still mean it, only they
+ * know. It goes by the number of a message, as the clock can be put back. Where nobody knows it, they sign.
+ */
+export const hasSpokenSince = (
+  r: Reader,
+  { request, threadId }: Pick<Call, 'request' | 'threadId'>,
+): boolean => request?.heard === undefined || newestWord(r, threadId) > request.heard;
+
+/**
+ * Goes on with every call that waited for the number at which the owner is reached. `goes` dials what they had ordered whole
+ * before that; anything else has its sheet now.
+ */
+export async function goOn(p: CallParts, goes: (id: string) => Promise<boolean>): Promise<void> {
   const store = p.store();
   const waiting = store.readTx((r) => callsIn(r, ['preparing']));
   if (waiting.length === 0) return;
@@ -128,10 +175,14 @@ export async function goOn(p: CallParts): Promise<void> {
   for (const c of waiting) {
     try {
       if (conn instanceof Error) throw conn;
-      store.tx((t) => {
-        if (c.request !== null) requireAllowed(t, c.request, { space: c.space, now: p.clock.now() });
-        putUp(p, t, c, conn);
+      const isFresh = store.tx((t) => {
+        const now = p.clock.now();
+        if (c.request !== null) requireAllowed(t, c.request, { space: c.space, now });
+        const { state } = putUp(p, t, c, conn);
+        return state === 'offered' && now - c.createdAt < ORDER_HOLDS_MS && !hasSpokenSince(t, c);
       });
+      // Without it the sheet stands there, and they sign it.
+      if (isFresh) await goes(c.id).catch((e: unknown) => p.log().error('calls.go_on', e));
     } catch (e) {
       store.tx((t) => closeOpen(p, t, c, whyOf(e)));
     }

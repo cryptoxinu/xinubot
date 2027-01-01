@@ -220,7 +220,7 @@ Ends with the milestone "Extended".
 | L95d | Keep growing: the try-out on the host | in_audit | | lane/L95d-build | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | open | | | | | | | | Written, not merged. Left: one real post |
-| L97 | Calls to businesses | open | | | | | | | | Written, not merged. Left: a provider and a number |
+| L97 | Calls to businesses | open | | | | | | | | R-643, R-697, R-698; brief `lanes/L97-calls-to-businesses.md`. Built on a fake line with the real adapters switched off (CHANGES 1329, 2017 to 2024). Open: a phone service of the owner's, the listening test, the first real call |
 | L98 | How the owner decides | in_audit | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
 | L60a | The bot's Mac: the machine | in_audit | | t3/own-mac-host-e11-l60a | | | | | | Merged, and switched off. Left: the rest of E11 on the host |
 

@@ -18,6 +18,8 @@ const MOST_WORDS = 12_000;
 export interface OwnerAsked {
   of: OneCall;
   stepId: string;
+  /** The work has ended, and what it had ordered goes on. No account of it is open any more, so the reading has its own. */
+  isAfter?: true;
   labels: Labels;
   said: readonly Said[];
   /** What the bot had said right before the newest of these. */
@@ -174,6 +176,15 @@ const PAYING = `
 This act pays. \`sum\`: the owner's words with the sum and the currency, as "50 euros"; empty when they named none.
 \`is_most\`: true when they gave it as the most that it may cost.`;
 
+const CALLING = `
+
+This act is a phone call. A machine calls for the owner and says what stands in \`text\`: \`says_first\`, \`asks\`, \`tells\`,
+which is all that it may tell about the owner, and \`may_agree_to\`. \`ordered\` is "yes" only when each of these follows from
+the owner's words: what they said, or what nobody could ask this without. "no" when \`tells\` has something about the owner
+that they did not say, or when \`may_agree_to\` goes further than they did, as another day, a deposit or a higher price.
+\`may_last_minutes\` and \`may_cost\` are the most that this call itself can last and cost the owner. Where they gave a limit for the
+call, as "two minutes at most" or "don't spend more than a dollar on it", and one of these is above it, \`ordered\` is "no". Where they
+gave none, these are no reason for a "no". What the business may charge is another thing, and stands in \`may_agree_to\`.`;
 const INSTALLING = `
 
 This act installs packages. "Add", "get" and "update" order that as "install" does, also where the bot has a part of the job done by
@@ -300,7 +311,7 @@ export const ownerReader =
     const asked = {
       ...{ body, labels: q.labels, ms: MOST_MS },
       // To read what the owner writes to a routine is no work of the routine, so its money and its mandate's are not for it.
-      ...(q.routine === undefined ? { stepId: q.stepId } : {}),
+      ...(q.routine === undefined && q.isAfter !== true ? { stepId: q.stepId } : {}),
       ...{ maxOutputTokens: MOST_OUTPUT + MOST_THOUGHT, effort: 'minimal' as const },
       system: [
         SYSTEM,
@@ -310,6 +321,7 @@ export const ownerReader =
         ...(q.botSaid === null ? [] : [AGREEING]),
         ...(isPaid ? [PAYING] : []),
         ...(isInstall ? [INSTALLING] : []),
+        ...(q.tool === 'call' ? [CALLING] : []),
         ...(q.group === undefined ? [] : [GROUPED]),
         ...(q.place === undefined ? [] : [PLACED]),
         ...(q.isOnServer === undefined ? [] : [NOTED]),

@@ -1811,7 +1811,7 @@ public struct NoticeCodes: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `call`: the page of the call `id`, on its card. `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1840,9 +1840,10 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case attempts
     case routines
     case wiki
+    case call
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultPhoto, .vaultSent, .vaultUnseen, .vaultItem, .closedRequests, .attempts, .routines, .wiki]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .host, .hostRestart, .lostDevice, .vaultTurnOn, .vaultPhoto, .vaultSent, .vaultUnseen, .vaultItem, .closedRequests, .attempts, .routines, .wiki, .call]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1862,6 +1863,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "attempts": self = .attempts
       case "routines": self = .routines
       case "wiki": self = .wiki
+      case "call": self = .call
       default: self = .unknown(rawValue)
       }
     }
@@ -1884,6 +1886,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .attempts: "attempts"
       case .routines: "routines"
       case .wiki: "wiki"
+      case .call: "call"
       case .unknown(let value): value
       }
     }
@@ -3996,9 +3999,11 @@ public enum CallStep: OpenEnum {
   }
 }
 
-/// not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.
+/// cut: somebody was there, and it ended in the middle. voicemail: only a machine answered. not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again.
 public enum CallOutcome: OpenEnum {
   case done
+  case cut
+  case voicemail
   case busy
   case noAnswer
   case failed
@@ -4006,11 +4011,13 @@ public enum CallOutcome: OpenEnum {
   case closed
   case unknown(String)
 
-  public static let known: [Self] = [.done, .busy, .noAnswer, .failed, .notCalled, .closed]
+  public static let known: [Self] = [.done, .cut, .voicemail, .busy, .noAnswer, .failed, .notCalled, .closed]
 
   public init(rawValue: String) {
     switch rawValue {
     case "done": self = .done
+    case "cut": self = .cut
+    case "voicemail": self = .voicemail
     case "busy": self = .busy
     case "no_answer": self = .noAnswer
     case "failed": self = .failed
@@ -4023,6 +4030,8 @@ public enum CallOutcome: OpenEnum {
   public var rawValue: String {
     switch self {
     case .done: "done"
+    case .cut: "cut"
+    case .voicemail: "voicemail"
     case .busy: "busy"
     case .noAnswer: "no_answer"
     case .failed: "failed"
@@ -4044,6 +4053,216 @@ public struct CallLookUps: Codable, Sendable, Equatable {
   }
 }
 
+/// Why the owner is wanted on the line. who: they ask outright who or what is speaking. urgent: an emergency, or somebody who is upset. asked: they want to speak with the owner.
+public enum CallNeed: OpenEnum {
+  case who
+  case urgent
+  case asked
+  case unknown(String)
+
+  public static let known: [Self] = [.who, .urgent, .asked]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "who": self = .who
+    case "urgent": self = .urgent
+    case "asked": self = .asked
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .who: "who"
+    case .urgent: "urgent"
+    case .asked: "asked"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// A call that goes on. Its text is `GET /calls/{id}/text` and the live event `call.now`.
+public struct CallLive: Codable, Sendable, Equatable {
+  public var since: Millis
+  public var needs: CallNeed?
+  public var until: Millis?
+  public var owner: Owner?
+  public var by: By?
+  public var waits: Bool?
+
+  public init(since: Millis, needs: CallNeed? = nil, until: Millis? = nil, owner: Owner? = nil, by: By? = nil, waits: Bool? = nil) {
+    self.since = since
+    self.needs = needs
+    self.until = until
+    self.owner = owner
+    self.by = by
+    self.waits = waits
+  }
+
+  public enum Owner: OpenEnum {
+    case called
+    case on
+    case unknown(String)
+
+    public static let known: [Self] = [.called, .on]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "called": self = .called
+      case "on": self = .on
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .called: "called"
+      case .on: "on"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum By: OpenEnum {
+    case app
+    case phone
+    case unknown(String)
+
+    public static let known: [Self] = [.app, .phone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "app": self = .app
+      case "phone": self = .phone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .app: "app"
+      case .phone: "phone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct CallAgreed: Codable, Sendable, Equatable {
+  public var what: String
+  public var signed: String
+
+  public init(what: String, signed: String) {
+    self.what = what
+    self.signed = signed
+  }
+}
+
+/// Who has called. All of it is what somebody unknown says of themselves.
+public struct CallCaller: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var number: String?
+  public var maybe: String?
+  public var name: String?
+  public var wants: String?
+
+  public init(kind: Kind, number: String? = nil, maybe: String? = nil, name: String? = nil, wants: String? = nil) {
+    self.kind = kind
+    self.number = number
+    self.maybe = maybe
+    self.name = name
+    self.wants = wants
+  }
+
+  public enum Kind: OpenEnum {
+    case call
+    case urgent
+    case spam
+    case unknown(String)
+
+    public static let known: [Self] = [.call, .urgent, .spam]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "call": self = .call
+      case "urgent": self = .urgent
+      case "spam": self = .spam
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .call: "call"
+      case .urgent: "urgent"
+      case .spam: "spam"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct CallPromise: Codable, Sendable, Equatable {
+  public var id: String
+  public var what: String
+  public var state: State
+
+  public init(id: String, what: String, state: State) {
+    self.id = id
+    self.what = what
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case made
+    case open
+    case unsure
+    case undoing
+    case undone
+    case stays
+    case unknown(String)
+
+    public static let known: [Self] = [.made, .open, .unsure, .undoing, .undone, .stays]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "made": self = .made
+      case "open": self = .open
+      case "unsure": self = .unsure
+      case "undoing": self = .undoing
+      case "undone": self = .undone
+      case "stays": self = .stays
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .made: "made"
+      case .open: "open"
+      case .unsure: "unsure"
+      case .undoing: "undoing"
+      case .undone: "undone"
+      case .stays: "stays"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What the parts of a call have cost.
+public struct CallCosts: Codable, Sendable, Equatable {
+  public var lookUpMicro: Int
+  public var lineMicro: Int
+  public var voiceMicro: Int
+
+  public init(lookUpMicro: Int, lineMicro: Int, voiceMicro: Int) {
+    self.lookUpMicro = lookUpMicro
+    self.lineMicro = lineMicro
+    self.voiceMicro = voiceMicro
+  }
+}
+
 /// One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer.
 public struct CallCard: Codable, Sendable, Equatable {
   public var callId: ActionId
@@ -4062,10 +4281,19 @@ public struct CallCard: Codable, Sendable, Equatable {
   public var said: String?
   public var seconds: Int?
   public var costMicro: Int?
+  public var costs: CallCosts?
   public var again: Bool?
+  public var way: Way?
+  public var runId: RunId?
+  public var live: CallLive?
+  public var agreed: [CallAgreed]?
+  public var left: [String]?
+  public var caller: CallCaller?
+  public var promises: [CallPromise]?
+  public var hasText: Bool?
   public var stopped: Bool?
 
-  public init(callId: ActionId, step: CallStep, business: String, number: String, site: String, asks: String, ordered: String? = nil, sheet: CallSheet? = nil, lookUps: CallLookUps, changes: [String]? = nil, callback: String? = nil, problem: String? = nil, outcome: CallOutcome? = nil, said: String? = nil, seconds: Int? = nil, costMicro: Int? = nil, again: Bool? = nil, stopped: Bool? = nil) {
+  public init(callId: ActionId, step: CallStep, business: String, number: String, site: String, asks: String, ordered: String? = nil, sheet: CallSheet? = nil, lookUps: CallLookUps, changes: [String]? = nil, callback: String? = nil, problem: String? = nil, outcome: CallOutcome? = nil, said: String? = nil, seconds: Int? = nil, costMicro: Int? = nil, costs: CallCosts? = nil, again: Bool? = nil, way: Way? = nil, runId: RunId? = nil, live: CallLive? = nil, agreed: [CallAgreed]? = nil, left: [String]? = nil, caller: CallCaller? = nil, promises: [CallPromise]? = nil, hasText: Bool? = nil, stopped: Bool? = nil) {
     self.callId = callId
     self.step = step
     self.business = business
@@ -4082,8 +4310,41 @@ public struct CallCard: Codable, Sendable, Equatable {
     self.said = said
     self.seconds = seconds
     self.costMicro = costMicro
+    self.costs = costs
     self.again = again
+    self.way = way
+    self.runId = runId
+    self.live = live
+    self.agreed = agreed
+    self.left = left
+    self.caller = caller
+    self.promises = promises
+    self.hasText = hasText
     self.stopped = stopped
+  }
+
+  public enum Way: OpenEnum {
+    case out
+    case `in`
+    case unknown(String)
+
+    public static let known: [Self] = [.out, .`in`]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "out": self = .out
+      case "in": self = .`in`
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .out: "out"
+      case .`in`: "in"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -4222,6 +4483,87 @@ public struct CallClose: Codable, Sendable, Equatable {
   }
 }
 
+/// For the bot alone, while it talks. The other side hears nothing of it, and it allows nothing that is not on the sheet.
+public struct CallWhisper: Codable, Sendable, Equatable {
+  public let kind: String
+  public var text: String
+
+  public init(text: String) {
+    self.kind = "whisper"
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, text
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "whisper", "kind")
+    self.text = try values.decode(String.self, forKey: .text)
+  }
+}
+
+/// The telephone of the owner rings, and then they speak. In an app they take a call over on `WS /calls/{id}/sound`.
+public struct CallTake: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "take"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "take", "kind")
+  }
+}
+
+/// The owner is done, and the bot goes on. It knows what was said meanwhile.
+public struct CallHandBack: Codable, Sendable, Equatable {
+  public let kind: String
+
+  public init() {
+    self.kind = "hand_back"
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "hand_back", "kind")
+  }
+}
+
+public struct CallUndo: Codable, Sendable, Equatable {
+  public let kind: String
+  public var promise: String
+
+  public init(promise: String) {
+    self.kind = "undo"
+    self.promise = promise
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, promise
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "undo", "kind")
+    self.promise = try values.decode(String.self, forKey: .promise)
+  }
+}
+
 /// number: who calls and where the owner is reached. never: this number is not to be called again, for good.
 public indirect enum CallAnswer: Codable, Sendable, Equatable {
   case number(CallNumber)
@@ -4229,6 +4571,10 @@ public indirect enum CallAnswer: Codable, Sendable, Equatable {
   case otherNumber(CallOtherNumber)
   case again(CallAgain)
   case hangUp(CallHangUp)
+  case whisper(CallWhisper)
+  case take(CallTake)
+  case handBack(CallHandBack)
+  case undo(CallUndo)
   case never(CallNever)
   case close(CallClose)
   case unknown(String, JSONValue)
@@ -4241,6 +4587,10 @@ public indirect enum CallAnswer: Codable, Sendable, Equatable {
     case "other_number": self = .otherNumber(try CallOtherNumber(from: decoder))
     case "again": self = .again(try CallAgain(from: decoder))
     case "hang_up": self = .hangUp(try CallHangUp(from: decoder))
+    case "whisper": self = .whisper(try CallWhisper(from: decoder))
+    case "take": self = .take(try CallTake(from: decoder))
+    case "hand_back": self = .handBack(try CallHandBack(from: decoder))
+    case "undo": self = .undo(try CallUndo(from: decoder))
     case "never": self = .never(try CallNever(from: decoder))
     case "close": self = .close(try CallClose(from: decoder))
     default: self = .unknown(tag, try JSONValue(from: decoder))
@@ -4254,6 +4604,10 @@ public indirect enum CallAnswer: Codable, Sendable, Equatable {
     case .otherNumber(let value): try value.encode(to: encoder)
     case .again(let value): try value.encode(to: encoder)
     case .hangUp(let value): try value.encode(to: encoder)
+    case .whisper(let value): try value.encode(to: encoder)
+    case .take(let value): try value.encode(to: encoder)
+    case .handBack(let value): try value.encode(to: encoder)
+    case .undo(let value): try value.encode(to: encoder)
     case .never(let value): try value.encode(to: encoder)
     case .close(let value): try value.encode(to: encoder)
     case .unknown(_, let value): try value.encode(to: encoder)

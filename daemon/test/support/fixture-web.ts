@@ -6,6 +6,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { FakeNetwork, PUBLIC } from './fake-network.ts';
 
 /** How a path answers. What is left out is 200, HTML and an empty page. */
@@ -43,6 +44,8 @@ export interface FixtureWeb {
   url(host: string, path: string): string;
   /** `/path` for every host, `host/path` for one, or `host` or `host/*` for whatever else is asked for there. */
   set(path: string, b: Behaviour): void;
+  /** Who takes the sockets of this host. */
+  onSocket(host: string, fn: (ws: WebSocket, path: string, headers: IncomingHttpHeaders) => void): void;
   hits(path?: string): number;
   asked: Asked[];
   /** The status that this request got. */
@@ -86,6 +89,8 @@ const MONEY_HOSTS = ['mcp.stripe.com'];
 const MAKERS = ['api.lifx.com', 'api.smartthings.com'];
 /** Where the bots of Telegram are asked (`fake-telegram`). */
 const CHATS = ['api.telegram.org'];
+/** Who plays a telephone line, and the voices on it, beside those above. */
+const PHONES = ['api.telnyx.com', 'generativelanguage.googleapis.com'];
 /** The public services that ask for no account (`lookup-answers`). */
 const OPEN_SERVICES = [
   ...['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'],
@@ -102,7 +107,7 @@ export function certificate(): { key: string; cert: string } {
   try {
     const names = [
       ...[...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...PACKAGE_HOSTS, ...SIGN_INS, ...MAKERS],
-      ...[...OPEN_SERVICES, ...CHATS, ...GITHUB_HOSTS, ...ISSUE_HOSTS, ...MONEY_HOSTS],
+      ...[...OPEN_SERVICES, ...CHATS, ...GITHUB_HOSTS, ...ISSUE_HOSTS, ...MONEY_HOSTS, ...PHONES],
     ]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
@@ -144,6 +149,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...OPEN_SERVICES,
     ...CHATS,
     ...GITHUB_HOSTS,
+    ...PHONES,
     ...ISSUE_HOSTS,
     ...MONEY_HOSTS,
   ];
@@ -179,6 +185,16 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       });
     });
   });
+  const talks = new Map<string, Parameters<FixtureWeb['onSocket']>[1]>();
+  const upgrades = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket: Socket, head: Buffer) => {
+    const fn = talks.get((req.headers.host ?? '').replace(/:\d+$/, ''));
+    if (fn === undefined) return void socket.destroy();
+    upgrades.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('error', () => undefined);
+      fn(ws, req.url ?? '/', req.headers);
+    });
+  });
   server.on('connection', (s) => {
     sockets.add(s);
     s.on('close', () => sockets.delete(s));
@@ -193,6 +209,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...{ net, ca: cert, asked, url: (host, path) => `https://${host}${path}` },
     answered: (one) => statuses.get(one),
     set: (path, b) => void behaviours.set(path, b),
+    onSocket: (host, fn) => void talks.set(host, fn),
     hits: (path) =>
       asked.filter((a) => {
         const full = path?.startsWith('/') === true ? a.path : a.host + a.path;

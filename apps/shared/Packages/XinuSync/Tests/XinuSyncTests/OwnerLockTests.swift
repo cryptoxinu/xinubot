@@ -28,7 +28,7 @@ private let route = "/threads/\(thread)/messages"
   /// Keep the app open while the suite runs. QuickClock would end attention in 60 ms.
   /// `known`: what the phone has heard of the lock before it starts.
   private func phone(
-    _ known: KnownLock? = on, locks: LockRules = .phone,
+    _ known: KnownLock? = on, locks: LockRules = .phone, mirror: (any MirrorVault)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     set: @Sendable (inout FakeLock) -> Void = { _ in }
   ) async throws -> Device {
@@ -38,7 +38,8 @@ private let route = "/threads/\(thread)/messages"
     await daemon.turn { [lock] in $0.lock = lock }
     if await daemon.threads.isEmpty { await daemon.add(thread: plainThread()) }
     let device = try await Device(
-      daemon, id: "dev_1", mirror: FolderVault(folder: folder), clock: clock, locks: locks,
+      daemon, id: "dev_1", mirror: mirror ?? FolderVault(folder: folder), clock: clock,
+      locks: locks,
       now: { [slept] in slept.date }, setsUpVault: false)
     note(known, device)
     return device
@@ -76,6 +77,85 @@ private let route = "/threads/\(thread)/messages"
       $0.cut()
     }
     try await eventually("no line") { !workspace.link.isLive }
+  }
+
+  // MARK: Locked once more
+
+  /// The phone is locked again while it asks for the face. Whoever takes it up after that is somebody else, perhaps, and
+  /// finds no session of the one before.
+  @Test(arguments: [SessionEvent.sleep, .locked], [true, false])
+  func aFaceFromBeforeTheLastLockOpensNothing(again: SessionEvent, inACall: Bool) async throws {
+    let device = try await phone()
+    let client = device.client
+    let workspace = try await device.open()
+    workspace.line(isOn: inACall)
+    await client.take(.locked)
+    let isShut = { !client.lock.isOpen && (inACall ? client.isHeld : client.isLocked) }
+    #expect(isShut() && faces(device).count == 1)
+
+    device.vault.state.withLock { $0.whileAsked = { await client.take(again) } }
+    await client.take(.active)
+    #expect(faces(device).count == 2)
+    #expect(isShut(), "that look was for the time before")
+    #expect(device.vault.state.withLock { $0.endedLooks.count } >= 2, "and it signs nothing more")
+
+    // The next one is asked, and is not the owner.
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await client.unlock()
+    #expect(faces(device).count == 3)
+    #expect(isShut())
+
+    await client.unlock()
+    #expect(faces(device).count == 4)
+    #expect(client.lock.isOpen && !client.isHeld && !client.isLocked)
+    let reopened = try opened(client)
+    reopened.line(isOn: false)
+    await reopened.close()
+  }
+
+  /// The look was good, and the phone is locked while its store is still being opened.
+  @Test(arguments: [SessionEvent.sleep, .locked])
+  func aLockWhileTheAppOpensLeavesItClosed(again: SessionEvent) async throws {
+    let vault = BusyVault(folder: folder)
+    let device = try await phone(mirror: vault)
+    let client = device.client
+    _ = try await device.open()
+    await client.take(.locked)
+    #expect(client.isLocked)
+
+    let locked = vault.locked
+    vault.whileOpening.withLock { $0 = { await client.take(again) } }
+    await client.unlock()
+    #expect(faces(device).count == 2)
+    #expect(client.isLocked && !client.lock.isOpen, "nothing is shown that opened too late")
+    #expect(vault.locked == locked + 1, "and it is closed again")
+
+    await client.unlock()
+    #expect(faces(device).count == 3, "whoever comes back is asked")
+    #expect(client.lock.isOpen)
+    try await opened(client).close()
+  }
+
+  /// It is closed already, and what waits for its turn to open it does not.
+  @Test func anAppThatEndsWhileItOpensIsNotOpened() async throws {
+    let device = try await phone(nil) { $0.isOn = false }
+    let client = device.client
+    _ = try await device.open()
+    await client.take(.locked)
+    #expect(client.isLocked)
+
+    let (turn, next) = AsyncStream<Void>.makeStream()
+    let busy = Task { try await client.alone { for await _ in turn {} } }
+    await Task.yield()
+    let opening = Task { await client.unlock() }
+    try await eventually("the owner has answered") {
+      device.session.questions.withLock { $0 } == 2
+    }
+    await client.quit()
+    next.finish()
+    try await busy.value
+    await opening.value
+    #expect(client.isLocked)
   }
 
   // MARK: No lock
@@ -666,6 +746,24 @@ private let route = "/threads/\(thread)/messages"
     try await arrives(["one"], workspace)
     #expect(faces(device).count == 1)
     await workspace.close()
+  }
+
+  /// The phone is locked while the Mac still looks at the PIN.
+  @Test func aPinFromBeforeTheLastLockOpensNothing() async throws {
+    let device = try await phone(Self.withPin) { $0.pin = "482913" }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await device.client.start()
+    await daemon.turn { $0.holdsAnswer = "/lock/unlock" }
+    let trying = Task { await device.client.unlock(pin: "482913") }
+    try await eventually("the Mac has it") {
+      await daemon.seen.contains { $0.path == "/lock/unlock" }
+    }
+    await device.client.take(.locked)
+    await daemon.letGo()
+    #expect(await trying.value == .failed)
+    #expect(device.client.isLocked && !device.client.lock.isOpen)
+    #expect(await device.client.unlock(pin: "482913") == .open)
+    try await opened(device.client).close()
   }
 
   /// Too many wrong ones stop the PIN and never the face, and the face lets it work again.

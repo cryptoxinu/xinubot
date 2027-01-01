@@ -8,11 +8,14 @@ import type { CallParts } from './parts.ts';
 import { changesBetween } from './sheet.ts';
 import { isStopped } from './stops.ts';
 import { findCall, move } from './store.ts';
+import { talkOnCard } from './talk/face.ts';
 import { type Call, OVER, type Request } from './types.ts';
 
 /** So long the card of a call that is over takes "Again" and "Never call them again". */
 export const AFTER_MS = 24 * 60 * 60_000;
-const TRY_AGAIN: ReadonlySet<CallOutcome> = new Set(['busy', 'no_answer', 'failed', 'not_called', 'unknown']);
+const TRY_AGAIN: ReadonlySet<CallOutcome> = new Set([
+  ...(['cut', 'voicemail', 'busy', 'no_answer', 'failed', 'not_called', 'unknown'] as const),
+]);
 
 const WORDS: Readonly<Record<CallStep, string>> = {
   number: 'Where can they call you back?',
@@ -23,7 +26,8 @@ const WORDS: Readonly<Record<CallStep, string>> = {
   over: 'The call is over',
 };
 const OUTCOMES: Readonly<Record<CallOutcome, string>> = {
-  ...{ done: 'They answered', busy: 'The line was busy', no_answer: 'Nobody answered' },
+  ...{ done: 'They answered', cut: 'The call was cut off', voicemail: 'A machine answered' },
+  ...{ busy: 'The line was busy', no_answer: 'Nobody answered' },
   ...{ failed: 'The call did not go through', not_called: 'Nothing was dialled', closed: 'Closed' },
   unknown: 'Nobody can say whether this call took place',
 };
@@ -65,6 +69,7 @@ function bodyOf(r: Reader, c: Call, q: Request, now: number): CallCard {
     ...(c.costMicro === undefined ? {} : { costMicro: c.costMicro }),
     ...(canTryAgain(r, c, now) && c.epoch === epochOf(r) ? { again: true } : {}),
     ...(isStopped(r, q.number) ? { stopped: true } : {}),
+    ...talkOnCard(r, c.id),
   };
 }
 
@@ -78,7 +83,7 @@ const inWords = (c: Call, step: CallStep, q: Request): string =>
 export function drawCard(p: CallParts, t: Tx, c: Call, end?: { by: string | null }): Call {
   const now = p.clock.now();
   const q = c.request;
-  if (q === null) return c;
+  if (q === null || p.forgotten.has(c.id)) return c;
   const body = bodyOf(t, c, q, now);
   const drawn = { body, fallback: inWords(c, body.step, q) };
   if (c.cardId === undefined) {

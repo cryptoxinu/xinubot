@@ -44,6 +44,7 @@ extension View {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.rootViewController = makeContent()
+        window.accessibilityViewIsModal = true
         // It is never the key window, so the keyboard and the entry behind it stay as they are.
         window.isHidden = false
         curtain = window

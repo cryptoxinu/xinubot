@@ -473,6 +473,34 @@ good(
   }),
 );
 good(
+  'owner, answering calls',
+  'OwnerBody',
+  owner('answering', {
+    sheet: {
+      ...{ service: { accountId: 'acc_phone', generation: 2 }, name: 'Zoë Größe' },
+      greeting: 'Hi, Zoë Größe’s phone, how can I help?',
+      callback: { number: '+13125550199', provedAt: NOW },
+      appointments: {
+        ...{ accountId: 'acc_1', zone: 'America/New_York', minutes: 30, mayMove: false },
+        open: [{ days: [1, 2, 3, 4, 5], from: '09:00', to: '12:00' }],
+      },
+      ...{ mostSeconds: 300, mostMicro: 250_000, monthMicro: 5_000_000 },
+    },
+  }),
+);
+good(
+  'owner, the phone service',
+  'OwnerBody',
+  owner('phone_line', {
+    sheet: {
+      ...{ service: { accountId: 'acc_phone', generation: 2 }, provider: 'telnyx', number: '+13125550188' },
+      opening: 'Hi, … The name is Zoë Größe.',
+      rules: 'Telnyx wants people to be told that a machine speaks.',
+      monthMicro: 5_000_000,
+    },
+  }),
+);
+good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),

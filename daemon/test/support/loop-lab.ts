@@ -158,6 +158,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
         push: (d) => void deltas.push(d),
         restart: (d) => void restarted.push(d.messageId),
         house: () => undefined,
+        call: () => undefined,
         lookScreen: () => undefined,
       });
       if (o.pictures !== null) h.provide('pictures', openEyes(h, o.pictures));

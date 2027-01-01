@@ -29,7 +29,7 @@ import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
-import { callStopsModule, callsModule } from './calls/module.ts';
+import { CALLS_STOP_MS, callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { type CheckoutOptions, checkoutModule } from './checkout/module.ts';
 import { GOOGLE_PICKED, cloudFilesModule } from './connections/files/module.ts';
@@ -130,6 +130,8 @@ const FOUND: Pick<PicturesOptions, 'search' | 'places'> = {
 
 /** Where other programs of this Mac call: beside the port of the daemon, so that two installations have two. */
 const besides = (own: Address | null): number => (own?.port === 0 ? 0 : (own?.port ?? PORT) + 1);
+/** Where the phone service comes in, by the owner's own way from outside: beside that one again. */
+const callsBeside = (own: Address | null): number => (own?.port === 0 ? 0 : besides(own) + 1);
 
 /**
  * Every part of the daemon, in the order they start; they stop in reverse. A lane adds one line. A part that is not
@@ -165,6 +167,8 @@ export const modules = (o: {
   checkout?: CheckoutOptions;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
+  /** Only a test gives it: the real way to call, whatever the switch in `calls/open.ts` says, and where it comes in. */
+  calls?: { port: number };
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
   github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
@@ -304,8 +308,15 @@ export const modules = (o: {
     ...(o.waits === undefined
       ? [
           {
-            module: callsModule(o.phone === undefined ? {} : { phone: o.phone }),
+            module: callsModule({
+              ...(o.phone === undefined ? {} : { phone: o.phone }),
+              port: callsBeside(o.address),
+              ...(o.calls === undefined ? {} : { isOpen: true, port: o.calls.port }),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
             ...{ whenPaused: true as const, atOnce: true as const },
+            // Whoever is on the telephone hears a goodbye.
+            stopMs: CALLS_STOP_MS,
           },
         ]
       : []),

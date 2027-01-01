@@ -2,6 +2,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "entities.json",
   "$defs": {
+    "CallLine": {
+      "description": "One line of a call. The same n is the same line, and the higher rev is the newer one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "rev", "who", "text", "state", "at"],
+      "properties": {
+        "n": { "description": "Its place in the call. It never changes.", "type": "integer", "minimum": 0 },
+        "rev": { "description": "Rises with each change of any line of this call.", "type": "integer", "minimum": 0 },
+        "who": {
+          "description": "note: code says what happens on the line.",
+          "type": "string",
+          "enum": ["bot", "them", "owner", "note"]
+        },
+        "text": { "type": "string", "maxLength": 4000 },
+        "state": {
+          "description": "hearing: it can still change. cut: it broke off, and this is as much as is known. Of the bot: it was interrupted, and they heard no more.",
+          "type": "string",
+          "enum": ["hearing", "said", "cut"]
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
     "KeptView": {
       "description": "A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone.",
       "type": "object",

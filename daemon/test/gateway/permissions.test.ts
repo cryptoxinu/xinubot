@@ -146,7 +146,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   });
   const cli = await add('cli');
   // The decision and mandate routes use only approval, grant or mandate. All other K routes are tried here.
-  assert.equal(own.length, 37);
+  assert.equal(own.length, 39);
   assert.deepEqual(
     ALL.filter((entry) => (entry.route.approvalKey?.length ?? 0) > 0 && !own.includes(entry))
       .map(({ id }) => id)
@@ -237,6 +237,23 @@ const SIGNED: Record<string, JsonObject> = {
     ...{ scope: 'full', record: false },
   },
   export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
+  phone_line: {
+    sheet: {
+      ...{ service: { accountId: 'acc_1', generation: 1 }, provider: 'telnyx', number: '+13125550167' },
+      ...{ opening: 'Hi, this is Robin.', monthMicro: 1 },
+    },
+  },
+  answering: {
+    sheet: {
+      ...{
+        service: { accountId: 'acc_1', generation: 1 },
+        name: 'Robin Lark',
+        greeting: 'Hi, this is Robin.',
+      },
+      callback: { number: '+13125550167', provedAt: 0 },
+      ...{ mostSeconds: 300, mostMicro: 1, monthMicro: 1 },
+    },
+  },
   call: {
     sheet: {
       ...{ actionId: 'act_1', service: { accountId: 'acc_1', generation: 1 }, business: 'Fennel Kitchen' },

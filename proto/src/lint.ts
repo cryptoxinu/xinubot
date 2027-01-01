@@ -303,6 +303,7 @@ const SIGNED_KINDS = [
     'restore',
     'plan_leave',
   ],
+  ...['answering', 'phone_line'],
   ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey', 'vault_show'],
   ...['unlock', 'lock', 'pin'],
 ] as const;

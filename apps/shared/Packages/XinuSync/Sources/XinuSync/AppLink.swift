@@ -19,6 +19,8 @@ public enum AppLink: Hashable, Sendable {
   case part(PartId)
   /// A computer of a bot, for the notice that it waits to be given back.
   case computer(ComputerId)
+  /// A call that runs or is over. It opens the page of it, and puts nobody on the line.
+  case call(ActionId)
   /// A bot that somebody shared, to look at first.
   case sharedBot(SharedBotSource)
 
@@ -50,6 +52,9 @@ public enum AppLink: Hashable, Sendable {
       else { return nil }
       self = .run(parts[2], in: parts[0])
       guard url.absoluteString == self.url.absoluteString else { return nil }
+    case ("call", 1):
+      guard parts[0].hasPrefix("act_"), parts[0].count > 4 else { return nil }
+      self = .call(parts[0])
     case ("device", 1): self = .device(parts[0])
     case ("mac", 0): self = .mac
     case ("phone", 0): self = .phone
@@ -82,6 +87,7 @@ public enum AppLink: Hashable, Sendable {
     case .rooms: "rooms"
     case .part(let id): "rooms/\(id)"
     case .computer(let id): "computer/\(id)"
+    case .call(let id): "call/\(id)"
     case .sharedBot: "share"
     }
   }

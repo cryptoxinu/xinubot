@@ -2,6 +2,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "events.json",
   "$defs": {
+    "CallNow": {
+      "description": "What has just been said in a call. It is sent to the apps alone and stored in no event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "before", "rev", "lines"],
+      "properties": {
+        "callId": { "$ref": "common.json#/$defs/ActionId" },
+        "before": {
+          "description": "All changes after this one, up to rev, are in lines. Who has had less reads `GET /calls/{id}/text`. 0: the text begins anew, and nothing of before holds.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "rev": { "type": "integer", "minimum": 0 },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/CallLine" },
+          "maxItems": 200
+        },
+        "over": { "description": "The call is over. When its text is not kept it is gone here now.", "type": "boolean" }
+      }
+    },
     "EventFields": {
       "type": "object",
       "additionalProperties": false,
@@ -823,6 +844,7 @@
     "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "call.now": { "payload": { "$ref": "#/$defs/CallNow" }, "live": true },
     "house.frame": { "payload": { "$ref": "#/$defs/HouseFrame" }, "live": true },
     "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
     "notes.asked": { "payload": { "$ref": "#/$defs/NotesAsked" }, "live": true },

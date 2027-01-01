@@ -6,6 +6,7 @@ import { type Running, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
+import type { Clock } from '../../src/ports.ts';
 import { openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { shipped } from './shipped.ts';
@@ -23,11 +24,14 @@ export async function asMain(p: {
   /** A phone line that is not real. */
   phone?: Parameters<typeof shipped>[0]['phone'];
   entries: (all: Entries, root: string) => Entries;
+  /** Another time of day than that of the computer. */
+  clock?: Clock;
 }): Promise<void> {
+  const clock = p.clock ?? systemClock;
   const { values } = parseArgs({ options: { data: { type: 'string' }, port: { type: 'string' } } });
   const { data = '', port = '0' } = values;
   const redactor = new PatternRedactor();
-  const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
+  const log = createLogger({ write: (line) => process.stderr.write(line), clock, redactor });
   const dir = dataDir(data);
   let link!: HelperLink;
   let daemon: Running | null = null;
@@ -43,7 +47,7 @@ export async function asMain(p: {
     ...(p.phone === undefined ? {} : { phone: p.phone }),
   };
   daemon = await start({
-    ...{ clock: systemClock, log },
+    ...{ clock, log },
     entries: p.entries(
       shipped(parts, () => link),
       dir.root,
@@ -53,14 +57,14 @@ export async function asMain(p: {
       helper: async () => {
         const transport = inheritedTransport();
         transport.onClose(stop);
-        link = await connectHelper({ transport, clock: systemClock, log });
+        link = await connectHelper({ transport, clock, log });
         return () => link.client.close();
       },
       restore: () => {
         const lock = takeWriterLock(dir);
         return () => lock.release();
       },
-      store: () => openStore({ dir, clock: systemClock, redactor, log }),
+      store: () => openStore({ dir, clock, redactor, log }),
       serve: (h) => h.port('gateway').listen(),
     },
   });

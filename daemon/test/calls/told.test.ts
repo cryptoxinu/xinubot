@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { until, untilTold } from '../support/model-lab.ts';
 import { purges } from '../support/strangers.ts';
 import { HEARD } from './support/fake-line.ts';
 import { BUSINESS, NUMBER, OWNER, dialled, office } from './support/office.ts';
@@ -38,7 +39,11 @@ test('call.told_unknown: of a call that nobody knows about the bot is told just 
   const { sheet, id } = await x.sheet();
   Object.assign(x.line, { dialAnswers: 'lost', finds: 'cannot' });
   await x.sign(sheet);
-  await x.shows('over', id);
+  await until('it is asked for', () => x.line.asked.includes('ofAction'));
+  await untilTold('nobody knows', async () => {
+    await x.d.waited(3 * 60_000);
+    return x.cards().find((c) => c.id === id)?.body.step === 'over';
+  });
   const told = await x.hears(String(x.row(sheet.actionId)['thread_id']));
   assert.match(told, /Do not say that it did, or that it did not/);
   assert.ok(!told.includes(HEARD));

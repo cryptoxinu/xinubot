@@ -160,6 +160,7 @@ export const deletes = (asking: readonly Asking[]): boolean =>
 const FOR_GOOD: ReadonlySet<string> = new Set(['permanent_delete', 'no_way_back']);
 /** What cannot be brought back, and what takes something private to somebody: each is read, however many were ordered. */
 export const isReadAlone = (c: Case, asking: readonly Asking[]): boolean =>
+  c.a.isReadAlone === true ||
   c.sends ||
   startsByItself(c) ||
   c.a.standing?.some(({ only }) => only?.startsFile !== undefined || only?.tells !== undefined) === true ||

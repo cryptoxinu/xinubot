@@ -1,5 +1,6 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
 import type {
+  CallNow,
   HouseFrame,
   HouseNow,
   JsonObject,
@@ -276,6 +277,16 @@ export class Streams implements DeltaSink {
     if (payload === null) return;
     const text = JSON.stringify({ type: 'house.now', payload, at: this.#h.clock.now() });
     for (const client of apps) client.latest(`house ${key}`, text);
+  }
+
+  /** `always`: a slow stream gets it too, as nobody can read it later. */
+  call(threadId: string, now: CallNow, o?: 'always'): void {
+    const text = JSON.stringify({ type: 'call.now', payload: now, at: this.#h.clock.now() });
+    this.#each((client, seen) => {
+      if (!isApp(client.device.kind) || !seen.thread(threadId)) return;
+      if (o === 'always') client.restart(text);
+      else client.delta(text);
+    });
   }
 
   /** Resolve the recipient once, at the tap. Even the end belongs only to that stream. */

@@ -53,6 +53,8 @@ public final class Workspace {
   public private(set) var stillHeld: String?
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// What is said in the calls that run now.
+  public let calls: CallFeed
   /// Whether this phone may say roughly where it is.
   public let nearMe: NearMe
   /// How far the files of waiting messages are.
@@ -219,6 +221,7 @@ public final class Workspace {
     live = LiveTexts()
     news = News()
     house = HouseFeed()
+    calls = CallFeed()
     shares = UploadShares()
     uploads = Uploads(store: store, shares: shares, clock: clock)
     engine = SyncEngine(
@@ -226,7 +229,8 @@ public final class Workspace {
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
-      notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
+      notifier: platform.notifier, live: live, news: news, house: house, calls: calls,
+      uploads: uploads,
       notes: platform.notes, meetings: isTryOut ? nil : platform.meetings,
       files: isTryOut ? nil : platform.files, clock: clock,
       onEpoch: onEpoch,
@@ -575,6 +579,22 @@ public final class Workspace {
     if isWatched != before { onWatched?() }
   }
 
+  /// The owner speaks in a call through this app. Nothing closes it under them, not even the lock of the phone: that only
+  /// covers it.
+  @ObservationIgnored public private(set) var isOnTheLine = false
+  @ObservationIgnored var onLine: (@MainActor () async -> Void)?
+
+  /// Ends the call for the owner, whose app is covered.
+  @ObservationIgnored public private(set) var hangsUp: (@MainActor () async -> Void)?
+
+  public func line(isOn: Bool, hangsUp: (@MainActor () async -> Void)? = nil) {
+    self.hangsUp = isOn ? hangsUp : nil
+    guard isOn != isOnTheLine else { return }
+    isOnTheLine = isOn
+    guard !isOn else { return }
+    Task { await onLine?() }
+  }
+
   @ObservationIgnored private var hasOneOnItsWay = false
   /// Something is on its way to the daemon at this moment, as a large file.
   var isSending: Bool { hasOneOnItsWay && link.isLive }
@@ -904,6 +924,12 @@ public final class Workspace {
     if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
+
+  /// One order from the cover of the locked app. It starts no sync, and nothing that waits goes with it.
+  public func alone(_ mutation: Mutation) async throws {
+    _ = try await engine.alone(mutation, within: Self.aloneReach)
+  }
+  private static let aloneReach: Duration = .seconds(10)
 
   /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
   public func read(_ path: String) async throws -> Data { try await engine.read(path) }
@@ -1520,6 +1546,8 @@ public final class Workspace {
     case .automation: ("POST /automations/enable", [:])
     case .resume: ("POST /resume", [:])
     case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
+    case .phoneLine: ("POST /calls/line", [:])
+    case .answering: ("POST /calls/answering", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])

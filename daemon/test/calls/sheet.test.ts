@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CallSheet, Json } from '@xinu/proto';
+import type { CallSheet, CallsView, Json } from '@xinu/proto';
 import type { Wish } from '../../src/calls/types.ts';
 import type { NumberFacts } from '../../src/calls/line.ts';
 import { until } from '../support/model-lab.ts';
@@ -19,6 +19,7 @@ import {
   mostOf,
   office,
   page,
+  signLine,
   signs,
 } from './support/office.ts';
 
@@ -181,8 +182,8 @@ test('call.first_sentence: the sheet has the first sentences word for word, and 
   const { sheet, id } = await x.sheet();
   assert.equal(
     sheet.opening,
-    `Hello, I am an automated assistant calling for ${OWNER.name}. This call is not recorded. ` +
-      `You can call back at ${OWNER.number}.`,
+    `Hi, I'd like a table for two tonight at seven. The name is ${OWNER.name}, my number is ${OWNER.number}. ` +
+      "I'm taking notes while we talk.",
   );
   await x.sign(sheet);
   await x.shows('over', id);
@@ -240,17 +241,55 @@ test('call.no_recording: a service or a voice that does not say that recording i
   assert.equal(x.line.dials[0]?.recording, 'off');
 });
 
-test('call.only_signed: no sheet lets the bot name a card, pay, sign a contract or sell something', async (t) => {
+test('call.only_signed: no sheet has the number of a card, and what the owner allows stands on it word for word', async (t) => {
   const x = await office(t);
   const wrong: Partial<Wish>[] = [
-    { mayAgree: ['A deposit of twenty dollars.'] },
     { tells: ['The credit card number is 4111 1111 1111 1111.'] },
     { tells: ['It is 4111 1111 1111 1111.'] },
-    { asks: 'Tell them about our products.' },
-    { mayAgree: ['The contract for a year.'] },
   ];
   for (const asks of wrong) assert.match(await x.orders({ asks }), /No call: /, JSON.stringify(asks));
   assert.deepEqual([x.cards(), x.line.lookUps], [[], []]);
+  // A word such as "deposit" refuses nothing: the owner reads it on the sheet, and their signature decides.
+  const mayAgree = ['A deposit of twenty dollars.'];
+  await x.orders({ asks: { mayAgree } });
+  const { body } = await x.reached();
+  assert.deepEqual(body.sheet?.mayAgree, mayAgree);
+  dialled(x, 0);
+});
+
+test('call.month: what the owner has signed for all calls of one month is never passed', async (t) => {
+  const x = await office(t, { isSigned: false });
+  // Enough for the code, the look-up and one such call at its dearest, and not for another one after it.
+  const code = RATES.minute + 60 * RATES.second;
+  await signLine(x.d, mostOf() + code + RATES.lookUp);
+  const { sheet, id } = await x.sheet();
+  await x.sign(sheet);
+  assert.equal((await x.shows('over', id)).body.outcome, 'done');
+  assert.match(await x.orders(), /signed for all calls of one month/);
+  dialled(x, 1);
+});
+
+test('call.month_whole: codes, look-ups that failed and calls count in the month, each once', async (t) => {
+  const x = await office(t);
+  const spent = async (): Promise<number> =>
+    ((await x.d.phone.call('GET', '/calls')) as unknown as CallsView).spentMicro;
+  const code = RATES.minute + 60 * RATES.second;
+  x.line.before = (q) => {
+    if (q === 'lookUp') throw new Error('the service does not answer');
+  };
+  await x.orders();
+  assert.equal(await spent(), RATES.lookUp, 'a look-up that failed is paid for');
+  x.line.before = () => undefined;
+  const { sheet, id } = await x.sheet();
+  const before = 2 * RATES.lookUp + code;
+  assert.equal(await spent(), before);
+  x.line.way = 'stays';
+  await x.sign(sheet);
+  await until('they talk', () => x.row(sheet.actionId)['state'] === 'connected');
+  assert.equal(await spent(), before + mostOf(), 'as long as it runs all of it can still be spent');
+  await x.answer(x.card(), { kind: 'hang_up' });
+  const { body } = await x.shows('over', id);
+  assert.equal(await spent(), before + (body.costMicro ?? assert.fail()));
 });
 
 test('call.outside_starts_none: a business that only a page or the bot has named is not called', async (t) => {
@@ -302,8 +341,14 @@ test('call.cost: the signed sum is the look-up, the line and the voice at its de
   };
   await x.sign(sheet);
   await until('the end', () => x.cards().find((c) => c.id === id)?.body.step === 'over', 60_000);
-  const { outcome, seconds = 0, costMicro = 0 } = x.cards().find((c) => c.id === id)?.body ?? assert.fail();
-  assert.equal(outcome, 'done');
+  const {
+    outcome,
+    said = '',
+    seconds = 0,
+    costMicro = 0,
+  } = x.cards().find((c) => c.id === id)?.body ?? assert.fail();
+  assert.equal(outcome, 'cut');
+  assert.match(said, /cost more than you signed for/);
   assert.ok(seconds < sheet.mostSeconds, 'it was ended before its longest time');
   assert.ok(
     costMicro > 0 && costMicro <= sheet.mostMicro,
@@ -320,7 +365,7 @@ test('call.cost: the signed sum is the look-up, the line and the voice at its de
     used.map((u) => [String(u['step']).split(':')[0], u['state'], u['cost']]),
     [
       ['call_lookup', 'settled', dear.lookUp],
-      ['call_code', 'settled', dear.minute],
+      ['call_code', 'settled', dear.minute + 60 * dear.second],
       ['call', 'settled', costMicro],
     ],
   );

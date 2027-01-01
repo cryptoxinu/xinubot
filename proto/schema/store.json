@@ -3785,7 +3785,7 @@
         "reservation_id": { "type": "text", "optional": true, "mark": "metadata" },
         "outcome": {
           "type": "text",
-          "values": ["done", "busy", "no_answer", "failed", "not_called", "closed", "unknown"],
+          "values": ["done", "cut", "voicemail", "busy", "no_answer", "failed", "not_called", "closed", "unknown"],
           "optional": true,
           "mark": "metadata"
         },
@@ -3799,6 +3799,164 @@
         "updated_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["action_id"]
+    },
+    "call_talks": {
+      "columns": {
+        "call_id": { "type": "text", "mark": "metadata" },
+        "way": {
+          "type": "text",
+          "values": ["out", "in"],
+          "mark": "metadata"
+        },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "cursor": { "type": "integer", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "needs": {
+          "type": "text",
+          "values": ["who", "urgent", "asked"],
+          "optional": true,
+          "mark": "metadata"
+        },
+        "needs_until": { "type": "integer", "optional": true, "mark": "metadata" },
+        "owner": {
+          "type": "text",
+          "values": ["called", "on"],
+          "optional": true,
+          "mark": "metadata"
+        },
+        "owner_by": {
+          "type": "text",
+          "values": ["app", "phone"],
+          "optional": true,
+          "mark": "metadata"
+        },
+        "waits": { "type": "flag", "mark": "metadata" },
+        "agreed": { "type": "json", "mark": "content" },
+        "left_open": { "type": "json", "mark": "content" },
+        "is_kept": { "type": "flag", "mark": "metadata" },
+        "costs": { "type": "json", "optional": true, "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["call_id"]
+    },
+    "call_lines_now": {
+      "columns": {
+        "call_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "line_key": { "type": "text", "mark": "metadata" },
+        "who": {
+          "type": "text",
+          "values": ["bot", "them", "owner", "note"],
+          "mark": "metadata"
+        },
+        "text": { "type": "text", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["hearing", "said", "cut"],
+          "mark": "metadata"
+        },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["call_id", "n"]
+    },
+    "call_lines": {
+      "columns": {
+        "call_id": { "type": "text", "mark": "metadata" },
+        "n": { "type": "integer", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "line_key": { "type": "text", "mark": "metadata" },
+        "who": {
+          "type": "text",
+          "values": ["bot", "them", "owner", "note"],
+          "mark": "metadata"
+        },
+        "text": { "type": "text", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["said", "cut"],
+          "mark": "metadata"
+        },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["call_id", "n"]
+    },
+    "call_ins": {
+      "columns": {
+        "call_id": { "type": "text", "mark": "metadata" },
+        "service_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["taken", "connected", "done", "failed", "unknown"],
+          "mark": "metadata"
+        },
+        "epoch": { "type": "integer", "mark": "metadata" },
+        "number": { "type": "text", "optional": true, "mark": "content" },
+        "caller": { "type": "json", "mark": "content" },
+        "reservation_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "most_micro": { "type": "integer", "mark": "metadata" },
+        "seconds": { "type": "integer", "optional": true, "mark": "metadata" },
+        "cost_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "is_cut": { "type": "flag", "mark": "metadata" },
+        "note": { "type": "text", "optional": true, "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "ends_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["call_id"]
+    },
+    "call_promises": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "call_id": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["message", "call_back", "appointment", "move"],
+          "mark": "metadata"
+        },
+        "what": { "type": "text", "mark": "content" },
+        "state": {
+          "type": "text",
+          "values": ["making", "made", "open", "unsure", "undoing", "undone", "stays"],
+          "mark": "metadata"
+        },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "event": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "call_sheets": {
+      "columns": {
+        "kind": {
+          "type": "text",
+          "values": ["line", "answering"],
+          "mark": "metadata"
+        },
+        "state": {
+          "type": "text",
+          "values": ["offered", "on", "off", "closed"],
+          "mark": "metadata"
+        },
+        "sheet": { "type": "json", "mark": "content" },
+        "authority": { "type": "json", "optional": true, "mark": "content" },
+        "problem": { "type": "text", "optional": true, "mark": "metadata" },
+        "epoch": { "type": "integer", "mark": "metadata" },
+        "signed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["kind", "state"]
     },
     "call_callbacks": {
       "columns": {

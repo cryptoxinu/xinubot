@@ -308,6 +308,8 @@ export class Content {
           this.#skip('other_spaces', id);
           return [];
         }
+        // Where the owner had the text of a call kept, it stands under its card.
+        if (card.kind === 'call') words.lines.push(...this.#callText(card.body.callId));
         // A picture that a model has made says with what words, beside its file.
         const prompt = card.kind === 'file' ? promptOf(this.#r, id) : null;
         if (prompt !== null) words.lines.push(`Made by a model: ${prompt}`);
@@ -325,6 +327,14 @@ export class Content {
         const isEmpty = words.title === '' && words.lines.length === 0 && words.table === undefined;
         return [{ id, at, words: isEmpty ? [] : [words], files }];
       });
+  }
+
+  #callText(callId: string): string[] {
+    const WHO: Readonly<Record<string, string>> = { bot: 'Bot', them: 'They', owner: 'You', note: 'Note' };
+    return this.#r
+      .prepare('SELECT who, text FROM call_lines WHERE call_id = $callId ORDER BY n')
+      .all({ callId })
+      .map((l) => `${WHO[text(l['who'])] ?? ''}: ${text(l['text'])}`);
   }
 
   // -- Files

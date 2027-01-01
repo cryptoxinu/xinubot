@@ -25,12 +25,25 @@ import { type Gate, levelOf } from './gate.ts';
 import { Macs } from './macs.ts';
 import { seal } from './seal.ts';
 import type { AttentionItem, PushLevel, PushMessage, PushOptions, PushSender } from './types.ts';
-import { APP, GENERIC, cut, endOf, itemOfCard, messageOf, noticeOf, noticeOfFiring } from './words.ts';
+import {
+  APP,
+  GENERIC,
+  cut,
+  endOf,
+  itemOfCard,
+  messageOf,
+  noticeOf,
+  noticeOfFiring,
+  subjectsOf,
+} from './words.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
 /** How long a push waits while the owner is in front of another device (contracts, section 11). */
 export const HOLD_MS = 20_000;
+/** So long the reading of an order takes at most. */
+const ORDER_MS = 6000;
+const ABOUT = 'subject IN (SELECT value FROM json_each(?))';
 /** How long the news is worth telling when the thing itself has no end. */
 const WORTH_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 30 * WORTH_MS;
@@ -335,8 +348,10 @@ export class Sender implements PushSender, NotifyPort {
       if (card.state === 'open') this.#offer(t, itemOfCard(t, card), card);
     } else if (type === 'card.seen' || type === 'card.updated') {
       const card = p['card'] as unknown as CardRecord;
-      if (type === 'card.seen') this.#end(t, 'subject = ?', `card:${card.id}`, 'seen');
-      else if (card.state !== 'open') this.#end(t, 'subject = ?', `card:${card.id}`, card.state);
+      const all = JSON.stringify(subjectsOf([card.id]));
+      if (type === 'card.seen') this.#end(t, ABOUT, all, 'seen');
+      else if (card.state !== 'open') this.#end(t, ABOUT, all, card.state);
+      else if (card.kind === 'call') this.#call(t, card);
       if (type === 'card.seen' || card.state !== 'open') this.#endOwn(t, card);
       // A Mac can supply the first choices long after the run started waiting.
       else if (
@@ -428,8 +443,8 @@ export class Sender implements PushSender, NotifyPort {
       )
       .all([JSON.stringify(refs)])
       .map((r) => `run:${String(r['run_id'])}`);
-    const subjects = [...runs, ...refs.flatMap((id) => [`card:${id}`, `run:${id}`])];
-    this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(subjects), 'forgotten');
+    const subjects = [...runs, ...subjectsOf(refs), ...refs.map((id) => `run:${id}`)];
+    this.#end(t, ABOUT, JSON.stringify(subjects), 'forgotten');
   }
 
   /**
@@ -447,10 +462,21 @@ export class Sender implements PushSender, NotifyPort {
          WHERE card IS NOT NULL OR m.run_id IS NOT NULL`,
       )
       .all([JSON.stringify(seqs)])
-      .map((r) => String(r['subject']));
+      .flatMap((r) => {
+        const subject = String(r['subject']);
+        return subject.startsWith('card:') ? subjectsOf([subject.slice('card:'.length)]) : [subject];
+      });
     const where = `subject IN (SELECT value FROM json_each(?1, '$.about'))
       AND (state <> 'waiting' OR id IN (SELECT value FROM json_each(?1, '$.going')))`;
     this.#end(t, where, JSON.stringify({ about, going: [...this.#going] }), 'reworded');
+  }
+
+  /** Each step of a call that waits for the owner is told once, and is over as soon as the call goes on. */
+  #call(t: Tx, card: CardRecord): void {
+    const item = itemOfCard(t, card);
+    const past = subjectsOf([card.id]).filter((subject) => subject !== item.subject);
+    this.#end(t, ABOUT, JSON.stringify(past), 'answered');
+    this.#offer(t, item, card);
   }
 
   #run(t: Tx, p: RunStateChanged): void {
@@ -493,6 +519,7 @@ export class Sender implements PushSender, NotifyPort {
     // A connection that is lost again and again rings once a day.
     if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
       return;
+    const now = this.#h().clock.now();
     const held = card.kind === 'reminder' ? this.#h().optional('heldFirings') : null;
     const alarms = card.kind === 'reminder' ? this.#h().optional('alarms') : null;
     this.#put(t, item, {
@@ -510,6 +537,8 @@ export class Sender implements PushSender, NotifyPort {
                 : 0,
           }
         : {}),
+      // The words of the owner may order it whole, and then it goes by itself in this moment.
+      ...(card.kind === 'call' ? { notBefore: () => now + ORDER_MS } : {}),
     });
   }
 

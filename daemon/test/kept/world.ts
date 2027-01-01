@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
+import { callsModule } from '../../src/calls/module.ts';
 import type { Connections } from '../../src/connections/service.ts';
 import { registerSubjectRule } from '../../src/policy/registries.ts';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -109,6 +110,9 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
     },
     swap(m, folder) {
       switch (m.name) {
+        case 'calls':
+          // Answering is off in the build that ships, and a kept installation has what it writes all the same.
+          return callsModule({ phone: line.phone, answering: true });
         case 'computers':
           return playedComputer().swap(m);
         case 'voices':

@@ -43,7 +43,7 @@ import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts'
 import type { Waits } from './listener.ts';
 import { layToTry } from './lay.ts';
 import { leftOrAll } from './left.ts';
-import { type Night, isQuiet, nightAfter } from './night.ts';
+import { CALLS_UNDER_WAY, type Night, isQuiet, nightAfter } from './night.ts';
 import { KEPT_MS, verifyLive } from './live-proof.ts';
 import type { ProvenanceCheck } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
@@ -80,6 +80,8 @@ export const TRIAL_MS = 10 * MINUTE;
 const MOST_STARTS = 5;
 const SELDOM_MS = 5_000;
 const DISPATCH_MS = 30_000;
+/** Longer than the longest call. */
+const LAST_CALL_MS = 15 * MINUTE;
 const POLL_MS = 500;
 /** Xinu Host ends this process within a few seconds of its yes. After so long it will not. */
 const HANDOVER_MS = 2 * MINUTE;
@@ -702,6 +704,8 @@ export class Updates {
           OR EXISTS (SELECT 1 FROM file_jobs WHERE ended_at IS NULL AND state = 'running') AS n`,
       LAST_WORD_MS,
     );
+    // A pause would cut off somebody who is on the telephone.
+    await this.#none(CALLS_UNDER_WAY, LAST_CALL_MS);
     FAULT: await faultAt('before_update_paused');
     await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
     await this.#none("SELECT count(*) AS n FROM actions WHERE state = 'dispatched'", DISPATCH_MS);
