@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import { findChange } from '../../bots/home-log.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { hasFiredSince } from '../routine/standing.ts';
 import type { Home } from '../schema/types.ts';
 import { type Replaced, replacedIn } from '../../vault/replaced.ts';
 import { STANDING } from './rules.ts';
@@ -125,20 +126,40 @@ export function justDiscussed(r: Reader, threadId: string, bot: string, messageI
 
 /**
  * The one task that the answer right before this message has learnt or changed: "Fares on Farefinch too." goes on with it.
- * Once the task has run, the same words can be of what is on the screen, so then there is none.
+ * Whatever the bot has said since, and a run of the task anywhere, can be what the same words are of. Then there is none.
  */
-export function justTaught(r: Reader, threadId: string, bot: string, messageId: string): string | null {
-  const prior = runBefore(r, threadId, messageId);
-  if (prior === null) return null;
-  const ran = r.prepare('SELECT 1 FROM task_runs WHERE run_id=?1 AND bot=?2').get([prior, bot]);
-  if (ran !== undefined) return null;
+export function justTaught(r: Reader, threadId: string, messageId: string): string | null {
+  const answer = r
+    .prepare(
+      `SELECT id, run_id, created_at FROM messages WHERE thread_id = ?1 AND role = 'bot'
+         AND n < (SELECT n FROM messages WHERE thread_id = ?1 AND id = ?2) ORDER BY n DESC LIMIT 1`,
+    )
+    .get([threadId, messageId]);
+  const runId = runBefore(r, threadId, messageId);
+  if (answer === undefined || runId === null || answer['run_id'] !== runId) return null;
   const tasks = r
     .prepare(
       `SELECT DISTINCT b.value ->> 'task' AS task FROM messages m, json_each(m.blocks) b
-       WHERE m.run_id=?1 AND m.role='bot' AND b.value ->> 'type'='receipt'
-         AND b.value ->> 'change' IN ('learnt', 'changed')`,
+       WHERE m.id = ? AND b.value ->> 'type' = 'receipt' AND b.value ->> 'change' IN ('learnt', 'changed')`,
     )
-    .all([prior]);
+    .all([String(answer['id'])]);
   const task = tasks[0]?.['task'];
-  return tasks.length === 1 && typeof task === 'string' ? task : null;
+  if (tasks.length !== 1 || typeof task !== 'string') return null;
+  const at = Number(answer['created_at']);
+  if (hasAskedSince(r, threadId, at)) return null;
+  return hasRunSince(r, { task, runId, at }) || hasFiredSince(r, task, at) ? null : task;
 }
+/** A card answers as well, and has no message of its own. */
+const hasAskedSince = (r: Reader, threadId: string, at: number): boolean =>
+  r
+    .prepare("SELECT 1 FROM cards WHERE thread_id = ? AND kind <> 'notice' AND created_at >= ? LIMIT 1")
+    .get([threadId, at]) !== undefined;
+/** In any chat and by any bot. One that began before and was still at work by then counts too. */
+const hasRunSince = (r: Reader, o: { task: string; runId: string; at: number }): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM task_runs t LEFT JOIN runs x ON x.id = t.run_id
+       WHERE t.run_id = ?1 OR (t.task = ?2 AND (t.created_at >= ?3 OR t.ended_at >= ?3
+         OR (t.ended_at IS NULL AND x.state IN ('queued', 'running', 'needs_owner')))) LIMIT 1`,
+    )
+    .get([o.runId, o.task, o.at]) !== undefined;

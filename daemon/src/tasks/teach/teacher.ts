@@ -428,7 +428,7 @@ export class Teacher {
         holdsTask(ask, tasks);
         const taken = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) => {
-          const id = justTaught(r, w.threadId, w.bot, s.messageId);
+          const id = justTaught(r, w.threadId, s.messageId);
           const taught = tasks.find((t) => t.id === id)?.name;
           return meantIn(s, read.statements, taken, ask, { tasks: tasks.map(known), taught }).map(
             (x): Placed => (s.announced === 'sure' ? { ...x, asks: true } : x),

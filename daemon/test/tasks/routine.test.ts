@@ -4,6 +4,7 @@ import type { Automation, Watch } from '../../src/scheduler/automation.ts';
 import type { RuleCheck, TaskJson } from '../../src/tasks/schema/types.ts';
 import { revise } from '../../src/tasks/pick/runs.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
+import { justTaught } from '../../src/tasks/teach/last.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -132,6 +133,32 @@ test('watch-change-by-code, tool-by-hand: only the named change is told, once, a
   await y.fires('watch');
   assert.equal(y.told().length, 2);
   assert.equal(y.d.script.seen.length, requests);
+});
+
+test('a task is no longer just taught once its routine has done it, by code alone too', async (t) => {
+  const y = await day(t, [says('Lima.')]);
+  const { d, thread } = y;
+  await y.app.on(ofTask('watch', { field: 'price', only: 'down' }));
+  const ownersLast = (): Record<string, unknown> =>
+    d.rows(
+      "SELECT id, run_id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC",
+      thread,
+    )[0] ?? {};
+  d.store.tx((tx) => {
+    tx.putMessage({
+      ...{ threadId: thread, runId: String(ownersLast()['run_id']) },
+      ...{ role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [{ type: 'receipt', change: 'learnt', task: task().id, lines: [] }],
+    });
+  });
+  assert.equal(await d.ask(thread, 'What is the capital of Peru?'), 'succeeded', logOf(d));
+  const taught = (): string | null =>
+    d.store.readTx((r) => justTaught(r, thread, String(ownersLast()['id'])));
+  assert.equal(taught(), task().id);
+
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(d));
+  assert.deepEqual(d.rows('SELECT id FROM task_runs'), [], 'no model was asked');
+  assert.equal(taught(), null);
 });
 
 test('a price that could not be checked is no match or disappearance, and the last good price stays', async (t) => {

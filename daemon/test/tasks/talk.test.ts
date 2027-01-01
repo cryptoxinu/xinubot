@@ -14,6 +14,7 @@ import {
   says,
   teachDay,
 } from '../support/teach-day.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
 
 const place = (label: string): JsonObject => ({ label, name: null, site: null });
@@ -372,6 +373,52 @@ test('one thing more goes into the task that was taught right before it, and is 
   assert.ok(d.question(thread), 'by now it can be of anything');
   assert.deepEqual(d.task('rental-car'), before);
 });
+
+/** A rental car was just taught, and one place more is named after whatever the test does in between. */
+async function oneMoreAfter(t: TestContext, between: (x: { d: TeachDay; thread: string }) => unknown) {
+  const more = proposal({
+    ...{ title: 'Rental car', when: 'Whenever I ask for a rental car' },
+    sources: [place('Kestrel')],
+  });
+  const { d, thread, bot, tell } = await talk(t, {
+    writes: (said) => (said.includes('Kestrel') ? more : writes(said)),
+  });
+  await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  const before = d.task('rental-car');
+  assert.ok(before);
+  await between({ d, thread });
+  assert.equal(d.question(thread), null);
+  bot.decides = (words) => (words.startsWith('Rates at') ? { as: 'task', task: 'rental-car' } : null);
+  await tell('Rates at Kestrel too.');
+  assert.ok(d.question(thread), 'it can be of something else by now');
+  assert.deepEqual(d.task('rental-car'), before);
+}
+
+test('a place named after the new task ran in another chat is asked about', (t) =>
+  oneMoreAfter(t, async ({ d }) => {
+    assert.equal(await d.ask(await d.thread(), '/rental-car'), 'succeeded');
+    assert.equal(d.rows('SELECT id FROM task_runs').length, 1);
+  }));
+
+test('a place named after the bot has said something else is asked about', (t) =>
+  oneMoreAfter(t, ({ d, thread }) => {
+    d.store.tx((tx) => {
+      tx.putMessage({
+        ...{ threadId: thread, role: 'bot', source: 'bot', origin: 'agent' },
+        blocks: [{ type: 'text', text: 'Mallard has new rates today.', inputKind: 'typed' }],
+      });
+    });
+  }));
+
+test('a place named after the bot has put a card there is asked about', (t) =>
+  oneMoreAfter(t, ({ d, thread }) => {
+    d.store.tx((tx) => {
+      tx.putCard({
+        ...{ kind: 'progress', threadId: thread, createdBy: 'bot', labels: NO_LABELS },
+        body: { title: 'Rates at Mallard', steps: [{ label: 'Look', state: 'done' }] },
+      });
+    });
+  }));
 
 test('all my bots can do this moves the task once and keeps the space it came from', async (t) => {
   const { d, tell } = await talk(t);
