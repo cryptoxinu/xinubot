@@ -309,7 +309,10 @@ test('S10.inbox_without_push: after a reconnect the card is in the inbox', async
   assert.equal(a.apple.got.length, 0);
 });
 
-test('S10.expires: without an answer nothing goes out, and the run goes on once and says so', async (t) => {
+/** How often the run has asked its model or a tool anything. */
+const stepsOf = ({ d, run }: Away): number => d.rows('SELECT 1 FROM steps WHERE run_id = ?', run).length;
+
+test('S10.expires: a sheet ends after its hour, and without an answer nothing goes out and the run waits', async (t) => {
   const a = await away(t);
   const { d, mails } = a;
   // A sheet that was opened and not signed ends after its hour. The draft is there, and the run still waits for it.
@@ -318,23 +321,37 @@ test('S10.expires: without an answer nothing goes out, and the run goes on once 
   await until('the hour is over', () => a.action(actionId)['state'] === 'expired');
   assert.deepEqual([a.card().state, stateOf(a)], ['open', 'needs_owner']);
 
-  a.next.push(says('Nobody answered, so I leave it.'));
-  await d.waited(DAY + 1000);
-  assert.equal(await d.settled(a.run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
-  await passes(a, DAY);
-  assert.deepEqual([mails.taken.length, a.next.length, stateOf(a)], [0, 0, 'succeeded']);
+  // No time takes the draft from the owner (R-707): the run neither goes on by itself nor ends.
+  const steps = stepsOf(a);
+  for (const day of [1, 2, 3]) {
+    await passes(a, DAY);
+    assert.deepEqual(
+      [mails.taken.length, a.card().state, stateOf(a), stepsOf(a)],
+      [0, 'open', 'needs_owner', steps],
+      `after day ${day}`,
+    );
+  }
   const { cards } = (await d.phone.call('GET', '/inbox')) as unknown as Inbox;
-  assert.ok(cards.some((c) => c.id === a.card().cardId && a.card().state === 'open'));
+  assert.ok(cards.some((c) => c.id === a.card().cardId));
 });
 
-test('S10.expires: a card that nobody touched for a day ends the wait once, and the text is still there', async (t) => {
+test('S10.expires: an answer that comes after days still sends one mail, and the run goes on once', async (t) => {
   const a = await away(t);
-  a.next.push(says('Nobody answered, so I leave it.'));
-  await a.d.waited(DAY + 1000);
+  const { text } = a.card();
+  await passes(a, DAY);
+  await passes(a, DAY);
+  assert.deepEqual([a.mails.taken.length, stateOf(a)], [0, 'needs_owner']);
+
+  a.next.push(says('It went out.'));
+  await sent(a);
+  await goesOut(a);
   assert.equal(await a.d.settled(a.run, 'needs_owner'), 'succeeded', a.d.lines.slice(-8).join(''));
   await passes(a, DAY);
-  assert.equal(told(a, /It has not gone out/), 1);
-  assert.deepEqual([a.mails.taken.length, a.card().state], [0, 'open']);
+  assert.deepEqual(
+    a.mails.taken.map((m) => m.text),
+    [text],
+  );
+  assert.deepEqual([told(a, /The owner has sent it/), a.next.length, stateOf(a)], [1, 0, 'succeeded']);
 });
 
 test('S10.denied: after a denial from the terminal nothing goes out, and the run goes on once the draft is put away', async (t) => {

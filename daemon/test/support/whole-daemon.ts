@@ -377,9 +377,12 @@ export async function wholeDaemon(
       },
       ...(o.sees === true ? { capabilities: ['cache', 'images'] } : {}),
     }));
+    let signedAt = 0;
     for (const s of [...first, ...more]) {
+      // Two in one millisecond would be in the order of their names, and the second account could answer first.
+      signedAt = Math.max(clock.now(), signedAt + 1);
       const isFirst = first.includes(s);
-      const at = { keyName: isFirst ? KEY : keyOf(s.id), store: () => store, clock };
+      const at = { keyName: isFirst ? KEY : keyOf(s.id), store: () => store, clock, at: signedAt };
       const signs = by === undefined ? {} : { by };
       putSignIn(tx, {
         baseUrl: server.baseUrl(s.wire),

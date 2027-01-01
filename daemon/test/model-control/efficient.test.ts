@@ -112,10 +112,15 @@ function bench(t: TestContext, set: Set) {
   } as unknown as ModelFacts;
   const choice: Selection = chosen === undefined ? AUTOMATIC : { refs: [refOf(chosen)], mode: 'fixed' };
   const eyes: Selection | null = set.eyes === undefined ? null : { refs: [refOf(set.eyes)], mode: 'fixed' };
+  /** Of which single messages it was asked whether the owner has chosen a model for them. */
+  const asked: string[] = [];
   const places = {
     read: (_: unknown, p: { scope: string; role: Role }) =>
       p.scope !== 'bot' ? null : p.role === 'talk' ? choice : p.role === 'vision' ? eyes : null,
-    ofMessages: () => null,
+    ofMessages: (_: unknown, ids: readonly string[]) => {
+      if (ids.length === 1) asked.push(...ids);
+      return null;
+    },
   } as unknown as Places;
   const model = { ...routing, fallback: [] };
   const roster = { find: () => ({ file: { model } }) } as unknown as Roster;
@@ -129,6 +134,7 @@ function bench(t: TestContext, set: Set) {
   return {
     s,
     threadId,
+    asked,
     /** What the work of the run itself is asked of. */
     own: (role: Role = 'talk'): Resolved =>
       s.store.readTx((r) => resolver.resolve(r, role, { ...where, itself: true })),
@@ -178,6 +184,21 @@ async function sendsPicture({ s, threadId }: ReturnType<typeof bench>): Promise<
     }),
   );
 }
+
+test('efficient.once: however much waits in a talk, one answer asks about each message once', (t) => {
+  // Automatic looks at all of it, and asks besides whether a model for pictures could see.
+  const x = bench(t, { known: allOf('plan'), eyes: kind('plan', 'strong') });
+  x.s.store.tx((tx) => {
+    for (let n = 0; n < 30; n += 1)
+      tx.acceptOwnerMessage({
+        ...{ deviceId: DEVICE, clientOpId: `more_${n}`, threadId: x.threadId },
+        ...{ proof: 'session:ses_of_the_phone', blocks: typed(SUMMARY) },
+      });
+  });
+  assert.equal(x.own().outcome, 'ok');
+  assert.equal(new Set(x.asked).size, 31);
+  assert.equal(x.asked.length, 31, 'none of them twice');
+});
 
 test('efficient.small: simple work goes to a small model of the same plan, and the flagship stands behind it', (t) => {
   const known = allOf('plan');

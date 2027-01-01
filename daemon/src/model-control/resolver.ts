@@ -97,6 +97,14 @@ interface Written {
   light?: ModelRef;
 }
 type Seen = NonNullable<ReturnType<typeof gather>>;
+/**
+ * A place whose messages were found already. One answer asks for them many times over, for each role, for what Automatic
+ * wants and for the eyes, and in a long talk of which much waits that is the most of its time. It holds for that one answer
+ * alone: in the transaction around it a choice can change.
+ */
+interface Found extends Where {
+  work?: AtWork | null;
+}
 /** What a choice is looked at with. */
 interface Asked {
   policy: ContextPolicy;
@@ -264,9 +272,15 @@ export class Resolver {
   }
 
   /** The messages that this run answers now: one that says itself who is to answer it stands alone. */
-  #workOf(r: Reader, { runId, threadId, space, isNext = false }: Where): AtWork | null {
+  #workOf(r: Reader, { runId, threadId, space, isNext = false, work }: Found): AtWork | null {
+    if (work !== undefined) return work;
     if (runId === undefined || threadId === undefined) return null;
-    const isForOne = (id: string): boolean => this.isForOne(r, id, space);
+    const known = new Map<string, boolean>();
+    const isForOne = (id: string): boolean => {
+      const said = known.get(id) ?? this.isForOne(r, id, space);
+      known.set(id, said);
+      return said;
+    };
     return atWork(r, { id: runId, threadId }, { isNext, isForOne, givenTo: (run) => givenTo(r, run) });
   }
   /**
@@ -310,18 +324,21 @@ export class Resolver {
   }
   /** Whether the owner said of this message who is to answer it, so that it is for nobody who is at work already. */
   isForOne(r: Reader, messageId: string, space: string): boolean {
-    return this.#isTapped(r, messageId) || this.isNamed(r, messageId, space);
+    return this.#isTapped(r, messageId) || this.#isSaid(r, messageId, space);
   }
   /** The same of a name in the words alone. What was chosen with a tap counts more, and may have others behind it. */
   isNamed(r: Reader, messageId: string, space: string): boolean {
-    const about = { own: ownVoiceOf(r, messageId), hasPicture: false };
-    return !this.#isTapped(r, messageId) && this.#named(r, space, about) !== null;
+    return !this.#isTapped(r, messageId) && this.#isSaid(r, messageId, space);
+  }
+  #isSaid(r: Reader, messageId: string, space: string): boolean {
+    return this.#named(r, space, { own: ownVoiceOf(r, messageId), hasPicture: false }) !== null;
   }
   #isTapped(r: Reader, messageId: string): boolean {
     return this.#o.places.ofMessages(r, [messageId], 'talk') !== null;
   }
 
-  resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy } = {}): Resolved {
+  resolve(r: Reader, role: Role, where: Where, o: { policy?: ContextPolicy } = {}): Resolved {
+    const w: Found = { ...where, work: this.#workOf(r, where) };
     const policy = o.policy ?? contextPolicy(NONE, w.space);
     const { work, named } = this.#saidFor(r, role, w);
     const isGiven = work?.given === undefined ? {} : { isGiven: true as const };
