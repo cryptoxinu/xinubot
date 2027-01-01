@@ -18,6 +18,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   documents: 'Reading and writing documents',
   compose: 'Letters and reports',
   'file-jobs': 'Work on whole PDFs',
+  meetings: 'The notes of your meetings',
   pictures: 'Reading pictures',
   trackers: 'Your trackers',
   money: 'Your money at a glance',

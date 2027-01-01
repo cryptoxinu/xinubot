@@ -15,6 +15,8 @@ public typealias ActionId = String
 
 public typealias ApprovalId = String
 
+public typealias MeetingId = String
+
 public typealias CardId = String
 
 public typealias DraftId = String

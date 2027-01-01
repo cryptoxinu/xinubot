@@ -13,17 +13,29 @@ struct ShowPage: View {
   let hide: () -> Void
 
   var body: some View {
+    CountedValues(shown: shown, item: item, now: now, open: open)
+      .safeAreaBar(edge: .top, spacing: 0) {
+        HeaderBar {
+          RoundButton("Hide", "xmark", id: "show.hide", action: hide)
+        }
+      }
+      .background(Tint.canvas.ignoresSafeArea())
+      .accessibilityElement(children: .contain).accessibilityIdentifier("show")
+      .accessibilityAction(.escape, hide)
+  }
+}
+
+/// The open values, counted down second by second until they hide.
+struct CountedValues: View {
+  let shown: ShownItem
+  let item: VaultItem?
+  let now: () -> Date
+  var open: ((VaultFile) async throws -> Data)?
+
+  var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { _ in
       ShownValues(shown: shown, item: item, now: now(), open: open)
     }
-    .safeAreaBar(edge: .top, spacing: 0) {
-      HeaderBar {
-        RoundButton("Hide", "xmark", id: "show.hide", action: hide)
-      }
-    }
-    .background(Tint.canvas.ignoresSafeArea())
-    .accessibilityElement(children: .contain).accessibilityIdentifier("show")
-    .accessibilityAction(.escape, hide)
   }
 }
 

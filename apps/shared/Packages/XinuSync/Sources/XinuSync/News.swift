@@ -67,6 +67,8 @@ public final class News {
   public private(set) var systems = 0
   /// Rows of a tracker that were added, changed or removed, by the space and the name of the tracker.
   public private(set) var records: [String: Int] = [:]
+  /// A meeting began or ended, or its notes are written.
+  public private(set) var meetings = 0
   /// How far an update is, and a new version that can be had.
   public private(set) var updates = 0
   /// The log of the Mac no longer goes back to what this device heard last, so something may have been deleted for good
@@ -145,6 +147,7 @@ public final class News {
       case .recordChanged(let change):
         records["\(change.space)/\(change.collection)", default: 0] += 1
       case .updateState: updates += 1
+      case .meetingChanged: meetings += 1
       case .installationChanged:
         health += 1
         updates += 1

@@ -12,12 +12,18 @@ public struct MenuActs {
   let ask: () -> Void
   let quit: () -> Void
   let close: () -> Void
+  /// Nil where this app takes no notes of a meeting.
+  let meetings: MeetingDesk?
+  /// Nil where this app listens for no name.
+  let wake: WakeDesk?
 
   public init(
     showMain: @escaping () -> Void, ask: @escaping () -> Void, quit: @escaping () -> Void,
-    close: @escaping () -> Void
+    close: @escaping () -> Void, meetings: MeetingDesk? = nil,
+    wake: WakeDesk? = nil
   ) {
     (self.showMain, self.ask, self.quit, self.close) = (showMain, ask, quit, close)
+    (self.meetings, self.wake) = (meetings, wake)
   }
 }
 
@@ -35,7 +41,7 @@ public struct MenuPanel: View {
     case login(Bool)
     case need(CardId)
     case bot(Slug)
-    case ask, pause, pauseNow, main, settings, quit
+    case ask, meeting, wake, pause, pauseNow, main, settings, quit
   }
 
   public init(around: MacAround, acts: MenuActs) { (self.around, self.acts) = (around, acts) }
@@ -48,8 +54,14 @@ public struct MenuPanel: View {
         pins(open)
         Hairline().padding(.vertical, Space.xs)
         row(.ask, "Ask", "text.bubble", key: around.options.hotKey.words)
+        meeting
         pause(open)
+      } else if isTakingNotes {
+        // Behind the lock it can be ended all the same.
+        meeting
       }
+      // Whoever sees the sign can end it here, behind the lock too.
+      if isListening { row(.wake, "Stop listening for names", "ear") }
       row(.main, "Open Xinu Bot", "macwindow")
       if around.open != nil { row(.settings, "Settings", "slider.horizontal.3") }
       row(.quit, "Quit", "power")
@@ -168,6 +180,27 @@ public struct MenuPanel: View {
     }
   }
 
+  private var isTakingNotes: Bool { acts.meetings?.now != nil }
+  private var isListening: Bool { acts.wake?.isOn == true }
+
+  @ViewBuilder private var meeting: some View {
+    if let desk = acts.meetings {
+      row(
+        .meeting, desk.now == nil ? "Take meeting notes" : "End meeting notes",
+        desk.now == nil ? "record.circle" : "stop.circle")
+      if desk.now != nil {
+        Text(verbatim: MeetingWords.reminder).font(Letters.small).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true).padding(.horizontal, Space.m)
+          .accessibilityIdentifier("menu.meeting.reminder")
+      }
+      if let trouble = desk.now?.trouble {
+        Text(verbatim: MeetingWords.trouble(trouble)).font(Letters.small)
+          .foregroundStyle(Tint.text2).fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, Space.m)
+      }
+    }
+  }
+
   @ViewBuilder private func pause(_ open: OpenAround) -> some View {
     if open.workspace.link == .paused {
       Text("Everything is paused").font(Letters.second).foregroundStyle(Tint.text2)
@@ -206,8 +239,12 @@ public struct MenuPanel: View {
     if let open = around.open {
       all += open.roster.needs.map { .need($0.id) } + open.roster.pinned.map { .bot($0.id) }
       all.append(.ask)
+      if acts.meetings != nil { all.append(.meeting) }
       if open.workspace.link == .live { all.append(asksPause ? .pauseNow : .pause) }
+    } else if isTakingNotes {
+      all.append(.meeting)
     }
+    if isListening { all.append(.wake) }
     all.append(.main)
     if around.open != nil { all.append(.settings) }
     return all + [.quit]
@@ -245,6 +282,13 @@ public struct MenuPanel: View {
     case .ask:
       acts.close()
       acts.ask()
+    case .meeting:
+      // It stays open at the beginning, for the word that is to be said to the others.
+      if isTakingNotes { acts.close() }
+      acts.meetings?.startOrEnd(in: nil)
+    case .wake:
+      acts.wake?.set(all: false)
+      at = nil
     case .pause: (asksPause, at) = (true, .pauseNow)
     case .pauseNow: pauseNow()
     case .main: leave {}

@@ -101,7 +101,7 @@ struct MessageView: View {
   @Environment(\.voice) private var voice
 
   /// This message is being read aloud.
-  private var isRead: Bool { voice?.talk.state == .speaking(messageId: message.id) }
+  private var isRead: Bool { voice?.reads(message.id) == true }
 
   var body: some View {
     Group {
@@ -114,12 +114,12 @@ struct MessageView: View {
     }
     .overlay {
       if isRead {
-        Color.clear.contentShape(.rect).onTapGesture { voice?.talk.stopSpeaking() }
+        Color.clear.contentShape(.rect).onTapGesture { voice?.stopReading() }
           .accessibilityHidden(true)
       }
     }
     .accessibilityActions {
-      if isRead { Button("Stop speaking") { voice?.talk.stopSpeaking() } }
+      if isRead { Button("Stop speaking") { voice?.stopReading() } }
     }
     .contextMenu {
       MessageMenu(

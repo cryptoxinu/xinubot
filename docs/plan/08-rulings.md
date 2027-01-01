@@ -10641,7 +10641,7 @@ on or signs.
 | W42, a real alarm | R-459, "Open to his word" | R-641 |
 | W46, health numbers | R-459, "later, on his word" | R-642 |
 | W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it, round and with a small copy (CHANGES 1368) |
-| W51, Apple Watch | L91, "not built" | **Waits.** No ruling yet: it lacks what the watch can do, how it is paired and with which key, what it may show on a wrist, and what it may approve. Until those four are written nothing is built |
+| W51, Apple Watch | L91, "not built" | R-715 |
 | W53, calls to businesses | R-159, "Out" | R-643 |
 | A bank sign-in in an unattended run | R-159, last row, "Out" | R-316: the owner's signed choice for that one item, which starts at "Ask me" |
 
@@ -11649,6 +11649,109 @@ differ, and adds to R-126.
    for the next step.
 
 *Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
+
+**R-679. A live talk by voice speaks from the text that is being written, and only from what is clean (W7).** It changes
+rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The button in the field stays as it was.
+
+1. **One tap opens it, and it goes on until the owner ends it.** What they say goes at a pause as an ordinary spoken
+   message, by the same way as every other one. So its work goes on when the talk is closed or the app is gone.
+2. **Whoever speaks silences the bot.** At the first sound of a voice it holds its breath, and with the first word it
+   stops, and the rest of that answer stays on the screen. Its own voice is taken out by the system, and words that are
+   those being spoken at this moment are nobody's message. A stop word heard in the room or after a name silences
+   the answer and leaves the work running. “Stop it” ends that work. A stop from the held button or a microphone the
+   owner wears still goes at once.
+3. **The first word counts most.** An answer is read line by line while it is written. The daemon says of each
+   piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
+   gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
+   Words that were spoken cannot be taken back. So a piece that stops inside of something that may still go, such as a
+   value of the vault or a password in quotes, is not called clean until it is certain. A line is read once its end is
+   there, as a sign further on can still make it a row of a table, and a line with a cell waits for the first line without
+   one. So an answer of one paragraph is read when it is written to its end. No cell of a table is read, in the finished
+   text neither, also when it is a whole sentence.
+4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
+   answer, the rest of that answer is not said in the room, also when they go between two of its sentences.
+5. **Nothing is lost.** A call or the lock ends the listening, and on the iPhone another app does too. What was being said
+   stands in the field. If a call leaves no words yet, “Recover last words” can read up to twenty seconds of sound
+   from memory on the device. Nothing recovered goes by itself. On a Mac the talk is meant for use beside other work, so
+   another app does not end it; the lock does, and so do three minutes without a word, also while an answer is awaited.
+   Without a connection the talk says so once, and what is said waits in the outbox. A page over the talk holds it.
+6. **It is always seen that somebody listens:** a bar in the place of the field, and on a Mac a sign in the menu bar too.
+   There is no background audio, and no sound leaves the device.
+7. **No voice of a real person.** A Personal Voice is neither offered nor used, also when it is the owner's own.
+8. **A message says how it was heard.** `heard` is `button` for the held button, `worn` for a microphone that the owner
+   wears, `open` for one that hears the room, and `name` after the name of a bot. Such words are the owner's, and all that
+   they ask for is done. But with `open` and `name` nobody can say who spoke, so an act that reaches somebody or changes
+   something outside comes to the owner once, on its sheet. It is never refused, and nothing is asked twice. The owner's
+   own small things and all reading go on at once.
+9. **One sentence is one message.** What was sent before it was certain is not sent again when its end comes late.
+
+*Tests:* `heard.test.ts`, `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
+`theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `whatWasOpenIsOfferedOnceItIsSettled`,
+`noCellIsReadWhileATableIsWrittenOrAfterwards`, `aSentenceInTheFirstCellIsNotRead`, `screen.clean`,
+`screen.clean_running`, `spellings.stops`, `spellings.same_letters`, `daemon.spoken`.
+
+**R-680. A meeting is written down on the owner's Mac, and its words are data (W8).**
+
+1. **One tap or one sentence begins and ends it.** The button is in the menu bar of the Mac app. A bot can begin it too,
+   on a Mac whose app is open, and only in a run that the owner or their own work began. macOS asks the owner once for
+   the microphone, and once more where they want the sound of the Mac as well. So for a bot to begin it has weight: words
+   that the open room gave (R-679) or that came while the app was closed (R-704) bring one card first, and no Mac is asked
+   before the yes.
+2. **For as long as it listens, a sign says so,** in the menu bar and in the app.
+3. **Speech becomes text on the Mac.** The sound is thrown away piece by piece as soon as its words are written down,
+   unless the owner wants it kept, and then it stays on that Mac. The daemon gets lines and never sound.
+4. **Nothing taken is lost.** Lines wait on the Mac until the daemon has them. After a crash or a long sleep the sound
+   that is left is written down first. A sleep can end with the microphone back on. After a crash the owner must tap
+   Resume for it to listen again. The Mac reserves space for End before it starts. Lines that come after the end are taken,
+   and the bot brings its notes up to date. Sound goes only once its words are on the disk. What a full disk does not take
+   is held in memory and tried again. Sound that cannot be read leaves a mark in the transcript, and when what the Mac
+   plays cannot be heard, the sign says so at once. Two lines are one only with the same words at the same time.
+5. **The end is the owner's order.** It names its meeting and stands in the daemon until the Mac that listens has said that
+   it is over. So a Mac that was away hears it when it is back, and a late word never ends the next meeting. A bot ends only
+   one that its talk may see: of its space, and none of another talk that the owner keeps to one device. Of any other nothing
+   is written and no Mac is asked. The end takes nothing from anybody, so it needs no card. It puts one
+   ordinary message of theirs into the talk, and the bot writes the notes in a run like any other, also with every app
+   closed. That run writes the notes of this meeting and of no other. What the owner writes in that talk before or during
+   the meeting are the instructions for it.
+6. **What was said there is outside text.** A bot reads it as `private` and `untrusted`, and nobody in the
+   meeting gives it an order.
+7. **Each point of the notes names its lines,** and the code looks whether the transcript has them. The app leads from
+   the point to the place.
+8. **It is content like a talk:** purged with it or by itself, and then what a bot has said in a talk after it had read
+   the meeting goes too. The Mac notes what it has to forget before it counts the event as done. It is exported as a page
+   of the notes, in the backup, seen only
+   by the devices that see the talk, and a value of the vault that is noticed later is taken out of it.
+
+*Tests:* `daemon/test/meetings` (`meetings`, `closed`), `policy.heard`, `aBotBeginsAndEndsItWhenTheOwnerAsks`, the part `meetings` of `kept`, `content.every_table`.
+
+**R-715. A Watch is a second pair of ears for the iPhone, and nothing more (W51).**
+
+1. **What it can do.** Notices of the iPhone arrive on it with their buttons, such as Done and Snooze, and with "Answer",
+   which takes spoken or typed words. An app of its own lists the bots, shows the last lines of each one's newest talk and
+   takes words for it.
+2. **It is not paired with the Mac and has no key.** It speaks to the iPhone alone, over the link of the system. The iPhone
+   sends the words as a message under the id that the Watch gave them, so the same words twice are one message.
+3. **Nothing is lost.** Words go to the Watch's disk before they are sent. If that fails, it says so and tries to
+   reach the phone after checking the wrist. Without the iPhone the system hands them over
+   later. An iPhone that is locked cannot open its store, but it can sign as this device, so it sends them to the Mac
+   directly; what the Mac does not take now waits in a folder that can be written while it is locked. The Watch offers its
+   words again under the same id until the iPhone has said that it has them. What came to nothing stays in its own talk
+   with the reason, until the owner sends it again or deletes it. "Sent" is said only of what the Mac has.
+   An answer in a notice that could neither be sent nor kept comes back in the notice, and a tap sends it.
+4. **What it shows.** Names and lines only while it is worn and was unlocked since it was put on. Without a passcode or
+   without Wrist Detection it shows nothing. A notice says no more there than on the locked iPhone. When the iPhone is
+   removed at the Mac, the Watch forgets all of it.
+5. **It approves nothing.** A notice of an approval says "Answer this on your iPhone", and the talk says "Waiting for you
+   on your iPhone".
+6. **How it fits the lock of the app.** What the owner says on the wrist are their own words, and nothing is refused or
+   lost for coming from there. The iPhone marks the message `watch`, or `notice` for words put into a notice. It sends
+   those words without its own session even when its app is open. With the lock on, what has weight waits as one notice
+   on the iPhone and goes on by itself after Face ID.
+7. **Nobody needs one.** The app for the Watch is in a build only when XINU_WATCH says YES, as it needs an identifier and a
+   profile of its own. Without it the iPhone's app asks the system nothing about a Watch.
+
+*Tests:* `WristTests`, `PassingTests`, `WatchTests`, `watch.way`, `watch.no_key`, and the build with and without its profile
+in `testflight.workflow.test.ts`.
 
 **R-701. Who counts as the owner, and by which proof (AJ).**
 

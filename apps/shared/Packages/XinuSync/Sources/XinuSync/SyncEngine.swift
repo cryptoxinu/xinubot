@@ -57,6 +57,7 @@ public actor SyncEngine {
   private var macBackAt: Millis?
   private let house: HouseFeed
   private let notes: (any OwnerNotes)?
+  private let meetings: (any OwnerMeetings)?
   private let files: (any OwnerFiles)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
@@ -110,6 +111,7 @@ public actor SyncEngine {
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
+    meetings: (any OwnerMeetings)? = nil,
     files: (any OwnerFiles)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
@@ -123,6 +125,7 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
+    self.meetings = meetings
     self.notes = notes
     self.files = files
     self.uploads = uploads
@@ -691,7 +694,7 @@ public actor SyncEngine {
         }
       }
     case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked",
-      "files.request":
+      "meeting.asked", "files.request":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -717,6 +720,7 @@ public actor SyncEngine {
     case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .notesAsked(let ask): Task { await answer(ask) }
+    case .meetingAsked(let ask): Task { await answer(ask) }
     case .filesRequest(let ask): Task { await daemon.answerFiles(ask, using: files) }
     case .unknown: break
     }
@@ -734,6 +738,12 @@ public actor SyncEngine {
   private func answer(_ ask: NotesAsked) async {
     let answer = await notes?.answer(ask) ?? NotesAnswer(askId: ask.askId, reason: .failed)
     let _: JSONObject? = try? await daemon.call("POST", "/notes/answers", answer)
+  }
+
+  /// Begins or ends the notes of a meeting on this Mac. macOS may have to ask the owner first, so this can take a minute.
+  private func answer(_ ask: MeetingAsked) async {
+    let answer = await meetings?.answer(ask) ?? MeetingSaid(askId: ask.askId, reason: .unsupported)
+    let _: JSONObject? = try? await daemon.call("POST", "/meetings/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {
@@ -841,6 +851,9 @@ public actor SyncEngine {
   /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not
   /// here any notice can tell, so all of them go: what is unread is still in the inbox.
   private func forget(_ refs: [String]) async throws {
+    // The store advances its cursor only after local audio is gone, also when a snapshot skips the event.
+    let ids = refs.filter { $0.hasPrefix("mtg_") }
+    if !ids.isEmpty { await meetings?.forget(ids) }
     let talks = try await store.talks(of: refs)
     var reminders: [String] = []
     for id in refs {

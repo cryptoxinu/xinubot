@@ -25,6 +25,7 @@ import {
   runsBrought,
   startsByItself,
 } from './kinds.ts';
+import type { HEARD_OPEN } from './heard.ts';
 import { isWithinReplies } from './reply-limits.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
@@ -297,7 +298,7 @@ export const carriesOn = (c: Case): boolean =>
  */
 export function startOf(
   c: Case,
-  doubt: Doubt | typeof WHILE_CLOSED | null,
+  doubt: Doubt | typeof WHILE_CLOSED | typeof HEARD_OPEN | null,
   access: AccessAnswer | null = null,
 ): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;

@@ -40,6 +40,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   records: { in: 'its own space, and its labels' },
   wiki_pages: { in: 'its own space, and its labels' },
   wiki_lines: { in: 'the space of its page' },
+  meetings: { in: 'its own space, and what its chat has read' },
+  meeting_lines: { in: 'the space of its meeting' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
   ...all(
     ['vault_takes', 'vault_kept', 'vault_uses', 'purchases'],
@@ -140,7 +142,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     [
       ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'alarms'],
-      ...['picture_refs', 'run_accounts', 'online_reads', 'work_behind'],
+      ...['picture_refs', 'run_accounts', 'online_reads', 'work_behind', 'meeting_runs'],
     ],
     out(null, 'marks about other rows'),
   ),

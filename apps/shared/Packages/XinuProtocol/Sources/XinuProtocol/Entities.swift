@@ -381,24 +381,192 @@ public struct VaultItem: Codable, Sendable, Equatable {
   }
 }
 
+/// What a Mac listens to for the notes of a meeting. both: the microphone, and what the Mac itself plays, such as the others in a call.
+public enum MeetingSound: OpenEnum {
+  case microphone
+  case both
+  case unknown(String)
+
+  public static let known: [Self] = [.microphone, .both]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "microphone": self = .microphone
+    case "both": self = .both
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .microphone: "microphone"
+    case .both: "both"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// taking: a Mac listens. ended: nothing is added any more. written: a bot has written the notes.
+public enum MeetingState: OpenEnum {
+  case taking
+  case ended
+  case written
+  case unknown(String)
+
+  public static let known: [Self] = [.taking, .ended, .written]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "taking": self = .taking
+    case "ended": self = .ended
+    case "written": self = .written
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .taking: "taking"
+    case .ended: "ended"
+    case .written: "written"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// lines: the numbers of the lines of the transcript in which it was said.
+public struct MeetingPoint: Codable, Sendable, Equatable {
+  public var text: String
+  public var lines: [Int]
+
+  public init(text: String, lines: [Int]) {
+    self.text = text
+    self.lines = lines
+  }
+}
+
+/// who and due as they were said, and left out where nobody said it.
+public struct MeetingTask: Codable, Sendable, Equatable {
+  public var text: String
+  public var who: String?
+  public var due: String?
+  public var lines: [Int]
+
+  public init(text: String, who: String? = nil, due: String? = nil, lines: [Int]) {
+    self.text = text
+    self.who = who
+    self.due = due
+    self.lines = lines
+  }
+}
+
+/// What a bot made of the transcript. Code has checked that each line that it names is there.
+public struct MeetingNotes: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var summary: String
+  public var decisions: [MeetingPoint]
+  public var tasks: [MeetingTask]
+  public var questions: [MeetingPoint]
+
+  public init(at: Millis, summary: String, decisions: [MeetingPoint], tasks: [MeetingTask], questions: [MeetingPoint]) {
+    self.at = at
+    self.summary = summary
+    self.decisions = decisions
+    self.tasks = tasks
+    self.questions = questions
+  }
+}
+
+/// at: milliseconds since the meeting began. who: room is what the microphone heard, mac what the Mac played.
+public struct MeetingLine: Codable, Sendable, Equatable {
+  public var n: Int
+  public var at: Int
+  public var who: Who
+  public var text: String
+
+  public init(n: Int, at: Int, who: Who, text: String) {
+    self.n = n
+    self.at = at
+    self.who = who
+    self.text = text
+  }
+
+  public enum Who: OpenEnum {
+    case room
+    case mac
+    case unknown(String)
+
+    public static let known: [Self] = [.room, .mac]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "room": self = .room
+      case "mac": self = .mac
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .room: "room"
+      case .mac: "mac"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// deviceId: the Mac that listens or listened. lines: how many there are.
+public struct MeetingRecord: Codable, Sendable, Equatable {
+  public var id: MeetingId
+  public var threadId: ThreadId
+  public var deviceId: DeviceId
+  public var bot: Slug
+  public var space: Slug
+  public var title: String
+  public var state: MeetingState
+  public var sound: MeetingSound
+  public var startedAt: Millis
+  public var endedAt: Millis?
+  public var lines: Int
+  public var notes: MeetingNotes?
+
+  public init(id: MeetingId, threadId: ThreadId, deviceId: DeviceId, bot: Slug, space: Slug, title: String, state: MeetingState, sound: MeetingSound, startedAt: Millis, endedAt: Millis? = nil, lines: Int, notes: MeetingNotes? = nil) {
+    self.id = id
+    self.threadId = threadId
+    self.deviceId = deviceId
+    self.bot = bot
+    self.space = space
+    self.title = title
+    self.state = state
+    self.sound = sound
+    self.startedAt = startedAt
+    self.endedAt = endedAt
+    self.lines = lines
+    self.notes = notes
+  }
+}
+
 /// Markdown.
 public struct TextBlock: Codable, Sendable, Equatable {
   public let type: String
   public var text: String
   public var inputKind: InputKind?
+  public var heard: Heard?
   public var ranges: [TextRange]?
   public var checkpoint: Bool?
 
-  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
+  public init(text: String, inputKind: InputKind? = nil, heard: Heard? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
     self.type = "text"
     self.text = text
     self.inputKind = inputKind
+    self.heard = heard
     self.ranges = ranges
     self.checkpoint = checkpoint
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, text, inputKind, ranges, checkpoint
+    case type, text, inputKind, heard, ranges, checkpoint
   }
 
   public init(from decoder: any Decoder) throws {
@@ -407,6 +575,7 @@ public struct TextBlock: Codable, Sendable, Equatable {
     try decoder.require(self.type == "text", "type")
     self.text = try values.decode(String.self, forKey: .text)
     self.inputKind = try values.decodeIfPresent(InputKind.self, forKey: .inputKind)
+    self.heard = try values.decodeIfPresent(Heard.self, forKey: .heard)
     self.ranges = try values.decodeIfPresent([TextRange].self, forKey: .ranges)
     self.checkpoint = try values.decodeIfPresent(Bool.self, forKey: .checkpoint)
   }
@@ -436,6 +605,36 @@ public struct TextBlock: Codable, Sendable, Equatable {
       case .spoken: "spoken"
       case .pasted: "pasted"
       case .quoted: "quoted"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Heard: OpenEnum {
+    case button
+    case worn
+    case open
+    case name
+    case unknown(String)
+
+    public static let known: [Self] = [.button, .worn, .open, .name]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "button": self = .button
+      case "worn": self = .worn
+      case "open": self = .open
+      case "name": self = .name
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .button: "button"
+      case .worn: "worn"
+      case .open: "open"
+      case .name: "name"
       case .unknown(let value): value
       }
     }

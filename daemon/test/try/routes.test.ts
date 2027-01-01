@@ -101,6 +101,17 @@ const CLOSED: readonly string[] = [
     // Where the phone is, what Notes on a Mac says, and the cards of pages that the web tools have read.
     'POST /place/answers',
     'POST /notes/answers',
+    // A copy sends no real text, so nobody signs an order for one there.
+    'GET /text-orders',
+    'POST /text-orders/{id}/sign',
+    'POST /text-orders/{id}/revoke',
+    // No Mac listens for a copy.
+    'POST /meetings/answers',
+    'GET /meetings',
+    'GET /meetings/{id}',
+    'POST /meetings',
+    'POST /meetings/{id}/lines',
+    'POST /meetings/{id}/end',
     'POST /files/answers',
     'GET /messages/{id}/links',
     'POST /secrets/{name}',

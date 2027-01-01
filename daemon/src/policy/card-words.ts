@@ -9,6 +9,7 @@ import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
+import { listens } from './free-list.ts';
 import { ON_ORDER } from './hard-blocks.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
 import { PROTECTION } from '../protection/open.ts';
@@ -58,6 +59,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.asks.new': 'This is new since you turned on full access.',
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
+  heard_open: 'This was heard in the room, so anybody could have said it.',
   device_cap:
     'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
@@ -281,7 +283,7 @@ export function wordsFor(
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
   const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
-  const kept = keptThing(r, a, nameOf(o.botName));
+  const kept = keptThing(r, a, nameOf(o.botName)) ?? listening(a, nameOf(o.botName));
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
@@ -310,6 +312,11 @@ export function wordsFor(
   };
 }
 
+/** What the owner is asked before a Mac of theirs listens to the room (R-680). Null: this is no such act. */
+const listening = (a: Action, bot: string): string | null =>
+  listens(a)
+    ? `Let ${bot} take notes of a meeting? Your Mac then listens and writes down what is said there.`
+    : null;
 /** What the owner is asked where a bot uses something out of their vault (L82). Null: this is no such act. */
 function keptThing(r: Reader, { tool, target, expiresAt }: Action, bot: string): string | null {
   const { item, place } = target as { item?: unknown; place?: Partial<Record<string, unknown>> };

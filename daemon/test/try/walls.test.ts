@@ -190,7 +190,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['calls', 'call-stops'],
       // They read the mailboxes and the calendars, and a try-out has neither.
       'finders',
-      ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices', 'x'],
+      ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices', 'meetings', 'x'],
       // They read the owner's mail and pages at night, and ask for the next way to reach an account.
       ...['wiki', 'ways'],
       // Whose app is open, and who has tried to get in, only the real daemon knows.

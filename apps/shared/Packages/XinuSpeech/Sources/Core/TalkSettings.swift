@@ -27,7 +27,7 @@ public struct TalkValues: Codable, Sendable, Equatable {
   public init() {}
 
   /// These settings lie open on the device, so no name that the owner gave to a bot or to their headphones is in them.
-  private static func mark(_ name: String) -> String {
+  public static func mark(_ name: String) -> String {
     String(VoiceChoice.number(of: name), radix: 16)
   }
 
@@ -101,6 +101,12 @@ public final class TalkSettings {
   /// When the pairing is over, nothing of it stays.
   public static func forget(in defaults: UserDefaults = .standard) {
     defaults.removeObject(forKey: key)
+  }
+
+  /// In which language the owner speaks here, for work that has no pairing at hand.
+  public static func language(in defaults: UserDefaults = .standard) -> Locale {
+    let kept = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
+    return kept?.values.language.map(Locale.init(identifier:)) ?? .current
   }
 
   public var locale: Locale { values.language.map(Locale.init(identifier:)) ?? .current }

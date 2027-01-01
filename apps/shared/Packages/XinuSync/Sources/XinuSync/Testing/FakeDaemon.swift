@@ -313,6 +313,7 @@
     private var tasks = FakeTasks()
     public var ideas: FakeIdeas?
     public var wishes: [WishRecord] = []
+    public var meetings = FakeMeetings()
     var records = FakeRecords()
     var figure: TrackerRow?
     /// By space and name.
@@ -1123,6 +1124,8 @@
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
       case ("GET", "wishes", 1): return try json(WishesAnswer(wishes: wishes))
+      case ("GET", "meetings", _): return try readMeetings(words, before: asked("before"))
+      case ("POST", "meetings", 2) where words[1] == "answers": return try meetingSaid(body)
       case ("GET", "mandates", 1):
         let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
         return try json(MandatesAnswer(mandates: mandates, waiting: drafts + asked))
@@ -1265,6 +1268,7 @@
         guard let done = ideas?.act(words[2], request) else { throw refusal(.notFound) }
         return try json(done)
       }
+      if words[0] == "meetings" { return try actMeetings(words, body, device) }
       if words[0] == "lock" { return try changeLock(words, fields, body, device, op) }
       switch (words[0], words.last ?? "") {
       case ("trackers", "records")

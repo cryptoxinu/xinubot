@@ -10,6 +10,7 @@ public final class LocalNotices: Sendable {
   private static let overKey = "xinu.over"
   private static let versionKey = "xinu.version"
   private static let deadlineKey = "xinu.deadline"
+  private static let unsentKey = "xinu.unsent"
   private let answers = NoticeReplies()
   private var center: UNUserNotificationCenter { .current() }
 
@@ -120,6 +121,9 @@ public final class LocalNotices: Sendable {
     if let action = notice.actionId { content.userInfo[actionKey] = action }
     if notice.comesOverApp { content.userInfo[overKey] = true }
     if let version = notice.version { content.userInfo[versionKey] = version }
+    if let unsent = notice.unsent {
+      content.userInfo[unsentKey] = try? JSONEncoder().encode(unsent)
+    }
     content.interruptionLevel =
       switch notice.level {
       case .passive: .passive
@@ -260,6 +264,13 @@ public final class LocalNotices: Sendable {
   /// Where a notice leads that this device made itself.
   public static func address(in content: UNNotificationContent) -> URL? {
     (content.userInfo[addressKey] as? String).flatMap { URL(string: $0) }
+  }
+
+  /// Only for a notice that this device made itself.
+  public static func unsent(in content: UNNotificationContent) -> UnsentReply? {
+    (content.userInfo[unsentKey] as? Data).flatMap {
+      try? JSONDecoder().decode(UnsentReply.self, from: $0)
+    }
   }
 
   public static func actionId(in content: UNNotificationContent) -> String? {

@@ -744,7 +744,7 @@ import XinuVerify
     }
   }
 
-  /// NoticeDefault: "Deny" is the only thing that a notice can answer, it needs the phone unlocked, and it signs nothing.
+  /// NoticeDefault: "Deny" is the only thing that the notice of an approval can answer, it needs the phone unlocked, and it signs nothing.
   @Test func aNoticeCanOnlySayNo() async throws {
     let catalog = Catalog(registrations)
     let category = try #require(catalog.categories.first { $0.id == CardKind.approval.rawValue })
@@ -761,6 +761,35 @@ import XinuVerify
         notice: "crd_1", category: category.id, action: other, actionId: action)
       #expect(catalog.mutation(for: reply) == nil, "\(other)")
     }
+  }
+
+  /// Words typed or said into a notice, also on a Watch that shows it: a message for its talk, or the answer to its
+  /// question. Each needs the phone unlocked or the Watch on the wrist, as the system sees to it.
+  @Test(arguments: ["answer", "result", "question"])
+  func aNoticeTakesWords(_ kind: String) throws {
+    let catalog = Catalog(registrations)
+    let category = try #require(catalog.categories.first { $0.id == kind })
+    #expect(category.actions.map(\.id) == ["say"])
+    #expect(category.actions.allSatisfy { $0.needsUnlock && $0.takesText })
+    let talk = AppLink.thread("thr_1").url
+    let card = AppLink.card("crd_1", in: "thr_1").url
+    let (right, wrong) = kind == "question" ? (card, talk) : (talk, card)
+    func reply(_ words: String?, _ url: URL?, action: String = "say") -> Mutation? {
+      catalog.mutation(
+        for: NoticeReply(notice: "n", category: kind, action: action, text: words, url: url))
+    }
+    let sent = try #require(reply(" At noon\n", right))
+    if kind == "question" {
+      #expect(sent.kind == .answer && sent.route == "POST /cards/crd_1/answer")
+      #expect(sent.body == ["answer": .object(["text": .string("At noon")])])
+    } else {
+      #expect(sent == Client.message("At noon", in: "thr_1"))
+      #expect(sent.route == "POST /threads/thr_1/messages")
+    }
+    for none in [
+      reply(" \n", right), reply(nil, right), reply("At noon", wrong), reply("At noon", nil),
+      reply("At noon", right, action: "approve"),
+    ] { #expect(none == nil) }
   }
 
   /// Somebody asks who is writing: the owner answers in their own words on the notice, or takes the talk over.

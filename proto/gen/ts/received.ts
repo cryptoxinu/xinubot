@@ -22,6 +22,8 @@ export type ActionId = string;
 
 export type ApprovalId = string;
 
+export type MeetingId = string;
+
 export type CardId = string;
 
 export type DraftId = string;
@@ -1078,11 +1080,65 @@ export interface VaultItem {
   updatedAt: Millis;
 }
 
+/** What a Mac listens to for the notes of a meeting. both: the microphone, and what the Mac itself plays, such as the others in a call. */
+export type MeetingSound = "microphone" | "both" | "unknown";
+
+/** taking: a Mac listens. ended: nothing is added any more. written: a bot has written the notes. */
+export type MeetingState = "taking" | "ended" | "written" | "unknown";
+
+/** lines: the numbers of the lines of the transcript in which it was said. */
+export interface MeetingPoint {
+  text: string;
+  lines: number[];
+}
+
+/** who and due as they were said, and left out where nobody said it. */
+export interface MeetingTask {
+  text: string;
+  who?: string;
+  due?: string;
+  lines: number[];
+}
+
+/** What a bot made of the transcript. Code has checked that each line that it names is there. */
+export interface MeetingNotes {
+  at: Millis;
+  summary: string;
+  decisions: MeetingPoint[];
+  tasks: MeetingTask[];
+  questions: MeetingPoint[];
+}
+
+/** at: milliseconds since the meeting began. who: room is what the microphone heard, mac what the Mac played. */
+export interface MeetingLine {
+  n: number;
+  at: number;
+  who: "room" | "mac" | "unknown";
+  text: string;
+}
+
+/** deviceId: the Mac that listens or listened. lines: how many there are. */
+export interface MeetingRecord {
+  id: MeetingId;
+  threadId: ThreadId;
+  deviceId: DeviceId;
+  bot: Slug;
+  space: Slug;
+  title: string;
+  state: MeetingState;
+  sound: MeetingSound;
+  startedAt: Millis;
+  endedAt?: Millis;
+  lines: number;
+  notes?: MeetingNotes;
+}
+
 /** Markdown. */
 export interface TextBlock {
   type: "text";
   text: string;
   inputKind?: "typed" | "spoken" | "pasted" | "quoted" | "unknown";
+  heard?: "button" | "worn" | "open" | "name" | "unknown";
   ranges?: TextRange[];
   checkpoint?: boolean;
 }
@@ -1778,6 +1834,7 @@ export interface MessageDelta {
   blockIndex: number;
   text: string;
   restart?: boolean;
+  cleanFrom?: number;
 }
 
 export interface MessageBlockDone {
@@ -2161,6 +2218,22 @@ export interface NotesAsked {
   until?: Millis;
   limit?: number;
   id?: string;
+}
+
+/** The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to. meetingId: with a stop the one that is to end, and no other. Without it the one that goes on. */
+export interface MeetingAsked {
+  askId: string;
+  what: "start" | "stop" | "unknown";
+  threadId?: ThreadId;
+  meetingId?: MeetingId;
+  title?: string;
+  sound?: MeetingSound;
+}
+
+/** A meeting has begun or ended, or its notes are written. */
+export interface MeetingChanged {
+  meetingId: MeetingId;
+  state: MeetingState;
 }
 
 export interface HousePartNow {
@@ -3880,6 +3953,63 @@ export interface DayOrders {
 export interface PlaceAnswer {
   askId: string;
   place?: PhonePoint;
+}
+
+/** In the talk threadId, or in a new one with this bot. What this Mac still had open is over with it. */
+export interface MeetingStart {
+  clientOpId: ClientOpId;
+  threadId?: ThreadId;
+  bot?: Slug;
+  space?: Slug;
+  title?: string;
+  sound: MeetingSound;
+  startedAt: Millis;
+}
+
+export interface MeetingAnswer {
+  meeting: MeetingRecord;
+}
+
+/** A line whose number is there already stays as it is. */
+export interface MeetingLines {
+  clientOpId: ClientOpId;
+  lines: MeetingLine[];
+}
+
+/** state: the owner may have ended it on another device while this Mac could not be reached. stop: they have ended it there, and it waits for the last words of this Mac. */
+export interface MeetingLinesAnswer {
+  lines: number;
+  state: MeetingState;
+  stop?: boolean;
+}
+
+/** From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away. */
+export interface MeetingEnd {
+  clientOpId: ClientOpId;
+  endedAt: Millis;
+}
+
+export interface MeetingsQuery {
+  before?: MeetingId;
+  limit?: number;
+}
+
+/** The newest first. */
+export interface MeetingsPage {
+  meetings: MeetingRecord[];
+  more: boolean;
+}
+
+export interface MeetingPage {
+  meeting: MeetingRecord;
+  transcript: MeetingLine[];
+}
+
+/** askId: that of the meeting.asked which it answers. meetingId: the one that has begun or ended. reason: why not. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed the microphone there; busy: another meeting is being noted; none: there is nothing to stop; unsupported: that Mac cannot write down what is said; failed: the sound did not start. */
+export interface MeetingSaid {
+  askId: string;
+  meetingId?: MeetingId;
+  reason?: "waiting" | "refused" | "busy" | "none" | "unsupported" | "failed" | "unknown";
 }
 
 export interface NotesAccount {
@@ -10383,6 +10513,7 @@ export type EventFrame =
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: "computer.changed"; payload: ComputerChanged })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
+  | (EventFields & { type: "meeting.changed"; payload: MeetingChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
   | (EventFields & { type: "vault.changed"; payload: VaultChanged })
   | (EventFields & { type: "vault.openers"; payload: VaultOpeners })
@@ -10396,6 +10527,7 @@ export type LiveFrame =
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
+  | (LiveFields & { type: "meeting.asked"; payload: MeetingAsked })
   | (LiveFields & { type: "files.request"; payload: MacFileRequest })
   | (LiveFields & { type: 'unknown'; raw: JsonObject });
 
@@ -10437,6 +10569,7 @@ export interface ReceivedTypes {
   "StepId": StepId;
   "ActionId": ActionId;
   "ApprovalId": ApprovalId;
+  "MeetingId": MeetingId;
   "CardId": CardId;
   "DraftId": DraftId;
   "DeviceId": DeviceId;
@@ -10722,6 +10855,13 @@ export interface ReceivedTypes {
   "VaultFieldShown": VaultFieldShown;
   "VaultSignedScope": VaultSignedScope;
   "VaultItem": VaultItem;
+  "MeetingSound": MeetingSound;
+  "MeetingState": MeetingState;
+  "MeetingPoint": MeetingPoint;
+  "MeetingTask": MeetingTask;
+  "MeetingNotes": MeetingNotes;
+  "MeetingLine": MeetingLine;
+  "MeetingRecord": MeetingRecord;
   "TextBlock": TextBlock;
   "PicturePoint": PicturePoint;
   "AttachmentBlock": AttachmentBlock;
@@ -10869,6 +11009,8 @@ export interface ReceivedTypes {
   "PlaceAsked": PlaceAsked;
   "MacFileRequest": MacFileRequest;
   "NotesAsked": NotesAsked;
+  "MeetingAsked": MeetingAsked;
+  "MeetingChanged": MeetingChanged;
   "HousePartNow": HousePartNow;
   "ComputerChanged": ComputerChanged;
   "HouseChanged": HouseChanged;
@@ -11094,6 +11236,15 @@ export interface ReceivedTypes {
   "DayReport": DayReport;
   "DayOrders": DayOrders;
   "PlaceAnswer": PlaceAnswer;
+  "MeetingStart": MeetingStart;
+  "MeetingAnswer": MeetingAnswer;
+  "MeetingLines": MeetingLines;
+  "MeetingLinesAnswer": MeetingLinesAnswer;
+  "MeetingEnd": MeetingEnd;
+  "MeetingsQuery": MeetingsQuery;
+  "MeetingsPage": MeetingsPage;
+  "MeetingPage": MeetingPage;
+  "MeetingSaid": MeetingSaid;
   "NotesAccount": NotesAccount;
   "NotesFolder": NotesFolder;
   "FoundNote": FoundNote;

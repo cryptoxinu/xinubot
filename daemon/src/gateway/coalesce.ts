@@ -1,14 +1,8 @@
 import type { Clock } from '../ports.ts';
+import type { Delta } from './ports.ts';
 
 const WAIT_MS = 50;
 const FULL_BYTES = 1024;
-
-export interface Delta {
-  threadId: string;
-  messageId: string;
-  blockIndex: number;
-  text: string;
-}
 
 interface Waiting {
   d: Delta;

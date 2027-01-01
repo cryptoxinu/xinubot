@@ -38,6 +38,12 @@
       "maxLength": 30,
       "examples": ["apr_01JZ0000000000000000000000"]
     },
+    "MeetingId": {
+      "type": "string",
+      "pattern": "^mtg_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mtg_01K5VZ8Q6M3N4P5R6S7T8V9W0X"]
+    },
     "CardId": {
       "type": "string",
       "pattern": "^crd_[0-9A-HJKMNP-TV-Z]{26}$",

@@ -274,6 +274,8 @@ struct PhoneShell: View {
       case "audiences": return .audiences
       case _ where name.hasPrefix("file."): return .file(String(name.dropFirst(5)))
       case _ where name.hasPrefix("history."): return .history(String(name.dropFirst(8)))
+      case _ where name.hasPrefix("meeting."):
+        return .surface(MeetingSurface.route(String(name.dropFirst(8))))
       case "setup": return .setUp
       case "limits": return .limits
       case "models": return .models
@@ -301,7 +303,7 @@ struct PhoneShell: View {
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "ways", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
-    /// "file.<path>", "history.<path>", the name
+    /// "file.<path>", "history.<path>", "meeting.<id>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
     @Entry public var opensAtStart: String?

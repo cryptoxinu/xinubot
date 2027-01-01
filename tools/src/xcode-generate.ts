@@ -13,6 +13,7 @@ const env = {
   ...process.env,
   XINU_SURFACES: surfaces,
   XINU_HOUSE_PAIRING: process.env['XINU_HOUSE_PAIRING'] ?? 'NO',
+  XINU_WATCH: process.env['XINU_WATCH'] ?? 'NO',
   XINU_TRANSFER: process.env['XINU_TRANSFER'] ?? 'NO',
 };
 const xcodegen = toolPath('xcodegen');

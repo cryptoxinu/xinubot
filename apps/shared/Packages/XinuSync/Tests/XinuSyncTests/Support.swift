@@ -206,6 +206,8 @@ struct Device {
   private let notices: NoticeWay
   private let health: TestHealth?
   private let notes: (any OwnerNotes)?
+  private let meetings: (any OwnerMeetings)?
+  private let shelf: (any AnswerShelf)?
   private let home: HomeWatch?
 
   init(
@@ -213,7 +215,7 @@ struct Device {
     clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
     way: (any Transport)? = nil, ways: Ways? = nil, locks: LockRules = .phone,
     notices: NoticeWay = .push, health: TestHealth? = nil, notes: (any OwnerNotes)? = nil,
-    home: HomeWatch? = nil,
+    meetings: (any OwnerMeetings)? = nil, shelf: (any AnswerShelf)? = nil, home: HomeWatch? = nil,
     now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -236,10 +238,12 @@ struct Device {
     self.notices = notices
     self.health = health
     self.notes = notes
+    self.meetings = meetings
+    self.shelf = shelf
     self.home = home
     client = Self.app(
       self.ways, vault, mirror, notifier, session, whereabouts, health, notes, identities, locks,
-      notices, home, clock, now, setsUpVault)
+      notices, meetings, shelf, home, clock, now, setsUpVault)
   }
 
   private init(_ before: Device, _ ways: @escaping Ways) {
@@ -248,10 +252,10 @@ struct Device {
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
     (locks, notices, health, notes) = (before.locks, before.notices, before.health, before.notes)
-    home = before.home
+    (meetings, shelf, home) = (before.meetings, before.shelf, before.home)
     client = Self.app(
       ways, vault, mirror, notifier, session, whereabouts, health, notes, identities, locks,
-      notices, home, clock, now, setsUpVault)
+      notices, meetings, shelf, home, clock, now, setsUpVault)
   }
 
   /// The app was ended and starts again.
@@ -264,14 +268,17 @@ struct Device {
     _ ways: @escaping Ways, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ whereabouts: TestWhereabouts,
     _ health: TestHealth?, _ notes: (any OwnerNotes)?, _ identities: MemoryIdentityStore,
-    _ locks: LockRules, _ notices: NoticeWay, _ home: HomeWatch?, _ clock: any Clock<Duration>,
+    _ locks: LockRules, _ notices: NoticeWay, _ meetings: (any OwnerMeetings)?,
+    _ shelf: (any AnswerShelf)?,
+    _ home: HomeWatch?, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Opened.note(
       Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
-          whereabouts: whereabouts, notes: notes, health: health, home: home),
+          whereabouts: whereabouts, notes: notes, meetings: meetings, shelf: shelf, health: health,
+          home: home),
         identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
         now: now, setsUpVault: setsUpVault))
   }

@@ -115,6 +115,11 @@ struct YouPage: View {
           PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
             go(.surface(SurfaceRoute(surface: WishesSurface.id)))
           }
+          if !isTryOut {
+            PageCard(
+              "text.quote", "Meetings", line: "Notes of what was said", id: "you.meetings"
+            ) { go(.surface(MeetingsSurface.route())) }
+          }
           if hasComputers, !isTryOut {
             PageCard(
               "cursorarrow", "Computers", line: "What your bots do there", id: "you.computers"

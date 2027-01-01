@@ -22,9 +22,13 @@ final class MenuBar: NSObject {
     guard watching == nil else { return }
     let around = around
     watching = Task { [weak self] in
-      for await (shows, count) in Observations({ (around.options.showsItem, around.needsCount) }) {
+      let states = Observations({
+        (around.options.showsItem, around.needsCount, EarSign.shared.first)
+      })
+      for await (shows, count, ear) in states {
         guard !Task.isCancelled else { return }
-        self?.draw(shows: shows, count: count)
+        // Whoever hides the item still sees that somebody listens.
+        self?.draw(shows: shows || ear != nil, count: count, ear: ear)
       }
     }
   }
@@ -38,7 +42,7 @@ final class MenuBar: NSObject {
 
   var button: NSStatusBarButton? { item?.button }
 
-  private func draw(shows: Bool, count: Int) {
+  private func draw(shows: Bool, count: Int, ear: EarSign.Ear? = nil) {
     guard shows else {
       if let item { NSStatusBar.system.removeStatusItem(item) }
       item = nil
@@ -47,12 +51,32 @@ final class MenuBar: NSObject {
     let item = item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     self.item = item
     guard let button = item.button else { return }
-    button.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: nil)
+    button.image = NSImage(systemSymbolName: Self.symbol(ear), accessibilityDescription: nil)
     button.imagePosition = .imageLeading
     button.title = Self.number(count)
-    button.setAccessibilityLabel(Self.label(count))
+    button.setAccessibilityLabel(
+      [Self.label(count), ear.map { Self.words($0) }].compactMap(\.self).joined(separator: ", "))
+    button.toolTip = ear.map { Self.words($0) }
     button.target = self
     button.action = #selector(clicked)
+  }
+
+  static func symbol(_ ear: EarSign.Ear?) -> String {
+    switch ear {
+    case nil: "bubble.left.fill"
+    case .live: "waveform"
+    case .meeting: "record.circle"
+    case .called: "ear.badge.waveform"
+    case .wake: "ear"
+    }
+  }
+  static func words(_ ear: EarSign.Ear) -> String {
+    switch ear {
+    case .live: String(localized: "A live talk is on")
+    case .meeting: String(localized: "Taking notes of a meeting")
+    case .called: String(localized: "A bot was called")
+    case .wake: String(localized: "Listening for a name")
+    }
   }
 
   static func number(_ count: Int) -> String { count == 0 ? "" : " \(count)" }

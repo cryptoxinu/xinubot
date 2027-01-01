@@ -227,7 +227,8 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      notes: platform.notes, files: isTryOut ? nil : platform.files, clock: clock,
+      notes: platform.notes, meetings: isTryOut ? nil : platform.meetings,
+      files: isTryOut ? nil : platform.files, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     nearMe = NearMe(
@@ -372,15 +373,32 @@ public final class Workspace {
     await engine.whenPlaceIsAsked { [weak nearMe] in await nearMe?.answer($0, at: $1) }
   }
 
+  /// What became of something that was put into the outbox.
+  enum Outcome: Sendable, Equatable {
+    /// The Mac has it.
+    case arrived
+    /// The Mac did not take it, or it is too late. It stays in the app, with the reason.
+    case refused
+    /// It is on this device and goes by itself.
+    case waits
+  }
+
   /// Whether the item was on the Mac, or refused there, before the limit.
   func sent(_ id: UUID, within limit: Duration) async -> Bool {
+    await outcome(of: id, within: limit) != .waits
+  }
+
+  func outcome(of id: UUID, within limit: Duration) async -> Outcome {
     let id = id.uuidString.lowercased()
-    let waiting = Task { [store] in
+    let waiting = Task { [store] () async -> Outcome in
       for await items in store.observeOutbox() {
-        let item = items.first { $0.id == id }
-        if item == nil || ![.queued, .sending].contains(item?.state) { return true }
+        switch items.first(where: { $0.id == id })?.state {
+        case .queued, .sending: continue
+        case nil, .accepted: return .arrived
+        case .refused, .expired, .held, .kept: return .refused
+        }
       }
-      return false
+      return .waits
     }
     let watch = Task { [clock] in
       try? await clock.sleep(for: limit)
@@ -913,6 +931,13 @@ public final class Workspace {
       id: id, at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
+  }
+
+  /// What the owner said outside the app. The same id twice is one thing.
+  func keep(_ mutation: Mutation, as id: UUID) async throws {
+    guard try await !store.knows(op: id) else { return }
+    try await store.enqueue(mutation, id: id, at: now().millis)
+    Task { await engine.flush() }
   }
 
   /// Into the field of another talk, in front of what is there. Only a tap on Send sends it.

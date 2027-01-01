@@ -339,7 +339,7 @@ struct BringOverFoot: View {
 /// Takes the transfer when the system opens the app with one.
 struct BringsPasswords: ViewModifier {
   let workspace: Workspace
-  @State private var list: BroughtList?
+  let bringOver: (BroughtList) -> Void
 
   @ViewBuilder func body(content: Content) -> some View {
     if BringOver.isOn, !workspace.isTryOut {
@@ -347,10 +347,9 @@ struct BringsPasswords: ViewModifier {
         .onContinueUserActivity(PasswordsTransfer.activity) { activity in
           Task {
             guard let brought = try? await PasswordsTransfer.take(activity) else { return }
-            list = BroughtList(brought)
+            bringOver(BroughtList(brought))
           }
         }
-        .sheet(item: $list) { its in BringOverSheet(list: its) { list = nil }.sheetLook() }
     } else {
       content
     }

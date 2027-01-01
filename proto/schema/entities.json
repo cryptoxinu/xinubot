@@ -198,6 +198,94 @@
         "updatedAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "MeetingSound": {
+      "description": "What a Mac listens to for the notes of a meeting. both: the microphone, and what the Mac itself plays, such as the others in a call.",
+      "type": "string",
+      "enum": ["microphone", "both"]
+    },
+    "MeetingState": {
+      "description": "taking: a Mac listens. ended: nothing is added any more. written: a bot has written the notes.",
+      "type": "string",
+      "enum": ["taking", "ended", "written"]
+    },
+    "MeetingPoint": {
+      "description": "lines: the numbers of the lines of the transcript in which it was said.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lines"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 2000 },
+        "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 20 }
+      }
+    },
+    "MeetingTask": {
+      "description": "who and due as they were said, and left out where nobody said it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lines"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 2000 },
+        "who": { "type": "string", "maxLength": 200 },
+        "due": { "type": "string", "maxLength": 200 },
+        "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 20 }
+      }
+    },
+    "MeetingNotes": {
+      "description": "What a bot made of the transcript. Code has checked that each line that it names is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "summary", "decisions", "tasks", "questions"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "summary": { "type": "string", "maxLength": 8000 },
+        "decisions": { "type": "array", "items": { "$ref": "#/$defs/MeetingPoint" }, "maxItems": 100 },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/MeetingTask" }, "maxItems": 100 },
+        "questions": { "type": "array", "items": { "$ref": "#/$defs/MeetingPoint" }, "maxItems": 100 }
+      }
+    },
+    "MeetingLine": {
+      "description": "at: milliseconds since the meeting began. who: room is what the microphone heard, mac what the Mac played.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "at", "who", "text"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "at": { "type": "integer", "minimum": 0 },
+        "who": { "type": "string", "enum": ["room", "mac"] },
+        "text": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "MeetingRecord": {
+      "description": "deviceId: the Mac that listens or listened. lines: how many there are.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "threadId",
+        "deviceId",
+        "bot",
+        "space",
+        "title",
+        "state",
+        "sound",
+        "startedAt",
+        "lines"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/MeetingId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 200 },
+        "state": { "$ref": "#/$defs/MeetingState" },
+        "sound": { "$ref": "#/$defs/MeetingSound" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "endedAt": { "$ref": "common.json#/$defs/Millis" },
+        "lines": { "type": "integer", "minimum": 0 },
+        "notes": { "$ref": "#/$defs/MeetingNotes" }
+      }
+    },
     "TextBlock": {
       "description": "Markdown.",
       "type": "object",
@@ -207,6 +295,11 @@
         "type": { "const": "text" },
         "text": { "type": "string", "maxLength": 100000 },
         "inputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted"] },
+        "heard": {
+          "description": "How words that went as they were heard came to this device, without the owner having read them first. button: they held or tapped the button and spoke. worn: in a live talk, by a microphone that they wear. open: in a live talk, by one that hears the room. name: right after the name of a bot, to a Mac that listens for it. With open and name nobody can say who spoke (R-679).",
+          "type": "string",
+          "enum": ["button", "worn", "open", "name"]
+        },
         "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 },
         "checkpoint": {
           "description": "What long work wrote down for itself between two of its legs (L87). Code alone sets it, and a client shows the row of the work in its place.",

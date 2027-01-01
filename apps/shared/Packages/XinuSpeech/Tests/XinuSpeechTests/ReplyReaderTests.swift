@@ -44,6 +44,34 @@ import XinuProtocol
     }
   }
 
+  /// The owner writes something in the same talk on another device before the answer is here.
+  @Test func aQuestionOnAnotherDeviceDoesNotSilenceTheAnswerHere() {
+    var reader = ReplyReader(device: "dev_a")
+    _ = reader.take(Self.now([Self.before]))
+    let other = Self.message(
+      "m4", .owner, ["And tomorrow?"], .typed, device: "dev_b", run: "run_b", op: "op_b", at: 3)
+    let theirs = Self.message("m5", .bot, ["Sun."], run: "run_b", at: 5)
+    _ = reader.take(Self.now([Self.before, Self.spoken, other]))
+    #expect(
+      reader.take(Self.now([Self.before, Self.spoken, other, Self.reply, theirs])).map(\.text)
+        == ["It rains."])
+  }
+
+  /// It comes as one running text, and is stored in parts of which none is too long.
+  @Test func aVeryLongAnswerIsNotReadTwice() {
+    var reader = ReplyReader(device: "dev_a")
+    _ = reader.take(Self.now([]))
+    let first = (1...2_000).map { "This is one of them, number \($0)." }.joined(separator: "\n")
+    let second = "Here the next part begins."
+    var now = Self.now([Self.spoken])
+    now.running = ReplyReader.Running(
+      run: "run_a", messageId: "m3", blocks: [0: "\(first)\n\(second)\nAnd"], restarts: 0)
+    #expect(reader.take(now).last?.text == second)
+    let whole = Self.message(
+      "m3", .bot, [first, "\(second)\nAnd this is new."], run: "run_a", at: 3)
+    #expect(reader.take(Self.now([Self.spoken, whole])).map(\.text) == ["And this is new."])
+  }
+
   @Test func whatIsTypedIsAnsweredInSilence() {
     var reader = ReplyReader(device: "dev_a")
     _ = reader.take(Self.now([Self.before]))

@@ -644,6 +644,34 @@ test('policy.owner: the reader is told how the owner calls whoever gets it, and 
   await w.end();
 });
 
+test('policy.heard_order: an open app proves the session, but not who spoke in the room', async (t) => {
+  const { p, model, to } = await lab(t);
+  model.says = yes('Anna');
+  const thread = p.thread();
+  for (const heard of ['name', 'open', 'button', 'worn'] as const) {
+    const w = await p.atWork({ thread, words: 'Send Anna the times', mode: 'ask', proof: OPEN, heard });
+    const given = { runId: w.run.id, stepId: 'stp_none', machine: 'host', intentId: 'msg:1' };
+    const call = to('anna@example.com');
+    const order = await p.port('ownerOrder').of({ ...given, ...call });
+    const room = heard === 'name' || heard === 'open';
+    assert.equal(order.answer, room ? 'nobody could say' : 'ordered', heard);
+    if (heard === 'button') assert.equal(model.last?.said.length, 1, 'no words from the room join it');
+    const decision = await p.judge(w.ctx, call);
+    assert.equal(decision.answer, room ? 'ask' : 'allow', heard);
+    assert.equal(
+      decision.rules.some((r) => r.ruleId === 'heard_open'),
+      room,
+    );
+    await w.end();
+  }
+  const closed = await p.atWork({ mode: 'run_everything', proof: 'closed:watch', heard: 'open' });
+  const decision = await p.judge(closed.ctx, to('anna@example.com'));
+  assert.equal(decision.answer, 'ask');
+  assert.ok(decision.rules.some((r) => r.ruleId === 'while_closed'));
+  assert.ok(!decision.rules.some((r) => r.ruleId === 'heard_open'));
+  await closed.end();
+});
+
 test('policy.owner: the port says ordered, not, or that nobody could say, also where nothing asks', async (t) => {
   const { p, model, to } = await lab(t);
   const ask = async (words: string, says: Say, proof?: string) => {

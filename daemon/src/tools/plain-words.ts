@@ -36,6 +36,7 @@ const WORDS = {
   lookup: 'compare prices flights hotels cars offers places taught task cheapest',
   mail: 'email mail inbox message letter newsletter unsubscribe archive label unread search read sender attachment',
   mandate: 'allow permission alone without asking limit approve authority sign',
+  meeting: 'meeting minutes notes transcript summary recap decisions action items',
   messages:
     'apple messages imessage sms text texts texted phone from chat group conversation history search read',
   notes: 'note notes apple write down jot save idea',

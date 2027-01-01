@@ -1,4 +1,5 @@
 import AVFAudio
+import CoreMedia
 import Foundation
 import Speech
 import XinuSpeech
@@ -9,7 +10,7 @@ public actor SystemSpeechInput: SpeechInput {
   enum Problem: Error { case noMicrophone, noModel, notStarted, notWanted, unfinished }
 
   /// The newer model where the device and the language have it, else the one of the keyboard, which is on the device too.
-  private enum Listener {
+  enum Listener {
     case speech(SpeechTranscriber)
     case dictation(DictationTranscriber)
 
@@ -43,13 +44,21 @@ public actor SystemSpeechInput: SpeechInput {
   private var feeding: Task<Void, any Error>?
   private var reading: Task<Void, Never>?
   private var watching: Task<Void, Never>?
+  public private(set) var latest = TranscriptUpdate.nothing
+  private var saved: InterruptedSound?
   private var stable = ""
   /// What is not certain yet. Something is left here at the end only when the analyser gave up.
   private var tentative = ""
   private var hasFailed = false
   private var wish = TalkWish()
+  /// Where the bot speaks while the owner is heard. Without one there is a microphone alone.
+  private let room: SoundRoom?
 
-  public init() {}
+  public init(in room: SoundRoom? = nil) { self.room = room }
+
+  public nonisolated var voice: AsyncStream<Bool> {
+    room?.voices.stream() ?? AsyncStream { $0.finish() }
+  }
 
   public func availability(for locale: Locale) async -> SpeechAvailability {
     guard AVAudioApplication.shared.recordPermission != .denied else { return .microphoneDenied }
@@ -119,12 +128,15 @@ public actor SystemSpeechInput: SpeechInput {
     let (stream, updates) = AsyncThrowingStream<TranscriptUpdate, any Error>.makeStream()
     (self.analyzer, self.sound, self.updates, self.wish) = (analyzer, sound, updates, wish)
     (stable, tentative, hasFailed) = ("", "", false)
-    feeding = Task { try await Self.feed(sounds, into: input, as: format) }
+    latest = .nothing
+    let tail = room == nil ? nil : InterruptedSound(locale)
+    saved = tail
+    feeding = Task { try await Self.feed(sounds, into: input, as: format, keeping: tail) }
     reading = Task { await self.read(listener, of: analyzer, into: updates) }
     do {
       try await analyzer.start(inputSequence: inputs)
       // Each wait above was long enough for the owner to let go, or for the app to go away.
-      try listen()
+      if let room { try await room.open(hearing: sound) } else { try listen() }
       guard wish.isWanted, self.analyzer === analyzer else { throw Problem.notWanted }
     } catch {
       if self.analyzer === analyzer { await cancel() }
@@ -137,7 +149,7 @@ public actor SystemSpeechInput: SpeechInput {
   private static func feed(
     _ sounds: AsyncStream<AVReadOnlyAudioPCMBuffer>,
     into input: AsyncStream<AnalyzerInput>.Continuation,
-    as format: AVAudioFormat
+    as format: AVAudioFormat, keeping tail: InterruptedSound?
   ) async throws {
     defer { input.finish() }
     var from: AVAudioFormat?
@@ -148,7 +160,9 @@ public actor SystemSpeechInput: SpeechInput {
         converter = AnalyzerInputConverter(analyzerFormat: format)
       }
       from = piece.format
-      for next in try converter.convert(AVAudioPCMBuffer(copying: piece), at: nil) {
+      let buffer = AVAudioPCMBuffer(copying: piece)
+      if let tail { await tail.keep(VoiceSound.first(of: buffer), at: buffer.format.sampleRate) }
+      for next in try converter.convert(buffer, at: nil) {
         input.yield(next)
       }
     }
@@ -159,20 +173,24 @@ public actor SystemSpeechInput: SpeechInput {
     _ listener: Listener, of analyzer: SpeechAnalyzer,
     into updates: AsyncThrowingStream<TranscriptUpdate, any Error>.Continuation
   ) async {
-    func take(_ words: AttributedString, _ isFinal: Bool) {
+    func take(_ words: AttributedString, _ isFinal: Bool, _ range: CMTimeRange) {
       // What an earlier turn still says is not for this one.
       guard self.analyzer === analyzer else { return }
       let words = String(words.characters)
       if isFinal { stable += words }
       tentative = isFinal ? "" : words
-      updates.yield(TranscriptUpdate(stable: stable, tentative: tentative))
+      let start = range.start.millis
+      let end = range.end.millis
+      latest = TranscriptUpdate(
+        stable: stable, tentative: tentative, span: start < end ? start..<end : nil)
+      updates.yield(latest)
     }
     do {
       switch listener {
       case .speech(let module):
-        for try await result in module.results { take(result.text, result.isFinal) }
+        for try await result in module.results { take(result.text, result.isFinal, result.range) }
       case .dictation(let module):
-        for try await result in module.results { take(result.text, result.isFinal) }
+        for try await result in module.results { take(result.text, result.isFinal, result.range) }
       }
       updates.finish()
     } catch {
@@ -215,9 +233,20 @@ public actor SystemSpeechInput: SpeechInput {
     (engine, watching) = (nil, nil)
   }
 
+  /// What the analyser still held back is on its way when this returns.
+  public func settle() async {
+    guard let analyzer else { return }
+    try? await analyzer.finalize(through: nil)
+    for _ in 0..<Self.looks where self.analyzer === analyzer && !tentative.isEmpty {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+  }
+  private static let looks = 30
+
   public func finish() async throws -> String {
     // The microphone goes off before anything is waited for.
     silence()
+    await room?.close()
     sound?.finish()
     guard let analyzer else { throw Problem.notStarted }
     try await feeding?.value
@@ -230,8 +259,15 @@ public actor SystemSpeechInput: SpeechInput {
     return stable
   }
 
+  public func interruptedSpeech() async -> SpeechRetry? {
+    await saved?.reader(after: latest.span?.upperBound ?? 0)
+  }
+
   public func cancel() async {
+    saved = nil
+    latest = .nothing
     silence()
+    await room?.close()
     sound?.finish()
     updates?.finish()
     feeding?.cancel()
@@ -243,6 +279,37 @@ public actor SystemSpeechInput: SpeechInput {
 
   private func forget() {
     (analyzer, sound, updates, feeding, reading, stable) = (nil, nil, nil, nil, nil, "")
+  }
+}
+
+/// A rolling copy of the last few seconds in memory. A failed finalization can leave no text at all.
+/// The reader owns only the unrecognized tail. Nothing here can start recording or send a message.
+private actor InterruptedSound {
+  private var slower = SlowerSound()
+  private var chunks: [[Int16]] = []
+  private var count = 0
+  private var dropped = 0
+  private let locale: Locale
+
+  init(_ locale: Locale) { self.locale = locale }
+
+  func keep(_ sound: [Float], at rate: Double) {
+    let samples = slower.take(sound, rate: rate)
+    guard !samples.isEmpty else { return }
+    chunks.append(samples)
+    count += samples.count
+    while count > 20 * SoundPiece.rate {
+      let gone = chunks.removeFirst().count
+      dropped += gone
+      count -= gone
+    }
+  }
+
+  func reader(after milliseconds: Int) -> SpeechRetry? {
+    let skip = max(0, milliseconds * SoundPiece.rate / 1000 - dropped)
+    guard count > skip else { return nil }
+    let tail = Array(chunks.joined().dropFirst(skip))
+    return { [locale] in await SystemNameWriter().recover(tail, in: locale) }
   }
 }
 

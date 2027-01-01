@@ -15,7 +15,9 @@ struct OpensToTalk: ViewModifier {
   func body(content: Content) -> some View {
     // A talk that is there takes the wish at once, and that ends this.
     content.task(id: TalkCommand.shared.wish) {
-      guard let gear, TalkCommand.shared.wish?.onlyStarts == true else { return }
+      // Whoever called a bot by its name has its talk opened already.
+      guard let gear, let wish = TalkCommand.shared.wish, wish.onlyStarts, wish.thread == nil
+      else { return }
       let voice = Voice.of(stage, gear, workspace)
       for _ in 0..<Self.looks {
         guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }

@@ -60,6 +60,16 @@ final class PhoneAudio: AudioSessionController {
     return .unsure(SoundDevice(id: Self.address(first.uid), name: first.portName))
   }
 
+  /// Headphones without a microphone leave that of the phone, which hears the room.
+  var isMicrophoneWorn: Bool {
+    let route = Self.session.currentRoute
+    guard route.inputs.count == 1, let input = route.inputs.first else { return false }
+    if input.portType == .headsetMic { return true }
+    // One headset is both halves of the way; a microphone on the table is only one.
+    return input.portType != .builtInMic
+      && route.outputs.contains { Self.address($0.uid) == Self.address(input.uid) }
+  }
+
   /// Of the same device also which part of it sounds.
   var route: String {
     Self.session.currentRoute.outputs.map { output in
@@ -102,6 +112,20 @@ final class PhoneAudio: AudioSessionController {
   func endSpeaking() async {
     try? Self.session.setActive(false, options: .notifyOthersOnDeactivation)
   }
+
+  /// A call in which the owner speaks is loud unless they wear something, as they look at the page while they talk.
+  func beginCall(speaks: Bool) async throws {
+    let session = Self.session
+    if speaks {
+      try session.setCategory(
+        .playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
+    } else {
+      try session.setCategory(.playback, mode: .spokenAudio)
+    }
+    try session.setActive(true)
+  }
+
+  func endCall() async { await endListening() }
 
   /// Whether a call goes on, in the phone or in another app.
   private final class Calls: NSObject, CXCallObserverDelegate, Sendable {

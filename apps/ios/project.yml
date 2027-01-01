@@ -4,6 +4,8 @@ name: XinuPhone
 include:
   - path: surfaces.yml
     enable: ${XINU_SURFACES}
+  - path: watch.yml
+    enable: ${XINU_WATCH}
   - path: transfer.yml
     enable: ${XINU_TRANSFER}
   - path: pairing.yml
@@ -40,6 +42,7 @@ targets:
         product: XinuSecurity
       - package: XinuSync
       - package: XinuShared
+      - package: XinuWrist
       - package: XinuLink
         product: XinuLink
       - package: Look
@@ -186,6 +189,8 @@ packages:
     path: ../shared/Packages/XinuRooms
   XinuSpeech:
     path: ../shared/Packages/XinuSpeech
+  XinuWrist:
+    path: ../shared/Packages/XinuWrist
 schemes:
   XinuPhone:
     build:

@@ -20,6 +20,12 @@ if grep -qs 'XinuShare\.appex' apps/ios/XinuPhone.xcodeproj/project.pbxproj; the
   more=yes
   needed+=(XINU_SHARE_PROFILE XINU_WIDGETS_PROFILE)
 fi
+# And whether it has the app for the Watch, of `watch.yml`.
+watch=''
+if grep -qs 'XinuWatch\.app' apps/ios/XinuPhone.xcodeproj/project.pbxproj; then
+  watch=yes
+  needed+=(XINU_WATCH_PROFILE)
+fi
 # The same for `transfer.yml`, which is in a build for trial E12 alone.
 door=''
 if grep -qs 'XinuCredentials\.appex' apps/ios/XinuPhone.xcodeproj/project.pbxproj; then
@@ -44,6 +50,9 @@ outside=''
 if [ -n "$more" ]; then
   outside="<key>$prefix.phone.share</key><string>$(value XINU_SHARE_PROFILE)</string>"
   outside+="<key>$prefix.phone.widgets</key><string>$(value XINU_WIDGETS_PROFILE)</string>"
+fi
+if [ -n "$watch" ]; then
+  outside+="<key>$prefix.phone.watchkitapp</key><string>$(value XINU_WATCH_PROFILE)</string>"
 fi
 if [ -n "$door" ]; then
   outside+="<key>$prefix.phone.credentials</key><string>$(value XINU_CREDENTIALS_PROFILE)</string>"

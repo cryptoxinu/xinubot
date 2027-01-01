@@ -96,6 +96,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   errand_lines: ['label', 'value', 'source'],
   calls: ['request', 'sheet', 'authority', 'looked', 'note'],
   call_callbacks: ['name', 'number'],
+  meetings: ['title', 'notes'],
+  meeting_lines: ['text'],
   owner_attempts: ['who', 'address', 'asked'],
   text_orders: ['body'],
   standing_orders: ['people', 'only_this'],
@@ -212,6 +214,7 @@ test('late.places: the code of the late catch names each table of the first list
     'withdraw-house.ts',
     'withdraw-errands.ts',
     'withdraw-calls.ts',
+    'withdraw-meetings.ts',
     'withdraw-lock.ts',
     'space-scan.ts',
   ]

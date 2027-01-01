@@ -13,6 +13,7 @@ import { errandRows } from '../../errands/purge.ts';
 import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
+import { SAID_OF_MEETINGS, meetingRows } from '../../meetings/purge.ts';
 import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
 import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
@@ -189,7 +190,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   // Conversations.
   {
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: own('messages') },
+    ...{ at: 'x.created_at', goes: SAID_OF_MEETINGS, remove: own('messages') },
     // By a checkpoint nothing is looked for: it says much that has nothing to do with this.
     says: `iif(${IS_CHECKPOINT}, NULL, (SELECT group_concat(j.value ->> 'text', char(10)) FROM json_each(x.blocks) j))`,
     title: `CASE WHEN ${IS_CHECKPOINT} THEN 'What was noted in long work' WHEN x.role = 'owner' THEN 'Your message'
@@ -496,6 +497,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...meetingRows,
   ...deskWorkRows,
   ...composeRows,
   ...systemRows,

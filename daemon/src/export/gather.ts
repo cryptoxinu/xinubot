@@ -10,12 +10,15 @@ import { promptOf } from '../pictures/make/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Row } from '../store/driver.ts';
+import { linesOf, readMeeting } from '../meetings/rows.ts';
+import { pageOf } from '../meetings/text.ts';
 import { visibleBlocks } from '../vault/chip.ts';
 import { VISIBLE } from '../wiki/rows.ts';
 import { type CardWords, wordsOf } from './cards.ts';
 import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
 import { type Note, type Works, notesOf } from './notes.ts';
+import { Dates } from './pages.ts';
 import { FACTS_WITH_HOME, HOME_SPACE } from './provenance.ts';
 import type { LeftOut, LeftOutKind } from './what.ts';
 
@@ -153,6 +156,7 @@ export class Content {
     const threads = this.chats.length + this.earlierChats.length;
     const messages = this.earlierChats.reduce((n, c) => n + c.messages, here);
     if (o.commit !== null) this.#readNotes({ git: o.git, commit: o.commit, works: o.works });
+    this.#readMeetings();
     this.#picturesOfBots(o.works);
     const facts = this.#facts(true).length;
     this.#countMixed();
@@ -498,6 +502,42 @@ export class Content {
       this.notes.push({ path, text: kept.join('\n'), out: this.#names.take(`Notes/${folders}/`, last) });
     }
     if (unknown > 0) this.#left.set('not_known_of_which', unknown);
+  }
+
+  // -- Meetings
+
+  /** Each is a page beside the notes: what a bot made of it, and all that was said. */
+  #readMeetings(): void {
+    const rows = this.#r
+      .prepare(
+        `SELECT m.id, m.thread_id, ${elsewhere('t.labels')} AS mixed,
+           t.private_to IS NOT NULL AND t.private_to <> $device AS closed
+         FROM meetings m JOIN threads t ON t.id = m.thread_id WHERE m.space = $space ORDER BY m.id`,
+      )
+      .all(this.#who);
+    const dates = new Dates(this.zone);
+    for (const row of rows) {
+      const meeting = readMeeting(this.#r, text(row['id']));
+      if (meeting === null) continue;
+      // Named once, as its chat is.
+      if (Number(row['closed']) === 1) this.#skip('private_chats', meeting.threadId);
+      else if (Number(row['mixed']) === 1) this.#skip('other_spaces', meeting.threadId);
+      else {
+        const { title, sound, notes } = meeting;
+        const whole = pageOf({
+          ...{ title, sound, lines: linesOf(this.#r, meeting.id), began: dates.time(meeting.startedAt) },
+          ...(notes === undefined ? {} : { notes }),
+        });
+        const lines = whole.split('\n');
+        const kept = lines.filter((l) => !this.#isForgotten(l));
+        if (kept.length < lines.length) this.#skip('forgotten', meeting.id);
+        const name = title === '' || this.#isForgotten(title) ? 'Meeting' : title;
+        this.notes.push({
+          ...{ path: `meetings/${meeting.id}.md`, text: kept.join('\n') },
+          out: this.#names.take('Notes/Meetings/', name, '.md'),
+        });
+      }
+    }
   }
 
   // -- What is missing

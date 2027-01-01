@@ -2,7 +2,7 @@ import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
 import { WHILE_CLOSED, isWhileClosed } from './closed-app.ts';
-import { hasWeight } from './free-list.ts';
+import { hasWeight, listens } from './free-list.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -15,6 +15,7 @@ import {
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
+import { HEARD_OPEN, isHeardOpenly } from './heard.ts';
 import {
   type AccessAnswer,
   accessOf,
@@ -199,14 +200,18 @@ function judgeAlone(
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external || listens(c.a) ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
   const isClosed = isWhileClosed(c);
-  const doubt = heard ?? (isClosed && hasWeight(c) ? WHILE_CLOSED : null);
+  const errand = isClosed ? null : errandOf(c);
+  const weighs = errand === null && hasWeight(c);
+  const doubt =
+    heard ??
+    (isClosed && weighs ? WHILE_CLOSED : null) ??
+    (weighs && isHeardOpenly(c.t, c.run) ? HEARD_OPEN : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
   const access =
     doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = isClosed ? null : errandOf(c);
   const before = tightenersOf(c, access, null, o.mayOpenMore);
   const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });

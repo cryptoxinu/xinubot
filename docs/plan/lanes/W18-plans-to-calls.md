@@ -22,7 +22,7 @@
 | 8 | R-639 (W30) | L92k | A look at a fake camera; later one maker's way | The fake: nothing. A maker's way: L92d | **The fake, yes** | The signature for each camera; which cameras there are |
 | 9 | R-643 (W53) | L97 | The sheet, the proofs and one dialling on a fake line; then the voice | The first half: nothing. The voice: L26 | **The first half, yes** | A phone service and its limit, a lawyer's look, each call |
 | 10 | R-589, W48 | L25a | Nothing new: the picture of a bot is built. Its line in L25 is corrected | | done | |
-| | R-589, W51 | nobody | The watch waits for a ruling on what it can do, its pairing and key, what it shows and what it may approve | | **No** | Whether there is a watch |
+| | R-715, W51 | Voice | The app for the Watch, off until its profile is there | nothing | **Yes**, on a simulator | Its identifier and profile at Apple; one try on a real Watch |
 
 Numbers 1 to 4 touch different files and can run side by side; 3 and 4 both add to the phone app's settings and join one
 after the other.

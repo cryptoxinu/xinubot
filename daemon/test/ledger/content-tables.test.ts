@@ -96,6 +96,9 @@ const GOES: Record<string, Record<string, string>> = {
     },
     system_orders: 'book intent instrument quantity limit_micro fill_micro cost_micro',
   },
+  'the meetings (W8, their own rows in the list of L12)': {
+    ...{ meetings: 'title notes', meeting_lines: 'text' },
+  },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   "work in the bot's own Mac (L60c, its own rows in the list of L12)": {
     ...{ desk_projects: 'name repository hosts', desk_jobs: 'command left_over' },

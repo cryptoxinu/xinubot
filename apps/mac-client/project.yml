@@ -57,7 +57,8 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: YES
         INFOPLIST_KEY_NSAppleEventsUsageDescription: So that your bots can search and read your notes. Xinu Bot changes nothing in Notes.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach the Mac with Xinu Host directly when it is in the same network. Without this it works through a relay.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots. Your words become text on this Mac, and the sound never leaves it.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots, and a meeting while you let them take notes. The words become text on this Mac, and the sound never leaves it.
+        INFOPLIST_KEY_NSAudioCaptureUsageDescription: For the notes of a meeting, also what this Mac plays, such as the others in a call. It becomes text on this Mac, and the sound never leaves it.
         ENABLE_HARDENED_RUNTIME: YES
     info:
       path: Config/XinuMac-Info.plist
@@ -108,7 +109,8 @@ targets:
         com.apple.security.network.server: true
         com.apple.security.files.user-selected.read-write: true
         com.apple.security.files.bookmarks.app-scope: true
-        # For talking to a bot (L26). The app turns the sound into text itself and keeps none of it.
+        # For talking to a bot and for the notes of a meeting (L26). The app turns the sound into text itself, and keeps
+        # that of a meeting only where the owner says so.
         com.apple.security.device.audio-input: true
         # For reading Apple's Notes on this Mac (R-640), and no other app. macOS asks the owner before the first time.
         com.apple.security.automation.apple-events: true

@@ -182,6 +182,49 @@
     }
   }
 
+  /// One that the system may have closed, as that of a phone in a pocket.
+  public final class PocketVault: MirrorVault {
+    private let inner: FolderVault
+    private let isLocked = Mutex(false)
+    public init(folder: URL) { inner = FolderVault(folder: folder) }
+    public var persistent: Bool { true }
+    public func set(locked: Bool) { isLocked.withLock { $0 = locked } }
+    public func open(_ pairing: PairingId) throws -> StoreLocation {
+      if isLocked.withLock({ $0 }) { throw CocoaError(.fileReadNoPermission) }
+      return inner.open(pairing)
+    }
+    public func move(_ pairing: PairingId, to other: PairingId) throws {
+      try inner.move(pairing, to: other)
+    }
+    public func lock() {}
+    public func destroy() throws { try inner.destroy() }
+  }
+
+  /// Takes everything, and gives it back only when it is unlocked.
+  public final class MemoryAnswerShelf: AnswerShelf {
+    public struct State: Sendable {
+      public var kept: [String: Data] = [:]
+      public var isLocked = false
+      public var isFull = false
+    }
+    public let state = Mutex(State())
+    public init() {}
+    public func put(_ data: Data, as name: String) throws {
+      try state.withLock {
+        if $0.isFull { throw CocoaError(.fileWriteOutOfSpace) }
+        $0.kept[name] = data
+      }
+    }
+    public func read() throws -> [String: Data] {
+      try state.withLock {
+        if $0.isLocked { throw CocoaError(.fileReadNoPermission) }
+        return $0.kept
+      }
+    }
+    public func remove(_ name: String) { state.withLock { $0.kept[name] = nil } }
+    public func clear() { state.withLock { $0.kept = [:] } }
+  }
+
   /// Keeps the store in a folder of its own, so that a test can open it again.
   public struct FolderVault: MirrorVault {
     public let folder: URL

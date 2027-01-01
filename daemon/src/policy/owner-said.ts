@@ -3,6 +3,7 @@ import { type Reader, atReset, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
+import { isHeardOpenly } from './heard.ts';
 import { isFromOwner } from './steps.ts';
 
 // Who said it (R-700, R-708): the one function that answers whether words are the owner's own.
@@ -93,9 +94,12 @@ export function routineOf(r: Reader, run: Run): string | null {
  * have not called theirs. A run of another bot counts by the work that it belongs to.
  */
 export function ownerSaid(r: Reader, run: Run, now: number): Said[] | null {
-  if (!isFromOwner(r, run)) return null;
+  if (!isFromOwner(r, run) || isHeardOpenly(r, run)) return null;
   const rows = rowsOf(r, run, now).filter((m) => !isClosed(m));
-  const isTheirs = (m: Row): boolean => m['theirs'] === 1;
+  // A session also covers earlier words in this talk. Only the owner's own can give meaning to "do that".
+  const isTheirs = (m: Row): boolean =>
+    m['theirs'] === 1 &&
+    !blocksOf(m).some((b) => b.type === 'text' && (b.heard === 'open' || b.heard === 'name'));
   const here = rows.filter((m) => m['here'] === 1);
   if (here.length === 0 || !here.every(isTheirs)) return null;
   return rows.filter(isTheirs).flatMap((m): Said[] => {

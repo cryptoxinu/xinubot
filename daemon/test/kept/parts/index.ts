@@ -21,6 +21,7 @@ import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
 import { madePictures } from './made-pictures.ts';
 import { mail } from './mail.ts';
+import { meetings } from './meetings.ts';
 import { memory, rivals } from './memory.ts';
 import { onlineSheets } from './online-sheets.ts';
 import { people } from './people.ts';
@@ -67,6 +68,20 @@ export const PARTS: readonly Part[] = [
     connection,
   ],
   ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
-  ...[reminders, alarms, limits, longWork, schedule, mail, errands, systems, calls, wiki, savedExport, ways],
+  ...[
+    reminders,
+    alarms,
+    limits,
+    longWork,
+    schedule,
+    mail,
+    errands,
+    systems,
+    calls,
+    meetings,
+    wiki,
+    savedExport,
+    ways,
+  ],
   ...MIDDLE,
 ];

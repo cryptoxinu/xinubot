@@ -24,6 +24,7 @@ import { onNoticeAction } from './mount.ts';
 import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
+import { LiveMeetings } from './meetings.ts';
 import { MacNotes } from './notes.ts';
 import { MacFileLine } from './mac-files.ts';
 import { PlacePermission } from './place-permission.ts';
@@ -35,6 +36,7 @@ import { mountDevices } from './routes/devices.ts';
 import { mountLibrary } from './routes/library.ts';
 import { mountLink } from './routes/link.ts';
 import { mountLinks } from './routes/links.ts';
+import { mountMeetingAnswers } from './routes/meetings.ts';
 import { mountNotes } from './routes/notes.ts';
 import { mountPlace } from './routes/place.ts';
 import { mountReads } from './routes/read.ts';
@@ -72,6 +74,7 @@ export function gatewayModule(o: {
   let late: LateWords;
   let place: PhonePlace;
   let notes: MacNotes;
+  let meetings: LiveMeetings;
   let macFiles: MacFileLine;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
@@ -99,8 +102,10 @@ export function gatewayModule(o: {
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({
       ...{ host, devices, presence: parts.presence },
+      came: (deviceId) => meetings.came(deviceId),
       left: (deviceId) => {
         notes.left(deviceId);
+        meetings.left(deviceId);
         macFiles.left(deviceId, () => parts.presence.connected(deviceId));
       },
     });
@@ -118,6 +123,7 @@ export function gatewayModule(o: {
           streams.close();
           place.close();
           notes.close();
+          meetings.close();
           macFiles.close();
           closeSync();
           closeLate();
@@ -182,6 +188,10 @@ export function gatewayModule(o: {
         ...{ host: h, devices: () => devices, presence },
         tell: (deviceId, payload, canSend) =>
           serving?.streams.ask(deviceId, { type: 'notes.asked', payload, canSend }),
+      });
+      meetings = new LiveMeetings({
+        ...{ host: h, macs: (r) => notes.macs(r), presence },
+        tell: (deviceId, payload) => serving?.streams.ask(deviceId, { type: 'meeting.asked', payload }),
       });
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
@@ -264,6 +274,7 @@ export function gatewayModule(o: {
       host.provide('presence', presence);
       host.provide('ownerPlace', place);
       host.provide('ownerNotes', notes);
+      host.provide('meetingMacs', meetings);
       host.provide('pairing', pairing);
       host.provide('linkAdmission', admission);
       host.provide('linkSwitch', {
@@ -314,6 +325,7 @@ export function gatewayModule(o: {
       mountLink(parts);
       mountPlace(place, placePermission);
       mountNotes(notes);
+      mountMeetingAnswers(meetings);
       macFiles.mount();
     },
     /**

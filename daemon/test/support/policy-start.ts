@@ -14,6 +14,7 @@ import type {
   MessageBlock,
   OwnerBody,
   RouteId,
+  TextBlock,
 } from '@xinu/proto';
 import { type BotsOptions, botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
@@ -133,8 +134,9 @@ export interface PolicyTest {
   child(of: string): string;
   /**
    * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
-   * `words`: what the owner typed to begin it, or their message as it is kept. `proof`: how it was shown that they did, as
-   * `messages.proof` has it. `itself`: it began by itself, and the words are those of the routine or the program.
+   * `words`: what began it, typed unless `heard` says how the app heard it, or the message as it is kept. `proof`: how it
+   * was shown that they did, as `messages.proof` has it. `itself`: it began by itself, and the words are those of the
+   * routine or the program.
    */
   atWork(
     o?: {
@@ -142,6 +144,7 @@ export interface PolicyTest {
       device?: string;
       words?: string | MessageBlock[];
       proof?: string;
+      heard?: NonNullable<TextBlock['heard']>;
       itself?: 'automation' | 'system';
       mode?: string;
     } & Record<string, SqlValue | MessageBlock[]>,
@@ -391,6 +394,7 @@ export async function policyStart(
         thread = p.thread(),
         device = p.phone.deviceId,
         words = 'Go on',
+        heard,
         proof,
         itself,
         mode,
@@ -401,7 +405,12 @@ export async function policyStart(
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
             ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
-            blocks: typeof words === 'string' ? typed(words) : words,
+            blocks:
+              typeof words !== 'string'
+                ? words
+                : heard === undefined
+                  ? typed(words)
+                  : [{ type: 'text', text: words, inputKind: 'spoken', heard }],
             ...(proof === undefined ? {} : { proof }),
           });
           if (itself !== undefined) {

@@ -124,6 +124,11 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'apple:': ({ row, deviceId }) =>
       !!row("SELECT 1 FROM devices WHERE id=? AND is_owners=1 AND state='enrolled'", deviceId),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
+    mtg_: ofThread('SELECT thread_id FROM meetings WHERE id = ?'),
+    'mtl:': (x, key) => {
+      const { source } = taken(key);
+      return source.startsWith('mtg_') && x.other(source);
+    },
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
     // The memory.
