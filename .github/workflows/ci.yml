@@ -46,7 +46,7 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm build
 
-  # The whole suite needs more than two hours on one machine, so sixteen take a part each. `ci` waits for all of them.
+  # The whole suite needs more than two hours on one machine, so eighteen take a part each. `ci` waits for all of them.
   test:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
@@ -56,22 +56,24 @@ jobs:
       matrix:
         part:
           [
-            '1/16',
-            '2/16',
-            '3/16',
-            '4/16',
-            '5/16',
-            '6/16',
-            '7/16',
-            '8/16',
-            '9/16',
-            '10/16',
-            '11/16',
-            '12/16',
-            '13/16',
-            '14/16',
-            '15/16',
-            '16/16',
+            '1/18',
+            '2/18',
+            '3/18',
+            '4/18',
+            '5/18',
+            '6/18',
+            '7/18',
+            '8/18',
+            '9/18',
+            '10/18',
+            '11/18',
+            '12/18',
+            '13/18',
+            '14/18',
+            '15/18',
+            '16/18',
+            '17/18',
+            '18/18',
           ]
     env:
       PART: ${{ matrix.part }}
