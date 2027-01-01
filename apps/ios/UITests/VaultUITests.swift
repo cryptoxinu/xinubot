@@ -141,7 +141,10 @@ final class VaultUITests: DemoCase {
     picture("vault-copy")
     tap("copy.make")
     let save = app.buttons["Save"].firstMatch
-    XCTAssertTrue(comes(save), "the system does not ask where the file goes")
+    let isAsked = comes(save)
+    // Whether the file was not made, or the system did not ask, can only be seen on the screen.
+    if !isAsked { print(app.debugDescription) }
+    XCTAssertTrue(isAsked, "the system does not ask where the file goes")
     picture("vault-copy-place")
     wait(for: "faces", faces + 1)
     save.tap()

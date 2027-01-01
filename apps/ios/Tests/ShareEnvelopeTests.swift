@@ -588,7 +588,10 @@ private let pairingCode = ProcessInfo.processInfo.environment["XINU_PAIRING"]
     await phone.desk.look()
     #expect(phone.desk.shown == nil, "no bot is asked for")
     #expect(phone.desk.kept.count == 2, "the words, and the file")
-    #expect(try bytes().isEmpty)
+    #expect(folder.outbox.waiting.isEmpty)
+    // Each look writes where the share page seals to, which tells nothing. No other file is there.
+    #expect(folder.shareAddress() != nil)
+    #expect(try bytes().count == 1, "nothing of what was shared is left")
     #expect(await arrived(secret, phone.demo).isEmpty)
     #expect(try await phone.workspace?.store.outbox().isEmpty == true)
     phone.desk.keptIsRead()

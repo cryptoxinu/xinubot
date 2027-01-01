@@ -170,11 +170,11 @@
       repeating: "This is an invented code. ", count: 30)
 
     /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer". At "vault.copy" a file
-    /// costs little, as this build has no speed.
+    /// costs next to nothing, as this build has no speed and a hosted Mac may have little to spare.
     public func pair(upTo step: String?) async {
       while step == "vault.copy" {
         if case .open(let workspace) = client.phase {
-          workspace.secrets.exportWork = 10
+          workspace.secrets.exportWork = 4
           return
         }
         try? await Task.sleep(for: .milliseconds(20))

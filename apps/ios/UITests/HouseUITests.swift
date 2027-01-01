@@ -60,13 +60,20 @@ final class HouseUITests: DemoCase {
     XCTAssertFalse(element("tile.Desk lamp").label.contains("On"))
   }
 
-  func testATapOnTheLockOpensItsSheetAndTheSheetCannotUnlock() {
-    rooms()
+  /// A tap on the tile opens the sheet and no door. The one button there that opens it asks for a face first.
+  func testATapOnTheLockOpensItsSheetAndOnlyAFaceUnlocksIt() {
+    rooms("house", ["XINU_FACTS": "1"])
+    let faces = fact("faces") ?? 0
     tap("tile.Front door")
     XCTAssertEqual(see("part.name").label, "Front door")
-    says("part.line", "Locked since")
+    says("part.opener", "Unlock")
     let words = NSPredicate(format: "label CONTAINS[c] 'unlock'")
-    XCTAssertFalse(app.buttons.matching(words).firstMatch.exists)
+    XCTAssertEqual(app.buttons.matching(words).firstMatch.identifier, "part.opener")
+    stays("faces", faces)
+    says("part.line", "Locked since")
+    tap("part.opener")
+    wait(for: "faces", faces + 1)
+    says("part.line", "Unlocked")
   }
 
   func testAHoldOpensTheLampAndItsBarSetsTheLevel() {

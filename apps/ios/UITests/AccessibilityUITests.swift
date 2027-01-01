@@ -192,14 +192,15 @@ final class AccessibilityUITests: DemoCase {
     }
   }
 
-  /// What stands over the field covers no word of a talk that rests at its end.
+  /// What stands over the field covers no word of a talk that rests at its end. This one ends with a question: its work
+  /// waits for the owner, and where a card says so there is no line about the work below it.
   func testTheTalkEndsAboveWhatStandsOverTheField() {
     for (name, letters) in [("usual", []), ("large", Self.largeText)] {
       app.launchArguments = letters
       start("talks", ["XINU_FACTS": "0"])
       open("poppy")
       comesToRest("composer.beside")
-      let (last, pill) = (see("thread.working").frame, element("composer.beside").frame)
+      let (last, pill) = (see("card.question").frame, element("composer.beside").frame)
       XCTAssertLessThanOrEqual(last.maxY, pill.minY, "\(name): the pill lies over the last words")
       picture("talk-above-the-pill-\(name)")
     }
