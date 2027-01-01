@@ -101,7 +101,7 @@ test('code-dropped: a place whose code is not used says so on each row, and neve
     table.rows.map((r) => r.tag),
     ['without your code', undefined, 'without your code'],
   );
-  assert.match(JSON.stringify(view(c).blocks), /Codes come with the next step\./);
+  assert.match(JSON.stringify(view(c).blocks), /no code of yours counted there\./);
 });
 
 const ROOM = { ...CELLS, room: { label: 'Room' }, rating: { label: 'Rating' }, refund: { label: 'Refund' } };

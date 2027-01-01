@@ -34,8 +34,17 @@ export interface VaultUsePort {
   scrub(run: Pick<Run, 'id' | 'rootId'>, content: ToolResult['content']): Promise<ToolResult['content']>;
 }
 
+/** The codes of the owner that a lookup can have typed at their own site (L89e). It never has a value. */
+export interface VaultCodesPort {
+  /** Those of these items that this run may have typed at this site. Empty while the switch is closed. */
+  at(r: Reader, runId: string, origin: string, among: readonly string[]): { item: string; title: string }[];
+  /** Whether one was typed in this tab, so that its page can show it. */
+  isIn(runId: string, tab: string): boolean;
+}
+
 declare module '../../host.ts' {
   interface PortMap {
     vaultUse: VaultUsePort;
+    vaultCodes: VaultCodesPort;
   }
 }

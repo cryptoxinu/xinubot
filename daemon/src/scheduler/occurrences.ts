@@ -441,6 +441,20 @@ export const begin = (p: Parts, t: Tx, id: string): boolean =>
   t
     .prepare("UPDATE occurrences SET started_at = ? WHERE id = ? AND state = 'due' AND started_at IS NULL")
     .run([p.clock.now(), id]).changes === 1;
+const OF_TASK = 'task:';
+/**
+ * Code does this task in it, without a run that would say so. It stays with the firing, whatever its routine does later.
+ * Where a model takes over, that run has its own word for it (`startRun`).
+ */
+export const beginsTask = (t: Tx, id: string, task: string): void =>
+  void t
+    .prepare("UPDATE occurrences SET begun_as = ? WHERE id = ? AND state = 'due'")
+    .run([OF_TASK + task, id]);
+/** Whether code has done this task in a firing since then, or is still at it. */
+export const didTaskSince = (r: Reader, task: string, at: number): boolean =>
+  r
+    .prepare("SELECT 1 FROM occurrences WHERE begun_as = ? AND (state = 'due' OR ended_at >= ?) LIMIT 1")
+    .get([OF_TASK + task, at]) !== undefined;
 /** It waits for its turn again, with whatever is one with it. */
 export const giveBack = (t: Tx, id: string): void =>
   void t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([id]);

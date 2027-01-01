@@ -256,7 +256,11 @@ export function costOf({ offer, about, worth }: Row): string {
       })`;
 }
 export const WITHOUT_CODE = 'without your code';
-export const CODES_LATER = 'Codes come with the next step.';
+export const CODE_UNSURE = 'your code not confirmed';
+export const OPEN_RATES = 'A price “without your code” is the open rate: no code of yours counted there.';
+/** What a row says of the owner's code. Nothing where it counted, or where they want none. */
+export const codeWords = ({ code }: { code?: Offer['code'] | undefined }): string | null =>
+  code === 'no' ? WITHOUT_CODE : code === 'unknown' ? CODE_UNSURE : null;
 
 /** How much a pick is below the best row of another place. */
 function lead(first: Row, second: Row | undefined): { by: Money; isAbout: boolean } | null {
@@ -291,7 +295,8 @@ export function pickText(c: Comparison): string {
       under === null || second === undefined
         ? ''
         : `, ${under.isAbout ? 'about ' : ''}${shownMoney(under.by)} under ${labelOf(c.task, second.offer.source)}`;
-    const code = first.offer.code === 'no' ? `, ${WITHOUT_CODE}` : '';
+    const about = codeWords(first.offer);
+    const code = about === null ? '' : `, ${about}`;
     return [`${title}: ${labelOf(c.task, first.offer.source)}, ${costOf(first)}${by}${code}.`];
   });
   return [...lines, ...restText(c)].join('\n');

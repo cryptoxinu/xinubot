@@ -1,4 +1,5 @@
 import type { JsonObject, ReaderPlace, VaultPlace } from '@xinu/proto';
+import type { Browser } from '../../browser/service.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
@@ -20,6 +21,7 @@ import {
   planMessage,
   readyMessage,
 } from '../sinks/message.ts';
+import { type PageArgs, type TypedCodes, fieldSink, planField } from '../sinks/page.ts';
 import { type RequestArgs, planRequest, requestSink, requestText } from '../sinks/request.ts';
 import {
   type DocumentArgs,
@@ -68,6 +70,8 @@ export interface VaultToolParts {
   commandsReady: () => Promise<unknown>;
   addresses: () => Pick<AddressRecord, 'facts'>;
   giver: () => Giver;
+  browser: () => Browser | null;
+  typed: TypedCodes;
   contextOf: (runId: string) => SpaceContext;
   documents: Parameters<typeof readyDocument>[0];
   blobs: () => Pick<BlobStore, 'open'>;
@@ -78,6 +82,7 @@ interface UseArgs {
   field?: string;
   request?: RequestArgs;
   command?: CommandArgs;
+  page?: PageArgs;
   message?: MessageArgs;
   document?: DocumentArgs;
 }
@@ -99,7 +104,7 @@ type Ready = { payload: Uint8Array; sink: (ctx: ToolContext) => Sink | ByHost } 
 export function vaultTool(p: VaultToolParts): Tool {
   function planned(r: Reader, args: UseArgs, runId: string, toPerson: PlannedMessage | null): Planned {
     const run = readRun(r, runId);
-    const { item, request, command, document } = args;
+    const { item, request, command, page, document } = args;
     const kept = itemsFor(r, run).find((x) => x.item === item);
     if (kept === undefined)
       throw new XinuError('not_found', 'there is no such item for you: look with `find`');
@@ -147,6 +152,18 @@ export function vaultTool(p: VaultToolParts): Tool {
         ready: (ctx) => readyDocument(p.documents, document, into, name, ctx),
       };
     }
+    if (page !== undefined) {
+      const browser = p.browser();
+      if (browser === null) throw new XinuError('unsupported', 'there is no browser in this daemon');
+      const field = planField(browser, page, kept, runId);
+      return {
+        ...{ use: useAt(field.place), isQuiet: true, deletes: false },
+        ready: () => ({
+          payload: bytes(`Type ${name} into the search form at ${field.host}`),
+          sink: (ctx) => fieldSink(browser, field, kept, p.typed, ctx),
+        }),
+      };
+    }
     const commands = p.commands();
     if (commands === null || command === undefined)
       throw new XinuError('sandbox_unavailable', 'commands are switched off');
@@ -168,9 +185,12 @@ export function vaultTool(p: VaultToolParts): Tool {
   }
   function plan(given: unknown, runId: string): Planned {
     const args = given as UseArgs;
-    const { request, command, message, document } = args;
-    if ([request, command, message, document].filter((x) => x !== undefined).length !== 1)
-      throw new XinuError('invalid_argument', 'give one of `request`, `command`, `message` and `document`');
+    const { request, command, page, message, document } = args;
+    if ([request, command, page, message, document].filter((x) => x !== undefined).length !== 1)
+      throw new XinuError(
+        'invalid_argument',
+        'give one of `request`, `command`, `page`, `message` and `document`',
+      );
     const toPerson =
       message === undefined ? null : planMessage(p.contextOf(runId), message, args.field === FILE_FIELD);
     return p.store().readTx((r) => planned(r, args, runId, toPerson));
@@ -270,7 +290,7 @@ export function vaultTool(p: VaultToolParts): Tool {
   return {
     name: VAULT_TOOL,
     description:
-      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service, into one `message` to a person, gives it to one plain `command` on its standard input, or writes it into a copy of a `document` that stays in the vault; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. `show` opens an item for the owner on their own device, when they want to read it. `read` gives you one field for this one answer, when the owner wants something of you that you cannot do without it, and it asks them. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
+      'Passwords, keys and other secrets that the owner keeps. `find` tells their names, never a value. `use` puts one field of an `item` into a `request` to a service, into one `message` to a person, gives it to one plain `command` on its standard input, or writes it into a copy of a `document` that stays in the vault; you do not see it, and of the command you hear only how it ended: what it prints or writes is thrown away. A code or a member number goes with `page` into a field of its own site in a tab of yours, before you search there. `show` opens an item for the owner on their own device, when they want to read it. `read` gives you one field for this one answer, when the owner wants something of you that you cannot do without it, and it asks them. To sign in to a site use sign_in. Never ask the owner for a secret that is in here.',
     load: 'always',
     isOffered: p.isOpen,
     operations: {
@@ -345,6 +365,17 @@ export function vaultTool(p: VaultToolParts): Tool {
                 timeoutSeconds: { type: 'integer', minimum: 1, maximum: 600 },
               },
               required: ['command'],
+              additionalProperties: false,
+            },
+            page: {
+              type: 'object',
+              description: 'The field of an open page of its own site, by the last snapshot of that tab',
+              properties: {
+                tab: { type: 'string', maxLength: 64 },
+                snapshotId: { type: 'string', maxLength: 40 },
+                ref: { type: 'string', maxLength: 40 },
+              },
+              required: ['tab', 'snapshotId', 'ref'],
               additionalProperties: false,
             },
             message: {

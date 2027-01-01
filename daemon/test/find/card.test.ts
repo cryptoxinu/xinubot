@@ -398,7 +398,7 @@ function uploader(f: FindTest, threadId: string, digest: string): (runId: string
   const at = 'https://shop.example';
   const control = { line: null, facts: null, raw: null, url: null };
   const browser = {
-    tabs: { get: () => ({ as: 'public', address: at }) },
+    tabs: { get: () => ({ as: 'public', address: at, codeAt: null }) },
     judge: () => Promise.resolve({ ...control, origin: at, class: 'unclassified' }),
   };
   const tool = browserTool({ browser, store: () => f.x.store } as never);

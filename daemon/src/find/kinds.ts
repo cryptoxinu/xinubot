@@ -3,7 +3,10 @@ import type { FileKind } from './types.ts';
 const BY_TYPE: readonly [RegExp, FileKind][] = [
   [/^application\/(?:x-)?pdf$/, 'pdf'],
   // Before the texts, as a table of values is one.
-  [/spreadsheet|ms-excel|^text\/(?:csv|tab-separated-values)$|iwork-numbers/, 'sheet'],
+  [
+    /spreadsheet|ms-excel|^text\/(?:csv|tab-separated-values)$|iwork-numbers|x-(?:ofx|qfx)|vnd\.intu\.q[bf][ox]/,
+    'sheet',
+  ],
   [/presentation|ms-powerpoint|iwork-keynote/, 'slides'],
   [/wordprocessing|msword|opendocument\.text|google-apps\.document|iwork-pages/, 'document'],
   [/^application\/rtf$|^text\//, 'document'],
@@ -27,6 +30,7 @@ const TYPES: Readonly<Record<string, string>> = {
   ods: 'application/vnd.oasis.opendocument.spreadsheet',
   odp: 'application/vnd.oasis.opendocument.presentation',
   pages: 'application/x-iwork-pages-sffpages',
+  ...{ ofx: 'application/x-ofx', qfx: 'application/x-ofx' },
   numbers: 'application/x-iwork-numbers-sffnumbers',
   key: 'application/x-iwork-keynote-sffkey',
   ...{ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' },
@@ -53,7 +57,7 @@ export const isKind = (asked: readonly FileKind[], is: FileKind): boolean =>
   asked.some((k) => k === is || ALSO[k]?.includes(is) === true);
 
 const ENDING =
-  /\.(?:pdf|docx?|docm|odt|rtf|txt|md|pages|xlsx?|xlsm|ods|csv|tsv|numbers|pptx?|odp|key|jpe?g|png|gif|heic|heif|tiff?|webp|zip|7z|rar|tar|t?gz|html?|eml|gdoc|gsheet)$/i;
+  /\.(?:pdf|docx?|docm|odt|rtf|txt|md|pages|xlsx?|xlsm|ods|csv|tsv|ofx|qfx|numbers|pptx?|odp|key|jpe?g|png|gif|heic|heif|tiff?|webp|zip|7z|rar|tar|t?gz|html?|eml|gdoc|gsheet)$/i;
 /** The name without the ending that says of what kind it is. "Rent 3.5" has none. */
 export const withoutEnding = (name: string): string => name.replace(ENDING, '');
 /** Words of a question that say of what kind the file is, and that its name does not hold: "the lease pdf". */

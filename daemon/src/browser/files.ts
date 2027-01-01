@@ -31,6 +31,7 @@ const KINDS: Readonly<Record<string, readonly [mediaType: string, begins?: reado
   ...{ '.jpg': ['image/jpeg', ['ffd8ff']], '.jpeg': ['image/jpeg', ['ffd8ff']] },
   ...{ '.webp': ['image/webp', ['52494646']], '.heic': ['image/heic'], '.tif': ['image/tiff'] },
   ...{ '.txt': ['text/plain'], '.md': ['text/markdown'], '.csv': ['text/csv'], '.log': ['text/plain'] },
+  ...{ '.ofx': ['application/x-ofx'], '.qfx': ['application/x-ofx'] },
   ...{ '.tsv': ['text/tab-separated-values'], '.json': ['application/json'], '.xml': ['text/xml'] },
   ...{ '.ics': ['text/calendar'], '.vcf': ['text/vcard'], '.yaml': ['text/yaml'], '.gpx': ['text/xml'] },
   ...{ '.srt': ['text/plain'], '.eml': ['message/rfc822'], '.geojson': ['application/json'] },
@@ -42,7 +43,7 @@ const KINDS: Readonly<Record<string, readonly [mediaType: string, begins?: reado
 const PROGRAMS = [
   ...['feedface', 'feedfacf', 'cefaedfe', 'cffaedfe', 'cafebabe', '7f454c46', '4d5a', '2321', '78617221'],
 ];
-const TEXT = /^(?:text\/|application\/json|message\/)/;
+const TEXT = /^(?:text\/|application\/(?:json|x-ofx)|message\/)/;
 
 /** The media type of a file that may be taken in. Throws for every other. */
 export function kindOf(name: string, head: Uint8Array): string {

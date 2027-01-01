@@ -25,6 +25,8 @@ export interface Goes extends Pick<Fits, 'task' | 'space'> {
 export interface RunParts {
   /** The task that this routine goes by now, with its space. Null: there is none any more. */
   find: (bot: string, a: TaskAutomation) => Goes | null;
+  /** Right before it reads anything for this task. */
+  begins: (task: TaskJson) => void;
   /** What the rules of these tasks say of addresses that code is about to open: why not, or null. */
   mayOpen: (
     bot: string,
@@ -100,6 +102,7 @@ export async function runTask(
   const found = p.find(bot, a);
   if (found === null) throw new XinuError('not_found', 'this bot has no such task', { reason: 'task_gone' });
   const { task, space, now } = found;
+  p.begins(task);
   const mayOpen = (addresses: readonly string[]): string | null =>
     p.mayOpen(bot, a, now === undefined ? [task] : [now, task], addresses);
   const all = await readAll(task.sources, (source) => {

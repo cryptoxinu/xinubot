@@ -6,6 +6,7 @@ import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { SKILL_FILE, requireSize } from './folder.ts';
 import { listed } from './listed.ts';
+import { isLearned, taskFileBeside } from '../tasks/learned/types.ts';
 import { type SkillSettings, isVouched, settingsOf } from './settings.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillSource } from './types.ts';
 
@@ -38,7 +39,9 @@ export class HomeIndex {
     if (view === null) return [];
     const root = this.folder(bot);
     const folders = new Map<string, [path: string, oid: string][]>();
-    for (const [path, oid] of view.files(root)) {
+    const all = view.files(root);
+    for (const [path, oid] of all) {
+      if (isOfCode(path, (p) => all.has(p))) continue;
       const name = path.slice(root.length + 1).split('/', 1)[0] ?? '';
       folders.set(name, [...(folders.get(name) ?? []), [path, oid]]);
     }
@@ -119,11 +122,24 @@ export class HomeSkills extends HomeIndex implements SkillSource {
       this.#store().readTx((r) => {
         const folder = `${this.folder(bot)}/${ref.name}`;
         const view = this.#home().view(r);
-        return view === null ? new Map() : bytesOf(view, folder, view.list(folder));
+        return view === null
+          ? new Map()
+          : bytesOf(
+              view,
+              folder,
+              view.list(folder).filter((path) => !isOfCode(path, (p) => view.read(p) !== null)),
+            );
       }),
     );
   }
 }
+
+/**
+ * The steps that code has learned at the sites of a taught task hold names of controls as those pages say them. They are
+ * for code alone: no bot loads them as a part of its skill, and they change nothing of what the owner has looked through.
+ */
+const isOfCode = (path: string, has: (path: string) => boolean): boolean =>
+  isLearned(path) && has(taskFileBeside(path));
 
 function bytesOf(view: HomeView, folder: string, paths: readonly string[]): SkillFiles {
   requireSize(paths.length, 0);

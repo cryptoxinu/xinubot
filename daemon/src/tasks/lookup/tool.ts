@@ -1,6 +1,6 @@
 import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
 import type { BrowserAct } from '../../browser/classify.ts';
-import type { SiteChoice } from '../../browser/new-site.ts';
+import { type SiteChoice, accountsFor } from '../../browser/new-site.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
@@ -22,9 +22,17 @@ import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
 import type { TaskRun } from '../pick/runs.ts';
 import { type NotChecked, SAID_WHY, type SaidWhy } from '../plan-types.ts';
 import type { TaskJson } from '../schema/types.ts';
+import type { Control } from '../learned/build.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
 import { endTurn, takeTurn } from '../sites/pace.ts';
+import type { AtSite, SiteSteps } from '../learned/book.ts';
+import type { ReadByCode, WholePage } from '../learned/replay.ts';
+import { ByCode, PROOF_MS, type Taken } from './by-code.ts';
+import { requireSearch } from './control.ts';
 import { AT_ONCE, type Desk, type SiteSource, type TaskAt, type Work } from './desk.ts';
+import { type SignAt, codeState, linesSeen } from '../accounts/applied.ts';
+import { accountIn } from '../accounts/named.ts';
+import type { VaultCodesPort } from '../../vault/use/port.ts';
 import { type CellAt, type PageLine, type RowAt, linesOf, rowsOf } from './page.ts';
 import { PARTS, type Part, type Used, WAYS, type Way, isOtherField, isSame, spelt } from './planned.ts';
 
@@ -54,6 +62,13 @@ export interface LookupParts {
   desk: Desk;
   sites: readonly SiteEntry[];
   comparisons: Comparisons;
+  /** The ways through the sites that code has learned. */
+  steps: SiteSteps;
+  failed(what: string, e: unknown): void;
+  /** The codes of the owner. Null: there is no vault in this daemon. */
+  codes(): VaultCodesPort | null;
+  /** The same without any value that this work was given out of the vault. */
+  scrub(runId: string, text: string): Promise<string>;
 }
 interface FillArg {
   ref: string;
@@ -79,6 +94,7 @@ interface ReadArgs {
   cells: Record<string, CellAt>;
   page?: number;
   more?: boolean;
+  codeSign?: SignAt;
 }
 /** The code with which the record of the task reads the same reason (`rules/progress.ts`). */
 const CODES: Readonly<Record<NotChecked, ErrorCode>> = {
@@ -86,7 +102,7 @@ const CODES: Readonly<Record<NotChecked, ErrorCode>> = {
   ...{ page_changed: 'tool_failed', nothing_found: 'not_found', busy: 'host_busy', budget: 'provider_quota' },
   no_answer: 'unreachable',
 };
-type At = TaskAt & { source: SiteSource };
+type At = AtSite;
 
 const text = (maxLength: number): JsonObject => ({ type: 'string', maxLength });
 const object = (properties: JsonObject, required: string[]): JsonObject => ({
@@ -132,6 +148,8 @@ export function lookupTool(p: LookupParts): Tool {
     const work = desk.find(ctx.runId, x.source.id);
     if (work?.tab == null || work.waits !== undefined)
       throw new XinuError('not_found', `${x.source.label} is not open: use lookup.open first`);
+    if (byCode.isTooDear(work))
+      throw ended(work, 'page_changed', 'Its page has changed, and finding the new way costs too much.');
     return { ...x, work, tab: browser().tabs.get(work.tab.id, ctx.runId) };
   };
   const wait = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -173,6 +191,12 @@ export function lookupTool(p: LookupParts): Tool {
     if (rows.length === 0 || used.length === 0 || !isSame(used, inputs)) return false;
     return rows.every((o) => o.freshUntil > clock.now() && isFor(whose, o.account));
   }
+  /** The codes that go into a field of this place now. Rows of its open rate answer no more once there is one. */
+  const codesAt = (runId: string, { origin, items = [] }: SiteSource): { item: string; title: string }[] =>
+    items.length === 0 ? [] : p.store().readTx((r) => p.codes()?.at(r, runId, origin, items) ?? []);
+  const hasNewCode = (rows: readonly Offer[], runId: string, s: SiteSource): boolean =>
+    // Where they are signed in none is typed, so none can be new there.
+    rows.some((o) => o.code === 'no' && o.account === null) && codesAt(runId, s).length > 0;
   /** Rows of the same task from the talk right before. */
   function keepFresh(ctx: ToolContext, { row, task }: TaskAt): void {
     const now = clock.now();
@@ -190,7 +214,11 @@ export function lookupTool(p: LookupParts): Tool {
       for (const s of task.sources) {
         const rows = before.filter((o) => o.source === s.id);
         const used = look.used[s.id] ?? [];
-        if (s.origin === undefined || !stillAnswer(rows, used, row, {})) continue;
+        const { origin } = s;
+        if (origin === undefined || !stillAnswer(rows, used, row, {})) continue;
+        // Whose they are has to be the account that the task names by now.
+        if (s.account !== undefined && rows.some((o) => o.account !== s.account)) continue;
+        if (hasNewCode(rows, ctx.runId, { ...s, origin })) continue;
         // They keep their time, and the page that proves them.
         putOffers(
           t,
@@ -198,7 +226,7 @@ export function lookupTool(p: LookupParts): Tool {
           rows.map((o) => ({ ...o, id: p.newId('ofr'), runId: row.runId })),
           now,
         );
-        desk.note(t, ctx.runId, { ...s, origin: s.origin }, { used });
+        desk.note(t, ctx.runId, { ...s, origin }, { used });
       }
     });
   }
@@ -290,10 +318,38 @@ export function lookupTool(p: LookupParts): Tool {
     }
     return { chosen: several, isOff, ...(why === undefined ? {} : { why }) };
   }
+  /**
+   * The task names the account for this place, so no other one is signed in there, and the bot is not asked which (rule
+   * 79). What the owner says today comes before it, where the place is the only one of the task at its site.
+   */
+  function named({ source: s, task, ...x }: At, account: string, ctx: ToolContext): Whose {
+    const { space, bot, runId } = ctx;
+    const { all, today } = p.store().readTx((r) => ({
+      all: accountsFor(r, { space, bot, origin: s.origin }),
+      today: theirMessages(r, { runs: [runId] })
+        .map((m) => m.text)
+        .join('\n'),
+    }));
+    const isOnly = task.sources.filter((y) => y.origin === s.origin).length === 1;
+    const said = isOnly ? accountIn(today, s, () => all)?.account : undefined;
+    const meant = all.find((a) => a.account === (said ?? account));
+    if (meant?.isMine === true) return { account: meant.account };
+    if (meant !== undefined) {
+      // It is nobody's yet: the words that taught the task give it to this bot.
+      const { chosen } = connection({ ...x, source: s, task }, ctx);
+      if (chosen !== null && 'account' in chosen && chosen.account === meant.account)
+        return { account: meant.account };
+    }
+    const names = all.filter((a) => a.isMine).map((a) => a.label);
+    return {
+      missing: `The account that the owner named for ${s.label} is not there for you any more. Take no other one by yourself: ask them which one to use${names.length === 0 ? '' : ` (${names.join(', ')})`}.`,
+    };
+  }
   /** Whose prices these are is the owner's word, which the bot gives as `signIn`. Code reads no words for it. */
   function whoseOf(x: At, signIn: boolean | undefined, ctx: ToolContext): Whose {
+    if (signIn === false) return { account: null };
+    if (x.source.account !== undefined) return named(x, x.source.account, ctx);
     if (signIn === undefined) return {};
-    if (!signIn) return { account: null };
     const { chosen, why, isOff } = connection(x, ctx);
     if (chosen !== null && 'account' in chosen) return { account: chosen.account };
     if (chosen !== null) {
@@ -333,6 +389,9 @@ export function lookupTool(p: LookupParts): Tool {
     }
     if (s.challenge?.kind === 'wall' && !s.challenge.solved) return asksOwner(w, tab, ctx, 'challenge');
     desk.now(w, { is: 'looking' });
+    w.seen = linesSeen(linesOf(s.outline));
+    const kept = p.codes()?.isIn(w.runId, tab.id) === true ? [] : codesAt(w.runId, w.source);
+    const codes = tab.as === 'public' ? kept : [];
     const { snapshotId, url, title, nextOffset } = s;
     return result(
       browser().labelsOf(tab),
@@ -340,9 +399,54 @@ export function lookupTool(p: LookupParts): Tool {
         ...{ source: w.source.label, tab: tab.id, snapshotId, url, title },
         ...(nextOffset === undefined ? {} : { nextOffset }),
         ...(note === undefined ? {} : { note }),
+        ...(codes.length === 0
+          ? {}
+          : {
+              codes: codes.map((c) => ({ ...c })),
+              useCodes:
+                'Before you search, give the one for this place to `vault.use` with `page` for its field',
+            }),
+        ...(kept.length > codes.length
+          ? {
+              noCodes:
+                'The owner is signed in here, so no code is typed: search without it. The rows say so.',
+            }
+          : {}),
       },
       s.outline,
     );
+  }
+  /**
+   * A place stands open. Where code has learned the way it goes by itself, and a model has nothing to do there; where there
+   * is none, or the page has changed, the model sees the page and looks.
+   */
+  async function arrives(
+    w: Work,
+    x: At,
+    s: { page: Snapshot; tab: OpenTab; isAtFront: boolean; note?: string | undefined },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
+    const { page, tab, note } = s;
+    const isShut = page.refusal !== undefined || page.challenge !== undefined;
+    // Where a code of the owner is to be typed, it is typed as they see it: by `vault.use`.
+    if (isShut || codesAt(w.runId, w.source).length > 0) return shown(w, tab, page, ctx, note);
+    desk.now(w, { is: 'looking' });
+    let taken: Taken | null;
+    try {
+      taken = await byCode.take(w, x, tab, ctx, s.isAtFront);
+    } catch (e) {
+      throw sentAway(w, e);
+    }
+    if (taken === null) return shown(w, tab, page, ctx, note);
+    if (taken.is === 'met') return shown(w, tab, taken.page, ctx, note);
+    if (taken.is === 'changed' || taken.is === 'led')
+      return shown(w, tab, taken.page, ctx, [taken.note, note].filter((n) => n !== undefined).join(' '));
+    const [first] = taken.offers;
+    return result(browser().labelsOf(tab), {
+      ...{ source: w.source.label, rows: taken.offers.length, first: first?.fields ?? {}, closed: true },
+      note: 'Code has searched and read this place by the steps that it learned there before. Go on with the others.',
+      ...(note === undefined ? {} : { prices: note }),
+    });
   }
   /** Puts it to the owner once and goes on with the others. Nobody else than the owner does anything there. */
   async function asksOwner(
@@ -384,7 +488,7 @@ export function lookupTool(p: LookupParts): Tool {
         if (e instanceof XinuError && e.code === 'needs_sign_in') return null;
         throw e;
       });
-      if (page !== null) return shown(w, tab, page, ctx);
+      if (page !== null) return arrives(w, x, { page, tab, isAtFront: true }, ctx);
       // The site has ended the session meanwhile, so the owner signs in once more.
       await b.drop(tab);
       w.tab = null;
@@ -394,7 +498,7 @@ export function lookupTool(p: LookupParts): Tool {
     const tab = await takesTab(w, { account }, ctx, { signingIn: true });
     w.tab = tab;
     if (await b.isSignedIn(tab, b.siteFor(account, { runId, space, signingIn: true }), signal))
-      return shown(w, tab, await b.look(tab, { signal }), ctx);
+      return arrives(w, x, { page: await b.look(tab, { signal }), tab, isAtFront: false }, ctx);
     return asksOwner(w, tab, ctx, 'sign_in');
   }
 
@@ -437,7 +541,12 @@ export function lookupTool(p: LookupParts): Tool {
         asked === w
           ? undefined
           : `The owner is done at ${w.source.label}, so this is the page of that place. Search and read it, and then open ${label} again`;
-      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, note);
+      const page = await b.look(tab, { signal: ctx.signal });
+      const x = at(ctx, w.source.id);
+      // The answer is of the place that was asked for, and code goes no way at another one.
+      return asked === w
+        ? await arrives(w, x, { page, tab, isAtFront: false }, ctx)
+        : await shown(w, tab, page, ctx, note);
     } catch (e) {
       // Its page is gone. A new card for the same place stands in `waits`, and that one goes on.
       if (w.waits === undefined && desk.of(ctx.runId).includes(w)) desk.end(w, reasonOf(e));
@@ -525,7 +634,8 @@ export function lookupTool(p: LookupParts): Tool {
     }
     const [first] = rows;
     if (first !== undefined) {
-      if (!again && stillAnswer(rows, row.look?.used[s.id] ?? [], row, whose))
+      const isEnough = !hasNewCode(rows, runId, s) || desk.wasSearchedWithCode(runId, s.id);
+      if (!again && isEnough && stillAnswer(rows, row.look?.used[s.id] ?? [], row, whose))
         return result(NONE, {
           ...{ source: s.label, rows: rows.length, seen: seenTime(first.seenAt) },
           ...{
@@ -541,6 +651,15 @@ export function lookupTool(p: LookupParts): Tool {
     }
     if (isOver)
       throw new XinuError('policy_blocked', `${s.label} sent the browser away, so it is over for this run`);
+    // Two accounts at one site go one after the other, each in its own folder (rule 80).
+    const other = desk
+      .of(runId)
+      .find((w) => siteKey(w.source.origin) === siteKey(s.origin) && w.source.account !== s.account);
+    if (other !== undefined)
+      throw new XinuError(
+        'lease_limit',
+        `${other.source.label} is the same site with another account: read or close it first`,
+      );
     const busy = desk.of(runId).filter((w) => w.waits === undefined);
     if (busy.length >= AT_ONCE)
       throw new XinuError(
@@ -579,7 +698,8 @@ export function lookupTool(p: LookupParts): Tool {
         );
       }
       // Reading its form was a look of its own, and only the last one can be acted on.
-      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx, whose.note);
+      const now = await b.look(tab, { signal: ctx.signal });
+      return await arrives(w, x, { page: now, tab, isAtFront: true, note: whose.note }, ctx);
     } catch (e) {
       if (w.waits === undefined && desk.of(runId).includes(w)) {
         const isWall = e instanceof XinuError && e.code === 'challenge' && w.tab !== null;
@@ -617,17 +737,7 @@ export function lookupTool(p: LookupParts): Tool {
       const act = make(ref);
       const isRead = (now: Judged): void => {
         requireGoing(ctx);
-        if (siteKey(now.origin) !== siteKey(x.source.origin))
-          throw new XinuError(
-            'policy_blocked',
-            `this control is of ${now.origin} and not of ${x.source.label}`,
-          );
-        if (now.class !== 'read')
-          throw new XinuError(
-            'policy_blocked',
-            `"${control.name}" is no part of a planned search. If it only looks something up, press it with the tool browser in this tab`,
-            { class: now.class },
-          );
+        requireSearch(now, { ...x.source, name: control.name });
       };
       isRead(await b.judge(tab, id, act, signal));
       const done = await b.carry(tab, { id, act, check: isRead }, signal);
@@ -662,7 +772,17 @@ export function lookupTool(p: LookupParts): Tool {
         w.used = [...w.used.filter((u) => u.input !== input || u.part !== part), used];
       }
       seen = undefined;
+      w.before = w.seen;
       await does(args.fill.length, (ref) => ({ kind: 'click', ref }));
+      const of = (n: number): Control => ({ role: named[n]?.role ?? '', name: named[n]?.name ?? '' });
+      w.trace?.push({
+        ...{ did: 'search', press: of(args.fill.length) },
+        fill: args.fill.map(({ input, part, as }, n) => ({
+          ...{ at: of(n), isChoice: named[n]?.tag === 'select', input },
+          ...(part === undefined ? {} : { part }),
+          ...(as === undefined ? {} : { as }),
+        })),
+      });
       return await shown(w, tab, seen ?? (await b.look(tab, { signal })), ctx);
     } catch (e) {
       throw sentAway(w, e);
@@ -679,30 +799,64 @@ export function lookupTool(p: LookupParts): Tool {
 
   // -- What stands there
 
-  async function whole(tab: OpenTab, signal: AbortSignal): Promise<{ lines: PageLine[]; url: string }> {
+  async function whole(
+    tab: OpenTab,
+    signal: AbortSignal,
+    clean?: (text: string) => Promise<string>,
+  ): Promise<WholePage> {
     const lines: PageLine[] = [];
+    const frames = new Map<string, string>();
     let offset = 0;
     for (let n = 0; n < MOST_PIECES; n++) {
       const s = await browser().look(tab, { offset, signal });
-      lines.push(...linesOf(s.outline));
-      if (s.nextOffset === undefined) return { lines, url: s.url };
+      lines.push(...linesOf(clean === undefined ? s.outline : await clean(s.outline)));
+      for (const { ref, origin } of s.frames ?? []) frames.set(ref, origin);
+      if (s.nextOffset === undefined)
+        return { lines, url: s.url, frames: [...frames].map(([ref, origin]) => ({ ref, origin })) };
       offset = s.nextOffset;
     }
     throw new XinuError('unsupported', 'the page is longer than what is read: make the search narrower');
+  }
+  const keeps = ({ id, runId }: OpenTab): Promise<string | undefined> => {
+    const b = browser();
+    return b.capture(b.tabs.view(b.tabs.get(id, String(runId)))).then(
+      (blob) => blob.sha256,
+      () => undefined,
+    );
+  };
+  /** What code has read of a page, as rows of this run. */
+  function offersFrom(x: At, tab: OpenTab, found: ReadByCode & { capture?: string }): Offer[] {
+    const { kind, rows, rest, url, capture } = found;
+    const seenAt = clock.now();
+    const isCoded = wantsCode(x.task, x.source);
+    return rows.slice(0, MOST_ROWS).map((row) => ({
+      ...offerOf(row, rest, {
+        ...{ id: p.newId('ofr'), runId: x.row.runId, source: x.source, seenAt, kind, page: url },
+        ...{ account: tab.as === 'public' ? null : tab.as.account, freshMs: freshFor(x.task, kind) },
+        ...(capture === undefined ? {} : { capture }),
+      }),
+      // None was typed, unless whoever has typed one says so.
+      ...(isCoded ? { code: 'no' as const } : {}),
+    }));
   }
   async function read(args: ReadArgs, ctx: ToolContext): Promise<ToolResult> {
     const x = working(ctx, args.source);
     const { work: w, tab } = x;
     const b = browser();
     const { page: n = 1, kind, more = false } = args;
+    // The page can show the code that was typed. Rows are kept and shown, so it is taken out before anything is read.
+    const isTyped = p.codes()?.isIn(ctx.runId, tab.id) === true;
     let found: Awaited<ReturnType<typeof whole>>;
     try {
-      found = await whole(tab, ctx.signal);
+      found = await whole(tab, ctx.signal, isTyped ? (s) => p.scrub(ctx.runId, s) : undefined);
     } catch (e) {
       throw sentAway(w, e);
     }
-    const { lines, url } = found;
-    if (siteKey(URL.parse(url)?.origin ?? '') !== siteKey(x.source.origin))
+    const { lines } = found;
+    const origin = URL.parse(found.url)?.origin ?? '';
+    // The address of results can hold the code too, and it is kept with each row.
+    const url = isTyped ? `${origin}/` : found.url;
+    if (siteKey(origin) !== siteKey(x.source.origin))
       throw new XinuError(
         'policy_blocked',
         `this page is not of ${x.source.label}, so nothing of it is a row`,
@@ -714,26 +868,35 @@ export function lookupTool(p: LookupParts): Tool {
         'no row with a total, points or cash stands there. Look at the outline again and say in which element each of them is, or close the place with the reason',
       );
     // The page as it is now proves the rows. One that cannot be printed leaves them without a picture, and is told.
-    const capture = await b.capture(b.tabs.view(tab)).then(
-      (blob) => blob.sha256,
-      () => undefined,
-    );
-    const seenAt = clock.now();
-    const offers = rows.slice(0, MOST_ROWS).map((row) =>
-      offerOf(row, rest, {
-        ...{ id: p.newId('ofr'), runId: x.row.runId, source: x.source, seenAt, kind, page: url },
-        ...{ account: tab.as === 'public' ? null : tab.as.account, freshMs: freshFor(x.task, kind) },
-        wantsCode: wantsCode(x.task, x.source),
-        ...(capture === undefined ? {} : { capture }),
-      }),
-    );
+    // Nobody can take a code out of a picture, so a page that can show one is not kept.
+    const capture = isTyped ? undefined : await keeps(tab);
+    const plain = offersFrom(x, tab, {
+      ...{ kind, rows, rest, url },
+      ...(capture === undefined ? {} : { capture }),
+    });
+    const open = p
+      .store()
+      .readTx((r) => offersOf(r, x.row.runId))
+      .filter((o) => o.source === x.source.id && o.code === 'no');
+    const code = wantsCode(x.task, x.source)
+      ? codeState({ isTyped, sign: args.codeSign, lines, before: w.before, offers: plain, open })
+      : undefined;
+    const offers = code === undefined ? plain : plain.map((o): Offer => ({ ...o, code }));
+    if (isTyped) desk.searchedWithCode(ctx.runId, x.source.id);
     p.store().tx((t) => {
-      putOffers(t, p.blobs(), offers, seenAt);
+      putOffers(t, p.blobs(), offers, clock.now());
       if (n === 1) dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id, kind, but: offers });
       desk.note(t, ctx.runId, x.source, { used: w.used });
     });
+    // Several pages of one kind, and a page that holds a code, are no way that code goes by itself.
+    if (more || n > 1 || isTyped) w.trace = null;
+    else w.trace?.push({ did: 'read', kind, row: args.row, cells: args.cells });
     if (more) desk.draw(ctx.runId);
-    else desk.end(w);
+    else {
+      await byCode.prove(w, tab, ctx);
+      // Its time can have run out meanwhile.
+      if (desk.of(ctx.runId).includes(w)) desk.end(w);
+    }
     const [first] = offers;
     return result(b.labelsOf(tab), {
       ...{ source: x.source.label, rows: offers.length, first: first?.fields ?? {} },
@@ -742,11 +905,23 @@ export function lookupTool(p: LookupParts): Tool {
             note: 'The figure of the first row could not be read as a sum, so it is shown as it is and not ranked.',
           }
         : {}),
-      ...(capture === undefined ? { proof: 'the page could not be kept' } : {}),
+      ...(code === undefined ? {} : { code }),
+      ...(capture !== undefined
+        ? {}
+        : {
+            proof: isTyped ? 'the page is not kept, as it can show the code' : 'the page could not be kept',
+          }),
       ...(more ? {} : { closed: true }),
     });
   }
 
+  const byCode = new ByCode({
+    ...{ clock, desk, wait, browser, whole, capture: keeps, offers: offersFrom },
+    ...{ store: () => p.store(), blobs: () => p.blobs(), steps: p.steps },
+    failed: (what, e) => {
+      p.failed(what, e);
+    },
+  });
   const byName: Record<string, (args: never, ctx: ToolContext) => Promise<ToolResult>> = {
     open,
     search,
@@ -754,6 +929,7 @@ export function lookupTool(p: LookupParts): Tool {
     close: ({ source: name, why }: { source: string; why: SaidWhy }, ctx) => {
       const x = at(ctx, name);
       const w = desk.find(ctx.runId, x.source.id);
+      if (w !== undefined && why === 'nothing_found') byCode.wasEmpty(w);
       if (w !== undefined) desk.end(w, why);
       else p.store().tx((t) => desk.note(t, ctx.runId, x.source, { why }));
       return Promise.resolve(result(NONE, { source: x.source.label, closed: true, why }));
@@ -839,10 +1015,15 @@ export function lookupTool(p: LookupParts): Tool {
             },
             page: { type: 'integer', minimum: 1, maximum: MOST_PAGES },
             more: { type: 'boolean', description: 'You go on to a next page of results' },
+            codeSign: {
+              ...object({ role: text(30), has: text(80) }, ['has']),
+              description:
+                'After a code of the owner was typed: words of the line that shows that it counted, as they stand there. Left out when none does',
+            },
           },
           ['source', 'kind', 'row', 'cells'],
         ),
-        ...{ ...reads, timeoutMs: ACT_MS },
+        ...{ ...reads, timeoutMs: ACT_MS + PROOF_MS },
       },
       close: { schema: object({ source, why: { enum: [...SAID_WHY] } }, ['source', 'why']), ...reads },
       compare: { schema: object({}, []), ...reads, maxChars: MOST_CHARS },

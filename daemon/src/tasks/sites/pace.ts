@@ -73,6 +73,9 @@ export function endTurn(t: Tx, origin: string, o: { runId: string; now: number }
      WHERE person = ? AND origin = ? AND run_id = ? AND in_work = 1`,
   ).run([o.now, PERSON, siteKey(origin), o.runId]);
 }
+/** Whether the site has sent the browser of this person away since then. */
+export const wasRefused = (r: Reader, origin: string, since: number): boolean =>
+  (paceOf(r, origin, '')?.refusals ?? []).some((at) => at > since);
 /** After a week a row says nothing that the pace still needs: the night takes it, and with it which site was looked at. */
 export const expirePace = (t: Tx, now: number): void =>
   void t.prepare('DELETE FROM site_pace WHERE last_at < ?').run([now - REFUSED_MS]);

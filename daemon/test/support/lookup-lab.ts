@@ -10,6 +10,7 @@ import { XinuError } from '../../src/errors.ts';
 import { Comparisons } from '../../src/tasks/compare/make.ts';
 import { pickText } from '../../src/tasks/compare/compare.ts';
 import { comparisonIn } from '../../src/tasks/compare/stored.ts';
+import { NO_STEPS } from '../../src/tasks/learned/book.ts';
 import { Desk } from '../../src/tasks/lookup/desk.ts';
 import { lookupTool } from '../../src/tasks/lookup/tool.ts';
 import { reopen, taskRunsOf, writeNote } from '../../src/tasks/pick/runs.ts';
@@ -19,6 +20,7 @@ import { mendedFor } from '../../src/tasks/ends/close.ts';
 import { textOf } from '../../src/tasks/teach/files.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import type { ToolContext, ToolResult, ToolWait, WaitEnd } from '../../src/tools/types.ts';
+import type { VaultCodesPort } from '../../src/vault/use/port.ts';
 import { settle } from './fake-clock.ts';
 import { finished } from './finished-run.ts';
 import { tempStore } from './temp-store.ts';
@@ -28,6 +30,8 @@ interface RunOf {
   place?: string;
   after?: string;
 }
+/** What stands in the vault as a code. Only a page that was given it shows it. */
+export const CODE = 'canary-9917';
 /** What a site answers whoever opens it. */
 export type Answer = Partial<Snapshot> | XinuError;
 export const pageOf = (...lines: string[]): Partial<Snapshot> => ({
@@ -52,7 +56,7 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     steps: o.steps.map(([source, text], i) => ({ n: i + 1, text, source, from: [] })),
     ...{ result: { form: 'comparison' }, taughtAt: '2027-01-01T00:00:00Z' },
   };
-  const files = new Map([
+  const files = new Map<string, string>([
     ['bots/primary/skills/trip-search/task.json', JSON.stringify(task)],
     ['bots/primary/skills/trip-search/SKILL.md', textOf(task, 'personal')],
   ]);
@@ -67,6 +71,10 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
   const guests = new Map<string, () => Answer>();
   const members = new Map<string, () => Answer>();
   const visits: string[] = [];
+  const signedInWith: string[] = [];
+  /** The codes that a run may have typed, and the tabs that one was typed in. */
+  const kept: { item: string; title: string; origin: string }[] = [];
+  const coded = new Set<string>();
   const waiting = new Map<string, { cardId: string; tab: OpenTab }>();
   const ends = new Map<string, string>();
   const cards: { is: string; at: string }[] = [];
@@ -109,6 +117,7 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     labelsOf: () => NONE,
     take: ({ runId, as }: { runId: string; as: OpenTab['as'] }) => {
       const tab = { id: newId('lse'), runId, as, address: '' } as OpenTab;
+      signedInWith.push(as === 'public' ? 'guest' : as.account);
       tabs.set(tab.id, tab);
       return Promise.resolve(tab);
     },
@@ -152,7 +161,7 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
   };
   const parts = { clock, store: () => store, blobs: () => blobs, view: () => view };
   const desk = new Desk({
-    ...{ ...parts, sites: [], labels: () => NONE },
+    ...{ ...parts, sites: [], labels: () => NONE, needsLook: () => false },
     browser: () => played as unknown as Browser,
     failed: (what, e) => {
       throw new Error(what, { cause: e });
@@ -163,8 +172,19 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
     cards: () => null,
     rates: { of: () => Promise.resolve(null) },
   });
+  const codes: VaultCodesPort = {
+    at: (_, _run, origin, among) =>
+      kept.flatMap((k) =>
+        k.origin === origin && among.includes(k.item) ? [{ item: k.item, title: k.title }] : [],
+      ),
+    isIn: (_, tab) => coded.has(tab),
+  };
   const tool = lookupTool({
-    ...{ ...parts, newId, desk, sites: [], comparisons },
+    ...{ ...parts, newId, desk, sites: [], comparisons, steps: NO_STEPS },
+    failed: (what, e) => {
+      throw new Error(what, { cause: e });
+    },
+    ...{ codes: () => codes, scrub: (_, text) => Promise.resolve(text.replaceAll(CODE, '[vault: code]')) },
     browser: () => played as unknown as Browser,
   });
 
@@ -215,6 +235,34 @@ export function lookupLab(t: TestContext, o: { sources: TaskSource[]; steps: [st
   };
   return {
     ...{ store, clock, newId, blobs, desk, task, run, visits, cards, guests, members, comparisons },
+    /** The owner keeps a code for a site, and the vault may be used. */
+    keepsCode: (item: string, origin: string): number =>
+      kept.push({ item, title: '[vault: code ending 17]', origin }),
+    /** The vault has typed it into the page of this place. */
+    typesCode(runId: string, source: string): void {
+      const tab = desk.find(runId, source)?.tab ?? assert.fail(`${source} is not open`);
+      coded.add(tab.id);
+    },
+    /** An account that the owner has at a site, by its name in Connections. `mine`: this bot may use it. */
+    account(label: string, origin: string, o: { mine?: boolean; state?: string } = {}): string {
+      const id = newId('acc');
+      const config = JSON.stringify(o.mine === false ? {} : { namedTo: ['primary'] });
+      store.tx((tx) =>
+        tx
+          .prepare(
+            "INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, origin_url, created_at) VALUES (?, 'personal', 'site', ?, ?, 0, 1, 1, 1, ?, ?, 1)",
+          )
+          .run([id, label, o.state ?? 'ok', config, origin]),
+      );
+      return id;
+    },
+    /** The accounts with which each tab was opened, in their order. */
+    signedInWith,
+    /** The places of the task from here on. */
+    sources(all: TaskSource[]): void {
+      task.sources = all;
+      files.set('bots/primary/skills/trip-search/task.json', JSON.stringify(task));
+    },
     chooses: (fn: () => SiteChoice) => (choice = fn),
     does: (runId: string, op: string, args: JsonObject): Promise<ToolResult> =>
       done(Promise.resolve(tool.run(op, args, context(runId)))),

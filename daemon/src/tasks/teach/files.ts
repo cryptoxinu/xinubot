@@ -57,8 +57,11 @@ export const filesOf = (bot: string, task: TaskJson, space: string): HomeFile[] 
 ];
 
 /** A task that is there; null when there is none of this name, or its file is broken. */
-export function taskAt(view: HomeView | null, bot: string, name: string): TaskJson | null {
-  const json = view?.read(taskFile(bot, name)) ?? null;
+export const taskAt = (view: HomeView | null, bot: string, name: string): TaskJson | null =>
+  taskIn(view, folderOf(bot, name));
+/** The same by its folder, which is that of one bot or of all. */
+export function taskIn(view: HomeView | null, folder: string): TaskJson | null {
+  const json = view?.read(`${folder}/task.json`) ?? null;
   if (json === null) return null;
   try {
     return readTask(json);

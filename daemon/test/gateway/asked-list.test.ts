@@ -18,6 +18,7 @@ const BY_CODE: Record<string, [module: string, file: string]> = {
   reminder_form: ['scheduler', 'tools/schedule/index.ts'],
   reminder_which: ['attention', 'reminders/acts.ts'],
   second_opinion_offer: ['second-opinion', 'second-opinion/opinions.ts'],
+  shown: ['tasks', 'tasks/show/recorder.ts'],
   task_end: ['tasks', 'tasks/ends/offer.ts'],
   taught: ['tasks', 'tasks/teach/teacher.ts'],
   tracker_end: ['capture', 'capture/end.ts'],
