@@ -83,7 +83,8 @@ export function queueRun(
   // Only the exact prompt of this firing gets a block of its own, always the second: `approvedTask` reads it there. A
   // fallback written by the scheduler is no order.
   const heading = `${isPlain ? PLAIN : ALONE}\n\n“${a.name}”:`;
-  if (s.authority?.by === 'signed' && w.task === a.prompt && order === '') say([heading, w.task, ...right], 'system');
+  if (s.authority?.by === 'signed' && w.task === a.prompt && order === '')
+    say([heading, w.task, ...right], 'system');
   else say([[`${heading} ${order}${w.task}`, ...right].join('\n\n')], 'system');
   if (w.context !== undefined) say([`${FOUND}\n${w.context}`], 'untrusted');
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
