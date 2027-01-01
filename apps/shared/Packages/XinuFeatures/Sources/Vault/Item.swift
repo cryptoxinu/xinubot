@@ -44,9 +44,9 @@ struct InTheWay: Equatable {
   }
 }
 
-/// The page of one item, from its chip in a talk. There the owner can have it shown.
+/// The page of one item, from its chip in a talk. There the owner can have it shown. `VaultItemSheet` is another one: a
+/// notice opens that, over the talk.
 enum VaultItemSurface: Surface {
-  /// `VaultItemSheet` is another one: a notice opens that, over the talk.
   static let id = "vault.item_page"
   static let opensAsPage = true
 
