@@ -221,12 +221,13 @@ export class Keeper {
     const id = this.#put(call, wish, { state: 'making', accountId: account.id, event });
     if (id === null) return not(FAILED);
     try {
-      const made = await calendar.create(account, place.id, draftOf(event, call), id);
+      const made = await calendar.create(account, place.id, draftOf(event, call), id, { signal });
       this.#made(call.id, id, { ...event, eventId: ownId(made.event), version: made.event.version });
       return { is: 'kept', stands: { as: 'booked', says: setFor(spoken(slot.start, times.zone)) } };
     } catch (e) {
       this.#p.log().info('calls.appointment', { why: e instanceof Error ? e.name : 'failed' });
-      // Whether it stands there nobody knows yet: it is looked up, and the caller is not told that it does.
+      // Whether it stands there nobody knows yet: it is looked up, and the caller is not told that it does. After a stop
+      // the next start does that.
       this.#later(call.id, id);
       return not(FAILED);
     }
@@ -251,11 +252,14 @@ export class Keeper {
     const others = namesThemself(said, who) ? namesTime(said, { at: from, zone: times.zone, now }) : null;
     if (others === null) return not(NOT_SAID);
     const { calendar, account } = at;
+    /** Null: not everything of this time could be read. */
     const theirsAt = async (start: number): Promise<CalendarEvent[] | null> => {
       const found = await calendar
         .list(account, { start, end: start + 60_000 }, { whose: 'own', signal })
         .catch(() => null);
-      return found?.events.filter((e) => e.startUtc === start && isTheirs(e, who)) ?? null;
+      // One of theirs can also stand where nobody could look. Nothing found there is no answer.
+      if (found?.isWhole !== true) return null;
+      return found.events.filter((e) => e.startUtc === start && isTheirs(e, who));
     };
     const mine = (await theirsAt(from)) ?? [];
     const [event] = mine;
@@ -287,6 +291,7 @@ export class Keeper {
           { id: ownId(event), version: event.version },
           timesOf(kept, kept),
         ] as const),
+        { signal },
       );
       if (!made.isSeen) {
         // The service has only taken it, so the event of before proves nothing and nobody is told that it has moved.

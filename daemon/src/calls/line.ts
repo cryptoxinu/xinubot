@@ -167,8 +167,11 @@ export interface PhoneLine {
   hangUp(id: string, o?: { isStop: boolean }): Promise<void>;
   /** All that happened after this one. Answers at once when there is something, and else waits a while. */
   news(id: string, after: number, signal: AbortSignal): Promise<LineNews[]>;
-  /** Speaks these words. The same key a second time says nothing. */
-  say(id: string, words: { key: string; text: string }): Promise<void>;
+  /**
+   * Speaks these words. The same key a second time says nothing. Once `signal` has ended no sound of them goes out any more,
+   * and whoever waits hears so at once, also while they are read out. False: nobody has heard a word of them for that.
+   */
+  say(id: string, words: { key: string; text: string }, signal?: AbortSignal): Promise<boolean>;
   /** Stops speaking at once, as the other side has begun to. */
   hush(id: string): Promise<void>;
   /** Presses keys, for a menu. */

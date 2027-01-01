@@ -404,7 +404,7 @@ export class Exchange implements Phone {
         // After a restart there is no room. The next status read has to confirm the end.
         this.#legs.has(id) ? this.#close(id, isStop) : this.#hangUp(id),
       news: async (id, after, signal) => (await this.#roomBy(id)?.news(after, signal)) ?? [],
-      say: async (id, words) => this.#known(id).room.say(words),
+      say: async (id, words, signal) => this.#known(id).room.say(words, signal),
       hush: (id) => Promise.try(() => this.#known(id).room.hush()),
       press: async (id, { key, keys }) => {
         this.#known(id);

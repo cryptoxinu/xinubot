@@ -212,6 +212,44 @@ for (const how of ['set', 'repeated'] as const)
     await until('it is taken back', () => x.now().promises?.[0]?.state === 'undone');
   });
 
+test('caller.undone_reading: words that it stands are called off while the voice reads them out, and nobody hears them', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  let goOn = (): void => undefined;
+  const isRead = new Promise<void>((resolve) => {
+    goOn = resolve;
+  });
+  let isReading = false;
+  // Like the real line: the voice reads the words out first, and only then a sound of them goes out.
+  const { line } = x.line.phone;
+  const says = line.say.bind(line);
+  line.say = async (id, o, signal) => {
+    if (!o.text.includes("That's set")) return says(id, o, signal);
+    isReading = true;
+    const isOff = new Promise<void>((resolve) => {
+      signal?.addEventListener('abort', () => resolve(), { once: true });
+    });
+    await Promise.race([isRead, isOff]);
+    return signal?.aborted !== true && (await says(id, o, signal));
+  };
+  x.line.thinks = () => VISIT;
+  x.line.they('The first one, please.');
+  await until('it is read out', () => isReading);
+  await x.answer(x.card(), { kind: 'undo', promise: x.now().promises?.[0]?.id ?? '' });
+  goOn();
+  const { said } = x.line.now();
+  await until('they hear something else', () => said.some((s) => /get back to you/.test(s)));
+  assert.equal(said.at(-1), `${LATER} Is there anything else?`);
+  assert.ok(!said.some((s) => /That's set/.test(s)));
+  const lines = x.d.rows('SELECT text FROM call_lines_now').map((r) => String(r['text']));
+  assert.ok(!lines.some((l) => /That's set/.test(l)), 'nor is it written that it was said');
+  assert.ok(promises(x).some((p) => p['kind'] === 'call_back' && p['state'] === 'open'));
+  await until('it is taken back', () => x.now().promises?.[0]?.state === 'undone');
+});
+
 test('caller.undone_speaking: whoever hears just now that it is set is told otherwise, and the call ends as it was to', async (t) => {
   const x = await desk(t);
   await x.answers();

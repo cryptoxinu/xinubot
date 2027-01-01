@@ -131,8 +131,11 @@ export class Talk {
    * for, until that one is written down too, and once the owner has taken it back.
    */
   #stands: Stands | null = null;
-  /** By the line that says it: what stood when it was put into words, and what is left of these words without it. */
-  readonly #leans = new Map<string, { on: string; rest: string; isNotes: boolean }>();
+  /**
+   * By the line that says it: what stood when it was put into words, what is left of these words without it, and how the
+   * words are called off while they are read out.
+   */
+  readonly #leans = new Map<string, { on: string; rest: string; isNotes: boolean; cut: AbortController }>();
   /** Lines that say of something that it stands, and it was taken back. None of them goes out any more. */
   readonly #void = new Set<string>();
   /** So many appointments were to be made or moved. */
@@ -263,7 +266,12 @@ export class Talk {
       if (again?.includes(when) === true) this.#sets.set(key, { agreed, doubts });
     this.#whispers = this.#whispers.filter((w) => !w.includes(when));
     // At once, and not after what is in the queue: the line may be about to get them.
-    for (const [key, { on }] of this.#leans) if (on.includes(when)) this.#void.add(key);
+    for (const [key, { on, cut }] of this.#leans) {
+      if (!on.includes(when)) continue;
+      this.#void.add(key);
+      // The voice may be reading them out just now. The order to be silent would wait for its end.
+      cut.abort();
+    }
     this.#do(() => {
       const speaking = this.#speaking;
       if (speaking === null || !this.#void.has(speaking.key)) return;
@@ -368,7 +376,7 @@ export class Talk {
     }
   }
   /** One order to the line after the other. One that fails changes nothing for those after it. */
-  #send(fn: () => Promise<void>, failed?: () => void, done?: () => void): void {
+  #send(fn: (signal: AbortSignal) => Promise<void>, failed?: () => void, done?: () => void): void {
     this.#sends = this.#sends.then(async () => {
       try {
         await asked(this.#p.clock, fn, { ms: SAY_MS });
@@ -842,9 +850,10 @@ export class Talk {
       });
     const ends = o.ends === true;
     const repeated = this.#stands !== null && claimsSet(text) ? this.#stands.says : null;
+    const cut = new AbortController();
     if (untold !== null || repeated !== null)
       this.#leans.set(key, {
-        ...{ on: [untold?.says, repeated].join(' '), isNotes },
+        ...{ on: [untold?.says, repeated].join(' '), isNotes, cut },
         rest: repeated === null ? text : ends ? words.GOODBYE : words.ANYTHING,
       });
     this.#clear('silence');
@@ -857,9 +866,11 @@ export class Talk {
     }
     this.#write(key, 'bot', said, 'hearing');
     this.#send(
-      async () => {
-        if (this.#void.has(key)) this.#unsaid(key);
-        else await this.#phone.line.say(this.#o.serviceId, { key, text: said });
+      async (late) => {
+        if (this.#void.has(key)) return this.#unsaid(key);
+        const signal = AbortSignal.any([cut.signal, late]);
+        const isOut = await this.#phone.line.say(this.#o.serviceId, { key, text: said }, signal);
+        if (!isOut && cut.signal.aborted) this.#unsaid(key);
       },
       () =>
         this.#do(() => {
@@ -872,7 +883,7 @@ export class Talk {
     this.#timer('spoken', SPOKEN_MS, () => this.#speaking?.key === key && this.#spoken(key, false, false));
   }
 
-  /** Taken back while it waited for its turn. Nobody has heard a word of it, so none stands in what was said. */
+  /** Taken back while it waited or was read out. Nobody has heard a word of it, so none stands in what was said. */
   #unsaid(key: string): void {
     this.#write(key, 'bot', '…', 'cut');
     const sets = this.#sets.get(key);

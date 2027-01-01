@@ -172,7 +172,11 @@ export const phoneAt = (url: string): Phone => ({
     hangUp: (id) => ask(url, 'hangUp', id),
     sendCode: (o) => ask(url, 'sendCode', o),
     news: (id, after, signal) => ask(url, 'news', { id, after }, signal),
-    say: (id, o) => ask(url, 'say', { id, ...o }),
+    // It reads nothing out, so its words are on the line at once and nobody can call them off.
+    say: async (id, o) => {
+      await ask(url, 'say', { id, ...o });
+      return true;
+    },
     hush: (id) => ask(url, 'hush', id),
     press: (id, o) => ask(url, 'press', { id, ...o }),
     ringOwner: (id, number) => ask(url, 'ringOwner', { id, number }),

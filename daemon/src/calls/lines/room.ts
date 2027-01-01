@@ -433,22 +433,32 @@ export class Room {
   hold(spoken: Spoken): void {
     if (!this.#isForgotten) this.#held = spoken;
   }
-  reads(text: string): Promise<Spoken> {
-    return this.#p.mouth.reads(text, this.#stop.signal);
+  reads(text: string, signal?: AbortSignal): Promise<Spoken> {
+    const stop = this.#stop.signal;
+    return this.#p.mouth.reads(text, signal === undefined ? stop : AbortSignal.any([stop, signal]));
   }
-  async say({ key, text }: { key: string; text: string }): Promise<void> {
+  /** False: `signal` has ended before a sound of it went out, so none does. */
+  async say({ key, text }: { key: string; text: string }, signal?: AbortSignal): Promise<boolean> {
     const held = this.#held;
     this.#held = null;
-    const { sound } = held !== null && held.words === text ? held : await this.reads(text);
+    const read =
+      held !== null && held.words === text ? held : await unlessEnded(this.reads(text, signal), signal);
+    // From here on nothing is waited for, so nobody can call it off between this look and the sound.
+    if (read === null || signal?.aborted === true) return false;
+    const { sound } = read;
     const them = this.#them;
     if (them === null || this.isOver || this.#isForgotten) throw new Error('nobody is on the line');
     // The owner has come while it was read out.
-    if (this.#isOwnerOn) return this.#tell({ is: 'spoken', key, text: '', cut: true });
+    if (this.#isOwnerOn) {
+      this.#tell({ is: 'spoken', key, text: '', cut: true });
+      return true;
+    }
     this.#speaking = { key, text, ms: msOf(sound.length), at: this.#p.clock.now(), isCut: false };
     this.#botSound = Buffer.concat([this.#botSound, sound]);
     const second = bytesOf(1000);
     for (let at = 0; at < sound.length; at += second) them.media.play(sound.subarray(at, at + second));
     them.media.mark(key);
+    return true;
   }
   hush(): void {
     this.#waitsForGreeting = false;
@@ -644,6 +654,17 @@ export class Room {
     if (this.#note !== null) await this.#note;
     return this.#p.used.list();
   }
+}
+
+/** Null as soon as the signal ends, whatever the work does then. */
+function unlessEnded<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T | null> {
+  if (signal === undefined) return work;
+  return new Promise((resolve, reject) => {
+    const end = (): void => resolve(null);
+    signal.addEventListener('abort', end, { once: true });
+    if (signal.aborted) end();
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
+  });
 }
 
 /** One app that listens. */

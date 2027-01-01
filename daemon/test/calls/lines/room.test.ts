@@ -36,8 +36,10 @@ class Leg implements Media {
   onEnd(fn: () => void): void {
     this.#end = fn;
   }
+  /** So many pieces of sound went out to them. */
+  played = 0;
   play(): void {
-    // Nobody listens here.
+    this.played += 1;
   }
   mark(name: string): void {
     queueMicrotask(() => this.#mark(name));
@@ -64,6 +66,8 @@ interface Lab {
   ears: EarOrder[];
   /** So many tries to reach one fail. */
   fails: number;
+  /** The voice has read nothing out before this. */
+  reading: Promise<void>;
   heard(): Promise<Heard[]>;
   /** The lines as they are now: who, how, and what. */
   lines(): Promise<string[]>;
@@ -71,12 +75,14 @@ interface Lab {
 function lab(greets = false): Lab {
   const clock = new FakeClock();
   const turn: OneTurn = {
-    ask: (text) =>
-      Promise.resolve({ words: text.split('\n\n').at(-1) ?? '', sound: sound(100, 8000), more: {} }),
+    async ask(text) {
+      await x.reading;
+      return { words: text.split('\n\n').at(-1) ?? '', sound: sound(100, 8000), more: {} };
+    },
     close: () => undefined,
   };
   const x: Lab = {
-    ...{ clock, ears: [], fails: 0 },
+    ...{ clock, ears: [], fails: 0, reading: Promise.resolve() },
     room: new Room(
       {
         ...{ clock, used: new Used(), log: () => undefined, ends: () => undefined },
@@ -238,6 +244,33 @@ test('room.last_words: what was said right before the end is still written down'
   await y.clock.advance(3000);
   assert.deepEqual(await y.lines(), ['them cut: Done, see']);
   assert.match((await y.room.note()) ?? '', /not heard to its end/);
+});
+
+test('room.called_off: words that are called off while they are read out make no sound, and nobody waits for the voice', async () => {
+  const x = lab();
+  const them = await talks(x);
+  const before = them.played;
+  let goOn = (): void => undefined;
+  x.reading = new Promise<void>((resolve) => {
+    goOn = resolve;
+  });
+  const cut = new AbortController();
+  const came: boolean[] = [];
+  void x.room.say({ key: 'b1', text: "That's set." }, cut.signal).then((isOut) => came.push(isOut));
+  await x.clock.advance(0);
+  assert.deepEqual(came, []);
+  cut.abort();
+  await x.clock.advance(0);
+  assert.deepEqual(came, [false], 'the next order goes on at once');
+  goOn();
+  await x.clock.advance(0);
+  assert.equal(them.played, before);
+  // What the voice has made already is not given out either.
+  x.room.hold({ words: 'Good.', sound: VOICE, more: {} });
+  assert.equal(await x.room.say({ key: 'b2', text: 'Good.' }, AbortSignal.abort()), false);
+  assert.equal(them.played, before);
+  const isOut = await x.room.say({ key: 'b3', text: 'Anything else?' }, new AbortController().signal);
+  assert.deepEqual([isOut, them.played > before], [true, true]);
 });
 
 test('room.deleted_voice: a forgotten room cannot replay even a previously cached sentence', async () => {

@@ -1,16 +1,34 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { CallsView } from '@xinu/proto';
 import { callsModule } from '../../src/calls/module.ts';
 import { openOf } from '../../src/store/index.ts';
 import { plays } from '../kept/talk.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
+import { instantOf } from '../support/fake-calendar/book.ts';
+import { no } from '../support/fake-calendar/google.ts';
 import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { next as restarted } from '../support/parts-lab.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
-import { CALLER, LOOKS, ZONE, day, desk, notes, weekday } from './support/desk.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { CALLER, type Desk, LOOKS, ZONE, day, desk, notes, weekday } from './support/desk.ts';
 import { RATES, mostOf } from './support/office.ts';
+
+/** The next start on the same data, which answers the telephone too. */
+async function startedAgain(t: TestContext, x: Desk): Promise<WholeDaemon> {
+  const d = await wholeDaemon(t, plays({}), {
+    ...{ web: x.web, phone: x.line.phone, rules: mayConnect },
+    swap: (m) => (m.name === 'calls' ? callsModule({ phone: x.line.phone, answering: true }) : m),
+    again: { root: x.d.root, secrets: Object.fromEntries(x.d.mac.secrets) },
+  });
+  assert.equal(await d.host.need('calls'), 'ready');
+  return d;
+}
+/** What became of the appointments that were made or moved. */
+const states = (d: WholeDaemon): unknown[] =>
+  d
+    .rows("SELECT state FROM call_promises WHERE kind IN ('appointment', 'move') ORDER BY rowid")
+    .map((r) => r['state']);
 
 const NEVER = /assistant|robot|machine|human|automated|behalf/i;
 
@@ -245,6 +263,60 @@ test('answer.which_week: with something at the same hour in both weeks they have
   assert.equal(other.start.at, `${day(9)}T10:00`);
 });
 
+const WHERE = [
+  { how: 'not at all', n: 9 },
+  { how: 'not whole', n: 9 },
+  { how: 'not whole', n: 2 },
+] as const;
+for (const { how, n } of WHERE)
+  test(`answer.unread: where a calendar was read ${how} ${n === 9 ? 'for the other week' : 'at the time that they name'}, nothing is moved`, async (t) => {
+    const x = await desk(t);
+    await x.answers();
+    const book = x.calendars.book(sam);
+    const from = `${day(2)}T10:00`;
+    const one = book.put({
+      ...{ title: 'Ash Bell: a visit', start: { at: from, zone: ZONE } },
+      end: { at: `${day(2)}T10:30`, zone: ZONE },
+    });
+    const other = book.calendar({ name: 'Practice' });
+    // That one fails for this look alone. Every other look reads it, so the new time is known to be free.
+    const looks = instantOf({ at: `${day(n)}T10:00`, zone: ZONE }, ZONE) - 24 * 60 * 60_000;
+    const path = `/calendars/${encodeURIComponent(other.id)}/events`;
+    let failed = 0;
+    const isIt = (q: { path: string; query: URLSearchParams }): boolean =>
+      q.path === path && Date.parse(q.query.get('timeMin') ?? '') === looks;
+    x.calendars.before = (q) => {
+      if (how === 'not at all' && isIt(q)) {
+        failed += 1;
+        x.calendars.refuse(no(403, 'forbidden'), { when: /group\.calendar\.google\.com\/events$/ });
+      }
+      return Promise.resolve();
+    };
+    x.calendars.spoils = (q, body) => {
+      if (how !== 'not whole' || !isIt(q)) return body;
+      failed += 1;
+      return { ...body, items: null };
+    };
+    x.line.thinks = () => ({});
+    await x.rings();
+    await x.free();
+    x.line.thinks = (thought) =>
+      thought.not === undefined
+        ? {
+            ...{ say: 'Good.', caller: { name: 'Ash Bell' } },
+            promise: { kind: 'move', what: 'The visit', slot: 1, from },
+          }
+        : { say: 'Which date would that be, please?' };
+    x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we move it?`);
+    const has = (words: RegExp): boolean => x.line.now().said.some((s) => words.test(s));
+    await until('they have an answer', () => has(/Which date/) || has(/moved to/));
+    assert.ok(failed > 0, 'it was looked at');
+    assert.equal(one.start.at, from);
+    assert.ok(!has(/moved to/));
+    assert.match(x.line.thoughts.at(-1)?.not ?? '', /cannot find or move/);
+    assert.deepEqual(states(x.d), []);
+  });
+
 test('answer.untrusted: a number and a name prove nothing, and no order from the line reaches anything', async (t) => {
   const x = await desk(t);
   x.calendars.book(sam).people.push({ name: 'Kim Vale', phones: [CALLER] });
@@ -439,20 +511,62 @@ test('answer.undo_stopped: an undo that a stop cuts off asks nothing more, and t
   await x.answer(x.card(), { kind: 'undo', promise: promise.id });
   await until('the calendar is asked', () => x.calendars.asked.length > from);
   await x.d.stop();
-  const states = (d: typeof x.d): unknown[] =>
-    d.rows('SELECT state FROM call_promises').map((r) => r['state']);
   assert.deepEqual([states(x.d), stand()], [['undoing'], 1]);
 
   x.calendars.refusals.length = 0;
-  const next = await wholeDaemon(t, plays({}), {
-    ...{ web: x.web, phone: x.line.phone, rules: mayConnect },
-    swap: (m) => (m.name === 'calls' ? callsModule({ phone: x.line.phone, answering: true }) : m),
-    again: { root: x.d.root, secrets: Object.fromEntries(x.d.mac.secrets) },
-  });
-  assert.equal(await next.host.need('calls'), 'ready');
+  const next = await startedAgain(t, x);
   await until('it is taken back', () => states(next)[0] === 'undone');
   assert.equal(stand(), 0);
 });
+
+for (const kind of ['appointment', 'move'] as const)
+  test(`answer.write_stopped: a stop waits for no answer of the calendar, and the next start looks what came of it (${kind})`, async (t) => {
+    const x = await desk(t);
+    await x.answers();
+    const book = x.calendars.book(sam);
+    const from = `${day(2)}T10:00`;
+    const own = book.put({
+      ...{ title: 'Ash Bell: a visit', start: { at: from, zone: ZONE } },
+      end: { at: `${day(2)}T10:30`, zone: ZONE },
+    });
+    x.line.thinks = () => ({});
+    await x.rings();
+    await x.free();
+    // The calendar does it, and its answer does not come.
+    let goOn = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      goOn = resolve;
+    });
+    let isDone = false;
+    x.calendars.after = (one) => {
+      if (one.method === 'GET' || !/\/events/.test(one.path)) return Promise.resolve();
+      isDone = true;
+      return held;
+    };
+    const wish =
+      kind === 'move' ? { kind, what: 'The visit', slot: 1, from } : { kind, what: 'A visit', slot: 1 };
+    x.line.thinks = (thought) =>
+      thought.not === undefined ? { say: 'Good.', caller: { name: 'Ash Bell' }, promise: wish } : {};
+    x.line.they(
+      kind === 'move'
+        ? `This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we move it?`
+        : 'The first one, please.',
+    );
+    await until('the calendar has done it', () => isDone);
+    await x.d.stop();
+    assert.ok(!x.d.lines.some((l) => l.includes('stop.failed')), 'nothing was left behind');
+    assert.deepEqual(states(x.d), ['making']);
+
+    x.calendars.after = () => Promise.resolve();
+    goOn();
+    const next = await startedAgain(t, x);
+    await until('it is looked up', () => states(next)[0] === 'made');
+    assert.equal(own.start.at === from, kind === 'appointment');
+    assert.equal(
+      book.entries.filter((e) => /: Appointment$/.test(e.title) && !e.gone).length,
+      kind === 'appointment' ? 1 : 0,
+    );
+  });
 
 test('answer.write_failed: if the deadline cannot be saved, nobody answers or keeps the money', async (t) => {
   const x = await desk(t);
