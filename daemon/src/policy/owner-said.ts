@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, atReset, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import { FOR_ONE_ELSE } from '../engine/unheard.ts';
 import { THEIR_MESSAGE } from '../memory/pass/own-messages.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
 import { isHeardOpenly } from './heard.ts';
@@ -34,7 +35,10 @@ const plainOf = (m: Row): string =>
     .trim();
 const isClosed = (m: Row): boolean => /^(?:closed|denied|over):/.test(String(m['proof']));
 
-/** The messages of this work, and of a day before it in its talk, oldest first. */
+/**
+ * The messages of this work, and of a day before it in its talk, oldest first. Who reads an order is a model, so of those
+ * before it none that was for another one alone, which has never answered it (R-736).
+ */
 const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
   r
     .prepare(
@@ -42,7 +46,8 @@ const rowsOf = (r: Reader, run: Run, now: number): Row[] =>
          (m.proof GLOB 'session:*' OR m.proof GLOB 'held:*') AS proven, d.state = 'enrolled' AND ${THEIR_MESSAGE} AS theirs
        FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.role = 'owner' AND (m.run_id IN (?1, ?2) OR (m.thread_id = ?3 AND m.created_at >= ?4
-         AND m.n > ${atReset('?3')} AND m.n < (SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner')))
+         AND m.n > ${atReset('?3')} AND m.n < (SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner')
+         AND NOT ${FOR_ONE_ELSE}))
        ORDER BY m.n DESC`,
     )
     .all([run.id, run.rootId, run.threadId, now - BACK_MS])
@@ -122,7 +127,8 @@ const closedBefore = (r: Reader, { threadId }: Run, now: number): Row[] =>
   r
     .prepare(
       `SELECT m.blocks FROM threads h JOIN messages m ON m.thread_id = h.forked_from
-       WHERE h.id = ? AND m.role = 'owner' AND m.proof GLOB 'closed:*' AND m.created_at >= ? ORDER BY m.n`,
+       WHERE h.id = ? AND m.role = 'owner' AND m.proof GLOB 'closed:*' AND m.created_at >= ?
+         AND NOT ${FOR_ONE_ELSE} ORDER BY m.n`,
     )
     .all([threadId, now - BACK_MS]);
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { entriesFromRows } from '../../src/runtime/input.ts';
 import { SEEN } from '../../src/tools/session-search/index.ts';
 import { signed } from '../support/engine-start.ts';
@@ -189,5 +190,137 @@ test('named.gone: when the sign-in of the one that was named is taken away later
   assert.deepEqual(talked(d), ['main']);
   assert.match(all(d), /Rome/);
   assert.doesNotMatch(all(d), /boat/);
+  d.script.check();
+});
+
+const cut = (model: string): Turn => ({ expect: { model }, events: [{ cut: true }] });
+const no = (model: string): Turn => ({ expect: { model }, events: [{ stop: 'refused' }] });
+const lastRun = (d: WholeDaemon, id: string): string =>
+  String(d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1', id)[0]?.['id']);
+const cardOf = (d: WholeDaemon, id: string, kind: string): { id: string; body: string } => {
+  const [card] = d.rows(
+    'SELECT id, body FROM cards WHERE thread_id = ? AND kind = ? ORDER BY rowid DESC LIMIT 1',
+    ...[id, kind],
+  );
+  assert.ok(card, `a card of the kind ${kind}`);
+  return { id: String(card['id']), body: String(card['body']) };
+};
+/** The owner taps on the notice of an order that broke, which is sent once more without a second message. */
+async function tapsAgain(d: WholeDaemon, id: string): Promise<string> {
+  const before = lastRun(d, id);
+  const notice = cardOf(d, id, 'notice');
+  assert.match(notice.body, /connection_broke/);
+  await d.phone.answer(notice.id, { action: 'go_on' });
+  const next = lastRun(d, id);
+  assert.notEqual(next, before, 'the order is taken up by a run of its own');
+  return d.settled(next);
+}
+const lastWords = (d: WholeDaemon): string =>
+  String(d.rows('SELECT blocks FROM messages ORDER BY n DESC LIMIT 1')[0]?.['blocks']);
+
+test('named.again: an order that broke is sent once more to the one that was named, and to nobody else', async (t) => {
+  const d = await threeModels(t, [cut('grand-1'), by('grand-1'), by('main')]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, NAMED, 'failed');
+  assert.equal(await tapsAgain(d, id), 'succeeded', d.script.faults.join('\n'));
+  assert.deepEqual(talked(d), ['grand-1', 'grand-1']);
+  assert.match(
+    all(d, (s) => s.model === 'grand-1'),
+    /boat/,
+  );
+  // It has answered now, so the words are a part of the talk.
+  await says(d, id, ROME, 'succeeded');
+  assert.match(
+    all(d, (s) => s.model === 'main'),
+    /boat/,
+  );
+  d.script.check();
+});
+
+const MEANWHILE: [string, (d: WholeDaemon) => unknown, RegExp][] = [
+  ['its sign-in is paused', pause, /paused/],
+  [
+    'its sign-in is taken away',
+    (d) => d.phone.change('DELETE', `/models/sign-ins/${ITS_ID}`, {}),
+    /is not there any more/,
+  ],
+];
+for (const [what, change, why] of MEANWHILE)
+  test(`named.again: when ${what} before the order is sent once more, the owner is told and nobody is asked`, async (t) => {
+    const d = await threeModels(t, [cut('grand-1'), by('main')]);
+    d.script.script.answer = nothingToKeep;
+    const id = await d.thread();
+    await says(d, id, NAMED, 'failed');
+    await change(d);
+    assert.equal(await tapsAgain(d, id), 'failed');
+    assert.match(lastWords(d), why);
+    assert.deepEqual(talked(d), ['grand-1'], 'only the first time');
+    const asked = d.script.seen.length;
+    await says(d, id, ROME, 'succeeded');
+    assert.doesNotMatch(d.script.seen.slice(asked).map(allOf).join('\n'), /boat/);
+    d.script.check();
+  });
+
+/** Another sign-in, with a model that the same words name when the first one is gone. */
+const NEAR = {
+  ...{ id: 'C', label: 'A third key', slug: 'third', wire: 'openai' as const },
+  model: 'grand-1-swift',
+};
+test('named.again: when the one that got the order is gone, one that the same name leads to by then is not asked for it', async (t) => {
+  const d = await threeModels(t, [cut('grand-1'), by('grand-1-swift')], { signIns: [NEAR] });
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, NAMED, 'failed');
+  await d.phone.change('DELETE', `/models/sign-ins/${ITS_ID}`, {});
+  assert.equal(await tapsAgain(d, id), 'failed');
+  assert.match(lastWords(d), /You asked for Grand 1, which is not there any more/);
+  assert.deepEqual(talked(d), ['grand-1']);
+  // Said anew, the same words are for the one that is there.
+  await says(d, await d.thread(), NAMED, 'succeeded');
+  assert.deepEqual(talked(d), ['grand-1', 'grand-1-swift']);
+  d.script.check();
+});
+
+test('named.again: an order without a name goes to the model that the bot has by then', async (t) => {
+  const d = await threeModels(t, [cut('main'), by('plain-1')]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, BOAT, 'failed');
+  await keep(d, PLAIN);
+  assert.equal(await tapsAgain(d, id), 'succeeded', d.script.faults.join('\n'));
+  assert.deepEqual(talked(d), ['main', 'plain-1']);
+  assert.match(
+    all(d, (s) => s.model === 'plain-1'),
+    /boat/,
+  );
+  d.script.check();
+});
+
+test('named.again: one that the named model turned down goes to another only when the owner taps on that one', async (t) => {
+  const d = await threeModels(t, [no('grand-1'), no('grand-1'), by('main')]);
+  d.script.script.answer = nothingToKeep;
+  // Taken up without such a tap, it is for nobody else.
+  const first = await d.thread();
+  await says(d, first, NAMED, 'failed');
+  const taken = d.store.tx((tx) => d.host.port('signals').takeUp(tx, lastRun(d, first)));
+  assert.ok('runId' in taken);
+  d.host.port('engine').notify(first);
+  assert.notEqual(await d.settled(taken.runId), 'succeeded');
+  assert.ok(talked(d).every((model) => model === 'grand-1'));
+
+  const id = await d.thread();
+  await says(d, id, NAMED, 'failed');
+  const card = cardOf(d, id, 'model_picker');
+  const { options } = JSON.parse(card.body) as { options: { ref: JsonObject }[] };
+  const main = options.find((o) => o.ref['model'] === 'main');
+  assert.ok(main, card.body);
+  await d.phone.answer(card.id, { action: 'set', ref: main.ref });
+  assert.equal(await d.settled(lastRun(d, id)), 'succeeded', d.script.faults.join('\n'));
+  assert.equal(talked(d).at(-1), 'main');
+  assert.match(
+    all(d, (s) => s.model === 'main'),
+    /boat/,
+  );
   d.script.check();
 });

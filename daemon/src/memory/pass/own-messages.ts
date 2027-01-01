@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, atReset } from '../../engine/rows.ts';
+import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
 import { HIDDEN } from '../tombstones.ts';
 import { ownWords } from './own-words.ts';
 
@@ -25,7 +26,11 @@ export interface OwnMessage {
 /** `talk`: what was said there since it was last emptied. */
 type Where = { runs: readonly string[] } | { talk: string } | { thread: string };
 
-/** The messages that the owner wrote themself, the newest last. `most`: only so many of the newest. */
+/**
+ * The messages that the owner wrote themself, the newest last. `most`: only so many of the newest. `work`: these are the
+ * runs at work, whose own messages count in any case. What was said elsewhere for one model alone, which has never
+ * answered it, is then left out (R-736): whoever gives these words to a model names its runs here.
+ */
 export function theirMessages(
   r: Reader,
   where: Where,
@@ -33,7 +38,8 @@ export function theirMessages(
     most = -1,
     openOnly = false,
     visibleOnly = false,
-  }: { most?: number; openOnly?: boolean; visibleOnly?: boolean } = {},
+    work,
+  }: { most?: number; openOnly?: boolean; visibleOnly?: boolean; work?: readonly string[] } = {},
 ): OwnMessage[] {
   const [which, value] =
     'runs' in where
@@ -47,9 +53,13 @@ export function theirMessages(
        WHERE ${which} AND ${THEIR_MESSAGE}
          AND (?3 = 0 OR m.proof IS NULL OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
          AND (?4 = 0 OR m.id NOT IN (${HIDDEN}))
+         AND (?5 IS NULL OR m.run_id IN (SELECT value FROM json_each(?5)) OR NOT ${FOR_ONE_ELSE})
        ORDER BY m.n DESC LIMIT ?2`,
     )
-    .all([value, most, openOnly ? 1 : 0, visibleOnly ? 1 : 0])
+    .all([
+      ...[value, most, openOnly ? 1 : 0, visibleOnly ? 1 : 0],
+      work === undefined ? null : JSON.stringify(work),
+    ])
     .reverse()
     .map((m) => {
       const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];

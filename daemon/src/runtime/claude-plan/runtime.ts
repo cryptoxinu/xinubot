@@ -382,6 +382,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #privateWithheld = false;
   /** Why a result was withheld this turn: a training provider (`train`) or a space that forbids this provider (`space`). */
   #withheld: 'train' | 'space' | null = null;
+  #astray: TurnInput['astray'];
   #bypass: string | null = null;
   #toollistBroken = false;
   #cancelled = false;
@@ -767,6 +768,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // First of all, as a plan that the owner signed out of is no refusal: the next model takes the message, and what the
     // owner has approved meanwhile runs there (LN-42).
     if (this.#left.signal.aborted) throw signedOut();
+    this.#astray = input.astray;
     this.#over ??= this.#deps.begins?.(this.#here().plan.profile, () => this.#leave()) ?? null;
     // Attendance, the space policy and billing can change between turns, so admission runs on every turn (A4, A7).
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
@@ -1033,7 +1035,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#queue.finish();
   }
 
-  /** Pictures take a while to read, in which the owner may have said stop or changed what this provider may get. */
+  /**
+   * Pictures take a while to read, in which the owner may have said stop or changed what this provider may get, or which
+   * agent the work is kept to.
+   */
   #heldBack(
     ctx: RunContext,
     signal: AbortSignal,
@@ -1041,6 +1046,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (signal.aborted) return { type: 'done', reason: 'interrupted' };
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
     if (!decision.ok) return { type: 'done', reason: 'error', error: refusal(decision) };
+    const astray = this.#strays();
+    if (astray !== null)
+      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', astray) };
     // The durable mark, right before the prompt leaves (R-637 point 6): it looks once more and only then may the prompt
     // go out. A leave taken back, narrowed below what is used, or a sign-in that is another account by now sends nothing.
     // A program that is tested first asks twice; its test has used the turn, which is not given back then.
@@ -1058,6 +1066,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       this.#planSent = true;
     }
     return null;
+  }
+
+  /** Why this plan may not do this part of the work of a bot that is kept to one agent any more (R-736). */
+  #strays(): string | null {
+    const [self] = this.#here().spec.chain;
+    return self === undefined ? null : (this.#astray?.(self) ?? null);
   }
 
   #resetTurn(): void {
@@ -1257,6 +1271,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       nextCallId: () => `${this.#current?.stepId ?? ctx.run.id}:plan:${(this.#callNo += 1)}`,
       onStarted: (callId: string, name: string, summary: string) =>
         this.#onToolStarted(callId, name, summary),
+      astray: () => this.#strays(),
       onFinished: (report: ToolReport) => this.#onToolFinished(report),
       fatal: (e: unknown) => {
         // The next leg needs what this turn came to, so its step is closed as answered and the end is passed on (L87).
@@ -1541,6 +1556,16 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (report.privateWithheld === true) {
       this.#privateWithheld = true;
       if (report.withheld !== undefined) this.#withheld = report.withheld;
+    }
+    if (report.astray !== undefined) {
+      // The result is kept, and the program would ask its model with it: it is stopped before it gets it.
+      this.#queue.push({
+        ...{ type: 'done', reason: 'error' },
+        error: bodyOf('provider_not_allowed', report.astray),
+      });
+      this.#queue.finish();
+      void this.#session?.interrupt().catch(() => undefined);
+      this.#armGrace();
     }
     if (report.wait !== undefined) {
       this.#pendingWait = report.wait;

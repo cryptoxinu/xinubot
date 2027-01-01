@@ -185,6 +185,8 @@ export interface AttemptGate {
     worstCaseMicro: number;
     priceVersion: number;
   }): Promise<string>;
+  /** Right before each request leaves, when nothing is waited for any more. Throws when it may not go to this one now. */
+  leaving?(ref: ModelRef): void;
   after(ticket: string, r: Bill | null): Promise<void>;
 }
 

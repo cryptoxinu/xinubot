@@ -1,7 +1,7 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
-import { keepNamed, unheardOf } from '../engine/unheard.ts';
+import { keepNamed, namedIn, unheardOf } from '../engine/unheard.ts';
 import { isBelow } from '../engine/links.ts';
 import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
 import { findRun, isOwnersTurn } from '../engine/rows.ts';
@@ -226,17 +226,23 @@ export class Worker implements RunWorker {
     }
   }
 
-  /** Whether one of these was for one model alone when the run took it, and the name leads nowhere by now. */
+  /**
+   * Whether one of these was for one model alone when a run took it, and the name leads nowhere by now. An order that is
+   * taken up again is for that one also when it has answered a part of it before.
+   */
   #hasLostNamed(run: Run, ids: readonly string[]): boolean {
     const isForOne = this.#forOne(run);
-    return this.#p.store().readTx((r) => [...unheardOf(r, ids)].some((id) => !isForOne(r, id)));
+    return this.#p.store().readTx((r) => {
+      const kept = takesUp(run) ? namedIn(r, run.rootId).filter((id) => ids.includes(id)) : [];
+      return [...unheardOf(r, ids), ...kept].some((id) => !isForOne(r, id));
+    });
   }
   /** The messages that a run answers now, and of an order that it takes up again those of the run that had it first. */
   #mineOf(run: Run, { answers }: Picked): string[] {
     const ids = answers?.ids ?? [];
     if (!takesUp(run)) return ids;
     const asked = this.#p.store().readTx((r) => askedIn(r, run.rootId));
-    return [...ids, ...asked.map((m) => m.id)];
+    return [...new Set([...ids, ...asked.map((m) => m.id)])];
   }
 
   /** The thread lets go of this label with each message of the owner's, and has it again when its talk still holds a number. */
@@ -460,6 +466,7 @@ export class Worker implements RunWorker {
           ...{ runId: run.id, volatile, input, attended: run.attended, run: ctx },
           look: () => reader.look(),
           take: (t) => reader.take(t),
+          astray: (ref) => this.#p.astray?.(run, [ref]) ?? null,
         });
         // The same of this turn alone: a limit after either cannot be cleanly restarted. A turn before it has ended and is
         // in the history, so a message that came meanwhile still goes to the next model.

@@ -44,6 +44,11 @@ export interface TurnInput {
    * crash neither loses a message of the owner nor shows it twice. More that came meanwhile arrives by `steer` first.
    */
   take(t: Tx): void;
+  /**
+   * Why this model may not do this part of the work of a bot that is kept to one agent, asked right before anything leaves
+   * (R-736). Null: nothing is in the way. A runtime that asks through the client has the same from its parts.
+   */
+  astray?: (ref: ModelRef) => string | null;
 }
 
 /** Who gave an answer. `passed`: those before it that did not, and why. */

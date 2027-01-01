@@ -12,7 +12,7 @@ import { LASTING, REASONS, sameModel, signInNames, speaksFor } from './labels.ts
 import { SEES_NOT, namedWords } from './only.ts';
 import { optionsFor } from './options.ts';
 import type { Within } from './types.ts';
-import { closest, isOwnWord, names, partsOf } from './words.ts';
+import { closest, isOwnWord, matches, names, partsOf } from './words.ts';
 
 /**
  * Whom the owner named for one message (R-736): a model, or an agent of whose models the task picks one. `refused`: the
@@ -60,23 +60,47 @@ export function whoIsNamed(
     k.vendor.id === (vendor?.id ?? (isOwnWord(agent) ? agent : null));
   const kind = known.find(isOfAgent);
   if (kind !== undefined) return { within: { vendor: kind.vendor.id, ...seeing } };
-  const isLike = (k: KnownKind): boolean => names({ name, by: 'form' }, k.ref.model);
-  const like = known.filter(isLike);
-  if (vendor === undefined && like.length > 0) {
-    const fit = ofOneFamily(name, like);
-    return fit === null ? null : theBest(r, { clock, control, space, known, hasPicture }, fit);
-  }
   // A paused sign-in offers nothing, but what it has is meant all the same. Nobody knows it from a list when its company is
   // on none, and then the words would be like any other and go to whoever answers here.
   const paused = facts.all({ isPaused: true });
   const resting = paused.find(isOfAgent);
-  if (resting !== undefined) return { refused: namedWords(resting.vendor.name, REASONS.paused) };
+  const isThere = known.some((k) => matches(name, k.ref.model) === 'whole');
+  if (resting !== undefined && !isThere) return { refused: namedWords(resting.vendor.name, REASONS.paused) };
   if (vendor !== undefined) return { refused: namedWords(vendor.name ?? modelName(agent), NOT_THERE) };
-  const [asleep] = (ofOneFamily(name, paused.filter(isLike)) ?? []).toSorted(newestFirst);
-  if (asleep !== undefined) return { refused: namedWords(asleep.name, REASONS.paused) };
-  return vendors.some((v) => isListed(v, name))
-    ? { refused: namedWords(modelName(name.replaceAll(' ', '-')), NOT_THERE) }
-    : null;
+  const isLike = (k: KnownKind): boolean => names({ name, by: 'form' }, k.ref.model);
+  const [like, asleep] = [known.filter(isLike), paused.filter(isLike)];
+  // One that is only like the name does not answer for one that rests and has exactly that name or that version.
+  const meant = new Set(closest(name, [...like, ...asleep], (k) => k.ref.model));
+  const awake = like.filter((k) => meant.has(k));
+  if (awake.length > 0) {
+    const fit = ofOneFamily(name, awake);
+    return fit === null ? null : theBest(r, { clock, control, space, known, hasPicture }, fit);
+  }
+  // Whichever of them is meant rests, also when nothing says which.
+  const [rests] = (ofOneFamily(name, asleep) ?? []).toSorted(newestFirst);
+  const inWords = modelName(name.replaceAll(' ', '-'));
+  if (asleep.length > 0) return { refused: namedWords(rests?.name ?? inWords, REASONS.paused) };
+  return vendors.some((v) => isListed(v, name)) ? { refused: namedWords(inWords, NOT_THERE) } : null;
+}
+
+/**
+ * An order that is sent once more goes to the very model that it went to before: one that the same name leads to by now,
+ * as that one is gone or a newer one has come, was not asked for it.
+ */
+export function asBefore(
+  found: Named | null,
+  o: { name: string; before: Pick<ModelRef, 'provider' | 'model'>; known: readonly KnownKind[] },
+): Named | null {
+  const { name, before, known } = o;
+  const isIt = ({ provider, model }: ModelRef): boolean =>
+    provider === before.provider && model === before.model;
+  if (found === null || !('ref' in found) || isIt(found.ref)) return found;
+  // What else went out with this order was none of its name.
+  if (!names({ name, by: 'form' }, before.model)) return found;
+  const same = known.find((k) => isIt(k.ref));
+  return same === undefined
+    ? { refused: namedWords(modelName(before.model), 'is not there any more') }
+    : { ref: same.ref };
 }
 
 const newestFirst = (a: KnownKind, b: KnownKind): number => byVersion(a.ref.model, b.ref.model);

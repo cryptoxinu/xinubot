@@ -39,10 +39,14 @@ export const isUnanswered = (r: Reader, messageId: string): boolean =>
     )
     .get([messageId]) !== undefined;
 
+/** What a run has written down of its messages: those that are for one model alone, whether it has answered or not. */
+export const namedIn = (r: Reader, runId: string): string[] =>
+  JSON.parse(
+    String(r.prepare('SELECT named FROM runs WHERE id = ?').get([runId])?.['named'] ?? '[]'),
+  ) as string[];
 /** Keeps with a run which of its messages are for one model alone. */
 export function keepNamed(t: Tx, runId: string, messageIds: readonly string[]): void {
-  const row = t.prepare('SELECT named FROM runs WHERE id = ?').get([runId]);
-  const before = JSON.parse(String(row?.['named'] ?? '[]')) as string[];
+  const before = namedIn(t, runId);
   const named = [...new Set([...before, ...messageIds])];
   if (named.length > before.length)
     t.prepare('UPDATE runs SET named = ? WHERE id = ?').run([JSON.stringify(named), runId]);

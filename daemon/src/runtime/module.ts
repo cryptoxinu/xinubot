@@ -94,7 +94,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       h.provide('pickModels', pickModels);
       const resolveModels = modelResolver(pickModels);
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
+      const isAstray = (run: Run, refs: readonly ModelRef[]): string | null =>
+        astray({ store, choice, roster: () => h.optional('roster') }, run, refs);
       const common = {
+        astray: isAstray,
         noteOf,
         clock,
         log,
@@ -294,7 +297,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           wouldWaitForPlan: (run) => planLeaves.wouldWait(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
-          astray: (run, refs) => astray({ store, choice, roster: () => h.optional('roster') }, run, refs),
+          astray: isAstray,
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,

@@ -2,6 +2,7 @@ import { type Only, type Routing, routingOf } from '../bots/bot-file.ts';
 import { botModel } from '../bots/models.ts';
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type {
   Choice,
@@ -24,6 +25,7 @@ import { type Candidate, decide, isAbove, isDearer } from './automatic.ts';
 import { type Wanted, gather, planOut } from './automatic-facts.ts';
 import { because, causeWords, shownName } from './automatic-words.ts';
 import { balancedOrder, roomOf } from './balanced.ts';
+import { isGivenToAnother } from './chosen-at.ts';
 import {
   FROM_WORDS,
   ROLE_WORDS,
@@ -35,7 +37,7 @@ import {
   timeWords,
   unique,
 } from './labels.ts';
-import { type Named, whoIsNamed } from './named.ts';
+import { type Named, asBefore, whoIsNamed } from './named.ts';
 import {
   NEEDS_LEAVE,
   NO_MODELS,
@@ -194,7 +196,8 @@ export class Resolver {
   #workOf(r: Reader, { runId, threadId, space, isNext = false }: Where): AtWork | null {
     if (runId === undefined || threadId === undefined) return null;
     const isForOne = (id: string): boolean => this.isForOne(r, id, space);
-    return atWork(r, { id: runId, threadId }, { isNext, isForOne });
+    const isFreed = (run: Run): boolean => isGivenToAnother(r, run);
+    return atWork(r, { id: runId, threadId }, { isNext, isForOne, isFreed });
   }
   /**
    * What the owner said for the messages that this run answers now, and for no other: chosen with a tap, or `use opus for
@@ -211,12 +214,17 @@ export class Resolver {
     const named = chosen === null && role === 'talk' ? this.#named(r, w.space, work) : null;
     return { work, chosen, named };
   }
-  #named(r: Reader, space: string, { own, hasPicture }: Pick<AtWork, 'own' | 'hasPicture'>): Named | null {
+  #named(
+    r: Reader,
+    space: string,
+    { own, hasPicture, before }: Pick<AtWork, 'own' | 'hasPicture' | 'before'>,
+  ): Named | null {
     const { control: of, facts: about, clock } = this.#o;
     const [control, facts] = [of(), about()];
     const { model: name } = askOf(own);
     if (name === undefined || control === null || facts === null) return null;
-    return whoIsNamed(r, { clock, control, facts, space, hasPicture }, name);
+    const found = whoIsNamed(r, { clock, control, facts, space, hasPicture }, name);
+    return before === undefined ? found : asBefore(found, { name, before, known: facts.all() });
   }
   /** Whether the owner said of this message who is to answer it, so that it is for nobody who is at work already. */
   isForOne(r: Reader, messageId: string, space: string): boolean {

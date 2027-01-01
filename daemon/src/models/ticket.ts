@@ -81,6 +81,7 @@ export class TicketDesk {
   #stands({ req, target }: Made, quote: Quote): void {
     const { ref } = target;
     if (this.broken(req.attempts)) throw new Unsettled();
+    req.attempts.leaving?.(ref);
     const now = this.#o.chain.look(ref, req.policy, req);
     if ('why' in now) throw new Passed(now);
     if (settingsOf(now) !== settingsOf(target))

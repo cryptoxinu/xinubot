@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
 import { type LookAsked, type Objection, secondLook, verdictIn } from '../../src/policy/second-look.ts';
+import { ownerSaid } from '../../src/policy/owner-said.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { mail, mcp, read, send } from '../fakes/fixture-tools.ts';
 import { FakeClock } from '../support/fake-clock.ts';
@@ -125,6 +126,55 @@ test('look.brake: it takes a yes away, and gives none', async (t) => {
   assert.equal((await p.judge(w.ctx, read())).answer, 'allow');
   assert.equal(model.asked.length, 0);
   await w.end();
+});
+
+test('look.named: words that were for one model alone, which never answered, are shown to no second one', async (t) => {
+  const { p, model, change, toAnn } = await lab(t);
+  await change(true);
+  const BOAT = 'Use grand 1 for this: what is a good name for a boat?';
+  const NOON = 'Tell Ann that I come at noon.';
+  /** The run has written down that its message was for that one (R-736). */
+  const named = (runId: string): void =>
+    p.tx((tx) =>
+      tx
+        .prepare(
+          'UPDATE runs SET named = (SELECT json_group_array(id) FROM messages WHERE run_id = ?1) WHERE id = ?1',
+        )
+        .run([runId]),
+    );
+  for (const before of ['nobody has answered', 'it has answered', 'there was no name'] as const) {
+    const thread = p.thread();
+    const first = await p.atWork({ thread, words: BOAT });
+    if (before !== 'there was no name') named(first.ctx.run.id);
+    if (before === 'it has answered') {
+      const { id } = first.ctx.beginStep({ kind: 'model' });
+      first.ctx.endStep(id, { status: 'done' }, (tx) =>
+        tx.prepare("UPDATE steps SET session_id = 'ses_of_the_talk' WHERE id = ?").run([id]),
+      );
+    }
+    await first.end({ state: 'failed', reason: 'provider_not_allowed' });
+    const w = await p.atWork({ thread, mode: 'run_everything', words: NOON });
+    model.asked.length = 0;
+    assert.equal((await p.judge(w.ctx, toAnn())).answer, 'allow');
+    const shown = before === 'nobody has answered' ? [NOON] : [BOAT, NOON];
+    assert.deepEqual(model.asked[0]?.said, shown, before);
+    // Who reads what the owner ordered is a model too.
+    const read = p.read((r) => ownerSaid(r, w.ctx.run, p.clock.now()));
+    assert.deepEqual(
+      read?.map((m) => m.text),
+      shown,
+      before,
+    );
+    await w.end();
+  }
+
+  // What is done for those very words is looked at with them, whoever does it.
+  const own = await p.atWork({ mode: 'run_everything', words: BOAT });
+  named(own.ctx.run.id);
+  model.asked.length = 0;
+  assert.equal((await p.judge(own.ctx, toAnn())).answer, 'allow');
+  assert.deepEqual(model.asked[0]?.said, [BOAT]);
+  await own.end();
 });
 
 test('look.card: the owner reads why, and their yes sends it without another look', async (t) => {

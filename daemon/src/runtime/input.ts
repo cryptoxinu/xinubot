@@ -1,8 +1,8 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
-import { DECLINED, orderRun, takesUp } from '../engine/again.ts';
+import { DECLINED, orderRun, runsOfOrder, takesUp } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
-import { FOR_ONE_ELSE, unheardOf } from '../engine/unheard.ts';
+import { FOR_ONE_ELSE, namedIn, unheardOf } from '../engine/unheard.ts';
 import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, findRun } from '../engine/rows.ts';
@@ -10,6 +10,7 @@ import type { GivenBack, ResumedBy, Run } from '../engine/types.ts';
 import { trackerOfCard } from '../capture/shown.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
+import type { ModelRef } from '../models/types.ts';
 import { ASKED_BESIDE, GUEST_WORDS } from '../store/guests.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -448,17 +449,28 @@ export interface AtWork {
   isRead: boolean;
   /** Those that wait for a run of their own. */
   later: string[];
+  /** Of an order that is taken up again: the model that it went to the last time. */
+  before?: Pick<ModelRef, 'provider' | 'model'>;
 }
 /**
  * What came before a run began to work is answered together, and what came after that is of its own. So a run that has
  * read some goes on with the newest of them, and one that has read none begins with the oldest that wait. `isNext`: what it
  * has read is done with, and it goes on with what waits. `isForOne`: the message says itself who is to answer it. Such a
  * one is answered alone, with nothing that came before it or after it.
+ * `isFreed`: the owner has given an order that was turned down to another model.
  */
 export function atWork(
   r: Reader,
   run: Pick<Run, 'id'> & { threadId: string },
-  { isNext, isForOne }: { isNext: boolean; isForOne: (messageId: string) => boolean },
+  {
+    isNext,
+    isForOne,
+    isFreed,
+  }: {
+    isNext: boolean;
+    isForOne: (messageId: string) => boolean;
+    isFreed: (run: Run) => boolean;
+  },
 ): AtWork | null {
   const rows = r
     .prepare(
@@ -472,6 +484,18 @@ export function atWork(
     rows.filter((m) => m['run_id'] !== null),
     rows.filter((m) => m['run_id'] === null),
   ];
+  const order = isNext || read.length > 0 ? null : orderForOne(r, run.id, isForOne);
+  if (order !== null && !isFreed(order.run)) {
+    const { message } = order;
+    const before = askedBefore(r, String(message['id']));
+    return {
+      ...(before === null ? {} : { before }),
+      ...{ ids: [String(message['id'])], own: ownVoice(message) },
+      hasPicture: ownersParts(message).some((p) => p.block.type === 'image'),
+      isRead: hasBegun(r, run.id, 0, Number.MAX_SAFE_INTEGER),
+      later: waiting.map((m) => String(m['id'])),
+    };
+  }
   const isWaiting = waiting.length > 0 && (isNext || read.length === 0);
   const all = isWaiting ? waiting : read;
   const isApart = (m: Record<string, unknown>, i: number): boolean => {
@@ -489,6 +513,41 @@ export function atWork(
     hasPicture: those.flatMap(ownersParts).some((p) => p.block.type === 'image'),
     later: leftForLater(waiting.map(idOf), ids, isForOne),
   };
+}
+/**
+ * The newest message of an order that this run takes up again, when it was for one model alone. The run has none of its
+ * own, and the order is still for that one (R-736), also when its name leads nowhere by now.
+ */
+function orderForOne(
+  r: Reader,
+  runId: string,
+  isForOne: (messageId: string) => boolean,
+): { run: Run; message: Record<string, unknown> } | null {
+  const run = findRun(r, runId);
+  if (run === null || !takesUp(run)) return null;
+  const message = r
+    .prepare(
+      `SELECT m.id, m.role, m.blocks, m.origin, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.run_id = ? AND m.role = 'owner' AND ${FROM_OWNER} ORDER BY m.n DESC LIMIT 1`,
+    )
+    .get([run.rootId]);
+  const id = String(message?.['id']);
+  return message !== undefined && (isForOne(id) || namedIn(r, run.rootId).includes(id))
+    ? { run, message }
+    : null;
+}
+/** Which model was last asked about a message, also when nothing came back or was billed. Null: none was. */
+function askedBefore(r: Reader, messageId: string): Pick<ModelRef, 'provider' | 'model'> | null {
+  const row = r
+    .prepare(
+      `SELECT q.provider, q.model FROM messages m JOIN steps s ON s.run_id IN ${runsOfOrder('m.run_id')}
+         JOIN reservations q ON q.step_id = s.id AND q.run_id = s.run_id
+       WHERE m.id = ? AND s.kind = 'model' AND s.session_id IS NOT NULL AND s.started_at >= m.created_at
+         AND q.model IS NOT NULL
+       ORDER BY q.rowid DESC LIMIT 1`,
+    )
+    .get([messageId]);
+  return row === undefined ? null : { provider: String(row['provider']), model: String(row['model']) };
 }
 /** The first alone when it stands alone, else all before the next one that does. */
 function oldestOf<T>(all: readonly T[], isAlone: (x: T) => boolean): T[] {

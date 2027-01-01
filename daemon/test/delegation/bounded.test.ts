@@ -285,3 +285,40 @@ test('bounded.agent: a part is refused also when one of the two bots changes whi
       );
   }
 });
+
+test('bounded.agent: a part that is at work asks nobody once more when one of the two bots changes while its tool runs', async (t) => {
+  const changes: ['primary' | 'research', Routing, 'refused' | 'goes on'][] = [
+    ['research', { only: OTHER }, 'refused'],
+    ['research', {}, 'refused'],
+    ['primary', { only: OTHER }, 'refused'],
+    // The same sign-in still, or the first bot is free by now.
+    ['research', { only: ITS_BEST }, 'goes on'],
+    ['primary', {}, 'goes on'],
+  ];
+  const x = await delegationLab(t);
+  x.always('primary', () => says('So.'));
+  x.always('research/child', () => says('Rome.'));
+  for (const [bot, routing, what] of changes) {
+    const said = JSON.stringify([bot, routing]);
+    for (const one of ['primary', 'research']) kept(x, one, { only: ONE });
+    x.plays('primary', calls(part('Rome', { bot: 'research' })), says('Started.'));
+    // Its first request has left by then, and what its tool finds would go out with the second one.
+    x.plays('research/child', () => {
+      kept(x, bot, routing);
+      return calls({ name: 'memory', args: { op: 'search', query: 'rome' } });
+    });
+    const before = x.requests('research/child').length;
+    await x.talk(x.chat(), 'Look into Rome.');
+    await x.quiet();
+    const child = x.runs("link = 'spawn'").at(-1);
+    const asked = x.requests('research/child').length - before;
+    assert.equal((await x.results(child?.id ?? '')).length, 1, `${said}: the tool has run`);
+    if (what === 'goes on') assert.deepEqual([child?.state, asked], ['succeeded', 2], said);
+    else
+      assert.deepEqual(
+        [child?.state, child?.stateReason, asked],
+        ['failed', 'provider_not_allowed', 1],
+        said,
+      );
+  }
+});

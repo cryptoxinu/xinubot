@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
 import { type OneCall, askOnce } from '../../tasks/teach/one-call.ts';
 import type { WriterParts } from '../../tasks/teach/writer.ts';
 import { SAID_HEALTH } from '../../tools/labels.ts';
@@ -90,11 +91,13 @@ const isReason = (v: unknown): v is keyof typeof AGAINST =>
   typeof v === 'string' && Object.hasOwn(AGAINST, v);
 const reasonOf = (v: unknown): string => AGAINST[isReason(v) ? v : 'weak'];
 
+/** In SQL: nothing of a number from Apple Health, and nothing that was for one model alone, which never answered (R-736). */
+const MAY_BE_READ = `NOT ${SAID_HEALTH('m')} AND NOT ${FOR_ONE_ELSE}`;
 /** What was said in a message, or in a run with the names of its calls. */
 function casesOf(r: Reader, evidence: readonly string[]): string {
-  const message = r.prepare(`SELECT role, blocks FROM messages m WHERE id = ? AND NOT ${SAID_HEALTH('m')}`);
+  const message = r.prepare(`SELECT role, blocks FROM messages m WHERE id = ? AND ${MAY_BE_READ}`);
   const ofRun = r.prepare(
-    `SELECT role, blocks FROM messages m WHERE run_id = ? AND NOT ${SAID_HEALTH('m')} ORDER BY n LIMIT 20`,
+    `SELECT role, blocks FROM messages m WHERE run_id = ? AND ${MAY_BE_READ} ORDER BY n LIMIT 20`,
   );
   const steps = r.prepare(
     "SELECT tool, operation, status FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n, id LIMIT 40",

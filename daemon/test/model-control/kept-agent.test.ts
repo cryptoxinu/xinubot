@@ -210,6 +210,45 @@ test('named.closed: one whose sign-in is paused is told, also of a company that 
   d.script.check();
 });
 
+/** One more sign-in, with a model whose name holds all words of that of another one. */
+const NEAR = {
+  ...{ id: 'C', label: 'A third key', slug: 'third', wire: 'openai' as const },
+  model: 'grand-1-swift',
+};
+const isToldPaused = async (d: WholeDaemon, name: string, shown: RegExp): Promise<void> => {
+  /** Without what is read for the memory. */
+  const talked = (): string[] =>
+    d.script.seen.flatMap((s) => (nothingToKeep(s) === undefined ? [s.model] : []));
+  const before = talked();
+  assert.equal(await d.ask(await d.thread(), `Use ${name} for this: ${BOAT}`), 'failed');
+  assert.match(lastWords(d), shown);
+  assert.match(lastWords(d), /is paused\. Nobody else was asked/);
+  assert.deepEqual(talked(), before, 'nobody else has answered in its place');
+};
+
+test('named.exact: a paused model of exactly that name is not replaced by one whose name is only like it', async (t) => {
+  const d = await threeModels(t, [by('grand-1'), by('grand-1')], { signIns: [NEAR] });
+  readsWhatWasLeft(d);
+  // Of two that are there the whole name counts.
+  await answered(d, await d.thread(), `Use grand 1 for this: ${BOAT}`);
+  pause(d, ITS_ID);
+  await isToldPaused(d, 'grand 1', /You asked for Grand 1,/);
+  d.store.tx((tx) => tx.prepare('UPDATE accounts SET paused = 0 WHERE id = ?').run([ITS_ID]));
+  pause(d, accountId('C'));
+  await answered(d, await d.thread(), `Use grand 1 for this: ${BOAT}`);
+  d.script.check();
+});
+
+test('named.exact: when no name is the whole one, a model that is there counts more than a paused one, which is told otherwise', async (t) => {
+  const d = await threeModels(t, [by('grand-1-swift')], { signIns: [NEAR] });
+  readsWhatWasLeft(d);
+  pause(d, ITS_ID);
+  await answered(d, await d.thread(), `Use grand for this: ${BOAT}`);
+  pause(d, accountId('C'));
+  await isToldPaused(d, 'grand', /You asked for Grand,/);
+  d.script.check();
+});
+
 test('named.alone: one that is at its limit is asked alone, and the next time the owner reads it at once', async (t) => {
   const d = await threeModels(t, [
     out('grand-1', { code: 'provider_capacity', retryAfterMs: 3_600_000 }),

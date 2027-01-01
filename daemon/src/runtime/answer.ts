@@ -1,6 +1,6 @@
 import type { ErrorBody, ErrorCode } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
-import { type Budget, LeaseLost, type RunContext } from '../engine/types.ts';
+import { type Budget, LeaseLost, type Run, type RunContext } from '../engine/types.ts';
 import { errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Lost } from '../models/errors.ts';
@@ -39,6 +39,8 @@ export interface AnswerParts {
   contexts: Contexts;
   /** L48: counts the pictures of each request that goes out. */
   pictures?: () => Pick<Pictures, 'sent'> | null;
+  /** Why these models may not do this part of the work of a bot that is kept to one agent. Null: nothing is in the way. */
+  astray?: (run: Run, refs: readonly ModelRef[]) => string | null;
 }
 
 export interface Question {
@@ -91,6 +93,7 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   gate.step = { runId: ctx.run.id, stepId };
   gate.refusal = null;
   gate.leaves = null;
+  gate.strayed = null;
   return gate;
 }
 
@@ -189,6 +192,9 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   if (refusal !== null) return failed(body('provider_not_allowed', refusal));
 
   const gate = gateOf(ctx, stepId);
+  // Either of the two bots can be given another agent while a tool runs or a picture is read, so each request is looked
+  // at when it leaves: the next one of the same turn, a second try, and what is asked beside the answer too.
+  gate.astray = (ref) => p.astray?.(run, [ref]) ?? null;
   const pieces = new Pieces();
   const curtain = q.holds === undefined ? null : new Curtain();
   let size: StoredStep['size'];
@@ -231,7 +237,8 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
           ...(lost === undefined ? {} : { lost }),
           ...(paid === undefined ? {} : { paid }),
         };
-        return failed(body(code, detail, retryable, limit), o);
+        const why = code === 'provider_not_allowed' ? gate.strayed : null;
+        return failed(body(code, why ?? detail, retryable, limit), o);
       }
     }
   } catch (e) {

@@ -13,11 +13,16 @@ const DAY =
 /** Numbers, days and months. */
 const COUNTS: ReadonlySet<string> = new Set(FILLER);
 
-/** What the owner wrote or said themself in the talk that began this task and in its own, the newest last. */
+/**
+ * What the owner wrote or said themself in the talk that began this task and in its own, the newest last. The second look
+ * gives these words to a model, so what was said there for another one that never answered is none of them (R-736). The
+ * words of this very task are, whoever does it (R-591).
+ */
 export function ownTexts(c: Case): string[] {
   const threads = new Set([readRun(c.t, c.run.rootId).threadId, c.run.threadId]);
+  const work = [c.run.id, c.run.rootId];
   return [...threads]
-    .flatMap((talk) => theirMessages(c.t, { talk }, { most: MOST_MESSAGES }))
+    .flatMap((talk) => theirMessages(c.t, { talk }, { most: MOST_MESSAGES, work }))
     .map((m) => m.text);
 }
 export const ownText = (c: Case): string => ownTexts(c).join('\n');

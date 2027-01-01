@@ -1,6 +1,8 @@
+import { runsOfOrder } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
+import { declinesOf } from '../runtime/declined.ts';
 import type { Resolver } from './resolver.ts';
 import { type From, SCOPES } from './types.ts';
 
@@ -30,6 +32,24 @@ export function chosenAt(
       width(s) <= width(from) ? changes[s]() : 0,
     ),
   );
+}
+
+/**
+ * Whether the owner has chosen a model for this talk since the order that this run takes up again was turned down. That tap
+ * counts more than who was named for the order, and nothing else does (R-547, R-736).
+ */
+export function isGivenToAnother(r: Reader, { rootId, threadId }: Pick<Run, 'rootId' | 'threadId'>): boolean {
+  const declines = r
+    .prepare(`SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')}`)
+    .all([rootId])
+    .flatMap(({ id }) => declinesOf(r, String(id)).map((d) => d.at));
+  const chosen = r
+    .prepare(
+      `SELECT max(updated_at) AS at FROM model_changes
+       WHERE state = 'applied' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk'`,
+    )
+    .get([threadId])?.['at'];
+  return declines.length > 0 && Number(chosen ?? 0) >= Math.max(...declines);
 }
 
 /** Read by path from the whole, as the value of an entry that is a text alone is no json. */

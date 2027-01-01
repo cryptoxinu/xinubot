@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { loginEnded } from '../../../src/runtime/claude-plan/billing.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
-import { type PlanDaemon, answers, planDaemon, planSignIn } from '../../support/plan-daemon.ts';
+import {
+  type PlanDaemon,
+  type Step,
+  answers,
+  planDaemon,
+  planSignIn,
+  resultOk,
+  say,
+} from '../../support/plan-daemon.ts';
 import { until } from '../../support/model-lab.ts';
 import { accountId } from '../../support/sign-in.ts';
 import { MAKES_ADA, SECOND, madeAda, threadOf } from '../../support/two-models.ts';
@@ -77,19 +85,33 @@ async function partOfAda(d: PlanDaemon, from: string, stepId: string): Promise<R
   return now();
 }
 
-test('kept.plan: a part goes to no other plan that its bot is given while its talk is loaded', async (t) => {
-  const d = await planDaemon(t, [answers('From the plan.')], {
-    ...{ force: false, signIns: [SECOND], native: MAKES_ADA },
-  });
+/** Two plans, a second bot, and a run of the first bot whose parts it does. Both bots are kept to the first plan. */
+async function twoPlans(t: TestContext, steps: Step[]) {
+  const d = await planDaemon(t, steps, { force: false, signIns: [SECOND], native: MAKES_ADA });
   await d.host.need('bots');
   await madeAda(d);
   const mine = planSignIn(d);
   const other = planSignIn(d, { account: accountId('B'), slug: 'other', model: 'second' });
   const leaves = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
   for (const account of [mine, other]) leaves.grant({ account, work: 'all', turnsPerDay: 10 });
-  for (const bot of ['primary', 'ada']) await keep(d, { bot, only: { profile: mine } });
+  const bothToMine = async (): Promise<void> => {
+    for (const bot of ['primary', 'ada']) await keep(d, { bot, only: { profile: mine } });
+  };
+  await bothToMine();
   const root = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   assert.equal(await d.settled(root), 'succeeded', d.lines.slice(-10).join(''));
+  /** What the owner changes while a part is done, and whether it goes on then. */
+  const changes: [JsonObject, 'refused' | 'goes on'][] = [
+    [{ bot: 'primary', only: { profile: other } }, 'refused'],
+    [{ bot: 'ada', only: { profile: other } }, 'refused'],
+    // Still of the agent that the work is kept to.
+    [{ bot: 'ada', only: { profile: mine, provider: 'fake', model: 'main' } }, 'goes on'],
+  ];
+  return { d, mine, other, root, changes, bothToMine };
+}
+
+test('kept.plan: a part goes to no other plan that its bot is given while its talk is loaded', async (t) => {
+  const { d, mine, other, root } = await twoPlans(t, [answers('From the plan.')]);
 
   // Its model is chosen by then, and the plans are looked at once more when its talk is there.
   const sources = d.host.port('promptSources');
@@ -117,5 +139,67 @@ test('kept.plan: a part goes to no other plan that its bot is given while its ta
   assert.equal(meanwhile, null);
   assert.equal(done['state'], 'succeeded', d.lines.slice(-10).join(''));
   assert.equal(sent(d), before + 1);
+  assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
+});
+
+test('kept.plan: a part is not sent when one of the two bots changes while the program starts', async (t) => {
+  const { d, root, changes, bothToMine } = await twoPlans(t, [answers('From the plan.')]);
+  let meanwhile: JsonObject | null = null;
+  const open = d.probe.open.bind(d.probe);
+  d.probe.open = (options) => {
+    const session = open(options);
+    const starts = session.initializationResult.bind(session);
+    // The worker has looked by then, and nothing has been sent.
+    session.initializationResult = async () => {
+      const change = meanwhile;
+      meanwhile = null;
+      if (change !== null) await keep(d, change);
+      return starts();
+    };
+    return session;
+  };
+  const asked = d.script.seen.length;
+  for (const [n, [change, what]] of changes.entries()) {
+    const said = JSON.stringify(change);
+    await bothToMine();
+    const before = sent(d);
+    meanwhile = change;
+    const { state, reason } = await partOfAda(d, root, `stp_part_${n}`);
+    assert.equal(meanwhile, null, `${said}: it was changed while the program started`);
+    if (what === 'goes on') assert.deepEqual([state, sent(d)], ['succeeded', before + 1], said);
+    else assert.deepEqual([state, reason, sent(d)], ['failed', 'provider_not_allowed', before], said);
+  }
+  assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
+});
+
+test('kept.plan: what a tool finds goes to no plan that the work is not kept to any more', async (t) => {
+  let meanwhile: (() => Promise<unknown>) | null = null;
+  const given: string[] = [];
+  const looksUp: Step = async ({ mcpServers }) => {
+    const tools = mcpServers['xinu']?.tools ?? [];
+    const memory = tools.find((x) => x.name === 'memory');
+    assert.ok(memory, tools.map((x) => x.name).join());
+    await meanwhile?.();
+    given.push(JSON.stringify(await memory.handler({ op: 'search', query: 'rome' })));
+    return [say('I have looked.'), resultOk()];
+  };
+  const { d, root, changes, bothToMine } = await twoPlans(t, [answers('From the plan.'), looksUp]);
+  const asked = d.script.seen.length;
+  for (const [n, [change, what]] of changes.entries()) {
+    const said = JSON.stringify(change);
+    await bothToMine();
+    meanwhile = () => keep(d, change);
+    const { state, reason } = await partOfAda(d, root, `stp_part_${n}`);
+    const [last, stops] = [given.at(-1) ?? '', d.probe.sessions.at(-1)?.interrupts ?? 0];
+    if (what === 'goes on') {
+      assert.equal(state, 'succeeded', said);
+      assert.doesNotMatch(last, /provider_not_allowed/, said);
+    } else {
+      assert.deepEqual([state, reason], ['failed', 'provider_not_allowed'], said);
+      assert.match(last, /provider_not_allowed/, `${said}: the program gets nothing of it`);
+      assert.ok(stops > 0, `${said}: and it is stopped`);
+    }
+  }
+  assert.equal(given.length, changes.length);
   assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
 });

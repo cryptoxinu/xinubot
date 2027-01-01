@@ -44,6 +44,8 @@ export interface ToolReport {
   privateWithheld?: true;
   /** Why it was withheld: a training provider (`train`) or a space that forbids this provider (`space`) — for wording (LN-20). */
   withheld?: 'train' | 'space';
+  /** Why this program may not go on with the work (R-736): the result is kept, and it gets none of it. */
+  astray?: string;
 }
 
 /** What the runtime gives the server: the live run context, the executor, the redactor, the train gate, and callbacks. */
@@ -57,6 +59,8 @@ export interface ToolHost {
   mayTrain: boolean;
   /** Whether a result with these labels may go to this provider under the space policy, checked per result (N6). */
   maySee(labels: Labels | undefined): boolean;
+  /** Why this program may not do the work any more, asked after each call: its model is asked again with the result. */
+  astray?(): string | null;
   /** A stable id for this call, made from the run and the running number of the call (ruling 2a). */
   nextCallId(): string;
   onStarted(callId: string, name: string, summary: string): void;
@@ -155,6 +159,19 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
         result: null,
         privateWithheld: true,
         withheld: 'space',
+      });
+      return errorResult('provider_not_allowed');
+    }
+    const astray = host.astray?.() ?? null;
+    if (astray !== null) {
+      host.onFinished({
+        callId,
+        name: tool,
+        outcome: called.code !== undefined ? 'denied' : called.isError === true ? 'error' : 'ok',
+        summary,
+        args: call.args,
+        result: resultOf(called),
+        astray,
       });
       return errorResult('provider_not_allowed');
     }

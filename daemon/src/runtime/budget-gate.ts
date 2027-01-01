@@ -14,6 +14,9 @@ export class BudgetGate implements AttemptGate {
   refusal: Refusal | null = null;
   /** Told of every request of this step that goes out, the second try as well. */
   leaves: (() => void) | null = null;
+  /** Why this model may not do the work of this run any more, and the last time that this was so (R-736). */
+  astray: ((ref: ModelRef) => string | null) | null = null;
+  strayed: string | null = null;
 
   constructor(budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>) {
     this.#budget = budget;
@@ -37,6 +40,10 @@ export class BudgetGate implements AttemptGate {
     this.#tickets.set(r.id, { ref, requestBytes });
     this.leaves?.();
     return Promise.resolve(r.id);
+  }
+  leaving(ref: ModelRef): void {
+    this.strayed = this.astray?.(ref) ?? null;
+    if (this.strayed !== null) throw new XinuError('provider_not_allowed', this.strayed);
   }
   // Async, so that what the budget throws reaches the client as a settlement that failed.
   async after(ticket: string, r: Bill | null): Promise<void> {
