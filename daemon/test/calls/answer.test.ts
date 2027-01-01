@@ -532,15 +532,22 @@ for (const kind of ['appointment', 'move'] as const)
     x.line.thinks = () => ({});
     await x.rings();
     await x.free();
-    // The calendar does it, and its answer does not come.
+    // The last look before the write hangs. A stop closes every connection that is open, so this look is asked again while
+    // the caller hears a goodbye, and only then the write goes out. The calendar does it, and its answer does not come.
     let goOn = (): void => undefined;
     const held = new Promise<void>((resolve) => {
       goOn = resolve;
     });
-    let isDone = false;
+    let isLooking = false;
+    let written = 0;
+    x.calendars.before = () => {
+      if (isLooking || states(x.d)[0] !== 'making') return Promise.resolve();
+      isLooking = true;
+      return held;
+    };
     x.calendars.after = (one) => {
       if (one.method === 'GET' || !/\/events/.test(one.path)) return Promise.resolve();
-      isDone = true;
+      written += 1;
       return held;
     };
     const wish =
@@ -552,8 +559,10 @@ for (const kind of ['appointment', 'move'] as const)
         ? `This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we move it?`
         : 'The first one, please.',
     );
-    await until('the calendar has done it', () => isDone);
+    await until('it is about to be written', () => isLooking);
+    assert.equal(written, 0);
     await x.d.stop();
+    assert.equal(written, 1, 'it was written while the daemon stopped');
     assert.ok(!x.d.lines.some((l) => l.includes('stop.failed')), 'nothing was left behind');
     assert.deepEqual(states(x.d), ['making']);
 
