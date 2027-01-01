@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Calls } from '../../src/connections/calls.ts';
+import { Calls, Ended } from '../../src/connections/calls.ts';
+import type { Parts } from '../../src/connections/parts.ts';
 import { rowOf } from '../../src/connections/rows.ts';
+import { Connections, type SignInParts } from '../../src/connections/service.ts';
 import type { Credentials } from '../../src/connections/types.ts';
+import { AccountWork, WasStopped } from '../../src/connectors/shared/account-work.ts';
 import { connectionsStart, over } from '../support/connections-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { confirm, setting, stage } from '../support/policy-changes.ts';
@@ -67,7 +70,68 @@ test('stop.calls: when the daemon stops, what runs for an account is ended, and 
 
   const calls = new Calls(() => assert.fail('there is nothing to log'));
   calls.end();
-  assert.equal(await calls.run(['an account'], (signal) => Promise.resolve(signal.aborted)), true);
+  let wasCalled = false;
+  const late = calls.run(['an account'], () => {
+    wasCalled = true;
+    return Promise.resolve();
+  });
+  await assert.rejects(late, { code: 'paused' });
+  assert.equal(wasCalled, false);
+});
+
+test('stop.calls: after the stop no credentials are read and no connector is called, also by what was under way', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.add('lists');
+  const read = Promise.withResolvers<Credentials>();
+  const secret: Credentials = {
+    token: () => Promise.resolve('the token'),
+    entry: () => 'the key',
+    claims: () => null,
+  };
+  const met: string[] = [];
+  const access = {
+    credentials: () => {
+      met.push('read');
+      return read.promise;
+    },
+  };
+  const calls = new Calls(() => assert.fail('there is nothing to log'));
+  const port = new Connections(
+    { clock: x.clock, store: () => x.f.store } as unknown as Parts,
+    { access, calls } as unknown as SignInParts,
+  );
+  const use = (): Promise<void> =>
+    port.use(v.id, 'personal', () => {
+      met.push('called');
+      return Promise.resolve();
+    });
+  // This one waits for the Keychain when the stop comes.
+  const underWay = assert.rejects(use(), { code: 'paused' });
+  await until('the credentials are asked for', () => met.length === 1);
+  calls.end();
+  read.resolve(secret);
+  await underWay;
+  assert.deepEqual(met, ['read']);
+  await assert.rejects(use(), { code: 'paused' });
+  assert.deepEqual(met, ['read']);
+});
+
+test('stop.calls: a connector is told of work that was ended before it began as of any that was stopped', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.add('lists');
+  const work = new AccountWork({
+    ...{ clock: x.clock, store: () => x.f.store ?? assert.fail('it is not open') },
+    connections: () => ({
+      use: () => Promise.reject(new Ended()),
+      reportFailure: () => assert.fail('the service has not failed'),
+      noteSync: () => assert.fail('nothing was read'),
+    }),
+  });
+  const a = x.read((r) => rowOf(r, v.id));
+  await assert.rejects(
+    work.at(a, () => Promise.resolve()),
+    WasStopped,
+  );
 });
 
 test('identity.binding: work that was looked at for one account gets nothing of the next', async (t) => {

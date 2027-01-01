@@ -213,7 +213,8 @@ export interface ConnectionDescriptor {
    * alone. Whoever fetches a key for `proof` or `health` has these first, by `beginning`.
    */
   begins?(a: Account): Questions;
-  catchUp?(a: Account): Promise<void>;
+  /** `signal`: ends with a pause, a removal and a stop of the daemon. */
+  catchUp?(a: Account, signal: AbortSignal): Promise<void>;
   /**
    * In the transaction in which this account becomes another person's, or in which nobody can tell whose it is: what the
    * owner has allowed for it alone ends.

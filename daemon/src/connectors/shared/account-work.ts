@@ -1,4 +1,5 @@
 import type { Reader } from '../../engine/rows.ts';
+import { Ended } from '../../connections/calls.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
 import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
@@ -79,7 +80,9 @@ export class AccountWork {
           o.signIn ?? o.binding,
         );
       } catch (e) {
-        if (under.signal?.aborted === true && o.signal?.aborted !== true) throw new WasStopped();
+        // It can have been ended before the work began.
+        const wasEnded = under.signal?.aborted === true || e instanceof Ended;
+        if (wasEnded && o.signal?.aborted !== true) throw new WasStopped();
         throw e;
       }
     };

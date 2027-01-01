@@ -89,8 +89,8 @@ export function commonOf(
     },
     health: (_a, c) => healthOf(() => backend.calendars(c)),
     /** Whose calendar it is, for whoever has to know the owner among those who are invited. */
-    async catchUp(a) {
-      const address = await p.calendar.at(a, (b, c) => b.me(c));
+    async catchUp(a, signal) {
+      const address = await p.calendar.at(a, (b, c) => b.me(c), { signal });
       p.store().tx((t) => {
         const now = findRow(t, a.id);
         if (now === null || now.state === 'removing' || now.config['address'] === address) return;

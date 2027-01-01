@@ -175,7 +175,7 @@ function common(
       }
     },
     /** After a sign-in and after a pause. Whoever waits for new mail goes on by themself. */
-    catchUp: (a) => readAddress(p, a),
+    catchUp: (a, signal) => readAddress(p, a, signal),
     otherPerson: (t, a) => endSwitches(t, a, 'person'),
   };
 }

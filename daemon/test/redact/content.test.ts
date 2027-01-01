@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { CONTENT, FORM, WHOLE, inContent } from '../../src/redact/content.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import type { Opening } from '../../src/runtime/session.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import type { StoredCall, StoredResult } from '../../src/tools/stored.ts';
@@ -149,6 +150,35 @@ test('content.steps: the same for what a run keeps of its steps', () => {
   assert.deepEqual(seen(OPENING, { notes: 'x' }), said(OPENING));
   const result = { stands: 'x', full: 'a', code: 'conflict' };
   assert.deepEqual(seen(RESULT, result), said(RESULT));
+});
+
+test('content.left: beside the words of a call only the names of what its tool forgets stay, and all below is read', () => {
+  const visitor = { text: () => 'GONE', key: (s: string) => s };
+  const nested = { id: 'x_1', text: 'The code of the shed', name: 'The shed' };
+  const read = { id: 'x_1', text: 'GONE', name: 'GONE' };
+  const call = { name: 'post', operation: 'send', args: {} };
+  assert.deepEqual(inContent({ ...call, left: ['code', nested, [nested]] }, visitor), {
+    ...call,
+    left: ['code', read, [read]],
+  });
+  assert.deepEqual(inContent({ ...call, left: nested }, visitor), { ...call, left: read });
+  // What a program answers can have both fields too, and is no call.
+  assert.deepEqual(inContent({ args: {}, left: nested }, visitor), { args: {}, left: read });
+  assert.deepEqual(inContent({ args: {}, left: ['The code'] }, visitor), { args: {}, left: ['GONE'] });
+  assert.deepEqual(inContent({ args: {}, left: 'The code' }, visitor), { args: {}, left: 'GONE' });
+});
+
+test('content.left: a value that the vault withholds does not stay in a result that has the fields of a call', () => {
+  const redactor = new PatternRedactor();
+  redactor.withhold({
+    threads: ['thr_a'],
+    swaps: [{ words: '4471', standIn: '[vault: Shed]', item: 'itm_1' }],
+  });
+  const result: Json = { args: {}, operation: 'read', left: [{ text: 'use 4471', name: 'shed 4471' }] };
+  assert.deepEqual(redactor.withoutWithheld(result, { thread: 'thr_a' }), {
+    ...{ args: {}, operation: 'read' },
+    left: [{ text: 'use [vault: Shed]', name: 'shed [vault: Shed]' }],
+  });
 });
 
 test('content.house: the descriptions of a proposed rule are read but its version stays', () => {

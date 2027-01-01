@@ -197,7 +197,7 @@ export function telegramDescriptor(p: DescriptorParts): ConnectionDescriptor {
       if (reason !== 'key_rejected') poller.begin(a.id, tokenOf(c));
       return reason;
     },
-    catchUp: (a) => poller.start(a),
+    catchUp: (a, signal) => poller.start(a, signal),
     waits: (r: Reader, a: Account): string | null =>
       isSigned(r, a.id) ? null : p.changes().offered(r, aboutOf(a.id)),
     async stop(a): Promise<void> {

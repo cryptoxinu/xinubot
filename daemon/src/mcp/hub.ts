@@ -481,12 +481,11 @@ export class McpHub implements DeferredSource, HubPart {
       throw new ConnectionError('server_unreachable');
   }
 
-  async catchUp(s: Server): Promise<void> {
+  async catchUp(s: Server, ends: AbortSignal): Promise<void> {
     // A sign-in has just read the list. A pause and a stop have marked it as old.
     if (!this.#mayRead(s) || !this.#p.lists.isStale(s.server)) return;
-    await this.#p
-      .connections()
-      .use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), this.#end.signal);
+    const end = AbortSignal.any([this.#end.signal, ends]);
+    await this.#p.connections().use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), end);
   }
   async #refresh(s: Server, c: Credentials, signal: AbortSignal): Promise<void> {
     const { reach, lists } = this.#p;
