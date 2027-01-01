@@ -5008,6 +5008,59 @@ export interface NewBotAnswer {
   proposal: ProposalRecord;
 }
 
+export interface SharedBotSkill {
+  name: string;
+  text: string;
+}
+
+/** when: in plain words. It is off until the owner switches it on with a signature of its own. */
+export interface SharedBotRoutine {
+  name: string;
+  when: string;
+  prompt: string;
+}
+
+/** All that a shared bot holds, as somebody reads it before they send or add it. model: a name alone, which nothing sets. */
+export interface SharedBot {
+  name: string;
+  role: string;
+  look: BotLook;
+  instructions: string;
+  model?: string;
+  starters: string[];
+  tools: string[];
+  skills: SharedBotSkill[];
+  routines: SharedBotRoutine[];
+}
+
+/** link holds the whole bot, and is missing for one that is too large for it. file holds the same. leftOut says in plain words what stays here. */
+export interface BotShareAnswer {
+  bot: SharedBot;
+  link?: string;
+  webLink?: string;
+  file: string;
+  fileName: string;
+  leftOut: string[];
+}
+
+/** text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept. */
+export interface SharedBotPreviewRequest {
+  text: string;
+}
+
+export interface SharedBotPreviewAnswer {
+  bot: SharedBot;
+  warnings: string[];
+}
+
+/** name: in the place of its own. Without one, a name that another bot has gets a number. */
+export interface SharedBotAddRequest {
+  clientOpId: ClientOpId;
+  text: string;
+  name?: string;
+  spaces: Slug[];
+}
+
 /** A text of null removes the file. */
 export interface FileEditRequest {
   clientOpId: ClientOpId;
@@ -11390,6 +11443,13 @@ export interface ReceivedTypes {
   "NewBotLook": NewBotLook;
   "NewBotRequest": NewBotRequest;
   "NewBotAnswer": NewBotAnswer;
+  "SharedBotSkill": SharedBotSkill;
+  "SharedBotRoutine": SharedBotRoutine;
+  "SharedBot": SharedBot;
+  "BotShareAnswer": BotShareAnswer;
+  "SharedBotPreviewRequest": SharedBotPreviewRequest;
+  "SharedBotPreviewAnswer": SharedBotPreviewAnswer;
+  "SharedBotAddRequest": SharedBotAddRequest;
   "FileEditRequest": FileEditRequest;
   "FileEditAnswer": FileEditAnswer;
   "ArchiveRequest": ArchiveRequest;

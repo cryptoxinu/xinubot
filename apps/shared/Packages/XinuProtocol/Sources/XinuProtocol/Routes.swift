@@ -4375,6 +4375,107 @@ public struct NewBotAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct SharedBotSkill: Codable, Sendable, Equatable {
+  public var name: String
+  public var text: String
+
+  public init(name: String, text: String) {
+    self.name = name
+    self.text = text
+  }
+}
+
+/// when: in plain words. It is off until the owner switches it on with a signature of its own.
+public struct SharedBotRoutine: Codable, Sendable, Equatable {
+  public var name: String
+  public var when: String
+  public var prompt: String
+
+  public init(name: String, when: String, prompt: String) {
+    self.name = name
+    self.when = when
+    self.prompt = prompt
+  }
+}
+
+/// All that a shared bot holds, as somebody reads it before they send or add it. model: a name alone, which nothing sets.
+public struct SharedBot: Codable, Sendable, Equatable {
+  public var name: String
+  public var role: String
+  public var look: BotLook
+  public var instructions: String
+  public var model: String?
+  public var starters: [String]
+  public var tools: [String]
+  public var skills: [SharedBotSkill]
+  public var routines: [SharedBotRoutine]
+
+  public init(name: String, role: String, look: BotLook, instructions: String, model: String? = nil, starters: [String], tools: [String], skills: [SharedBotSkill], routines: [SharedBotRoutine]) {
+    self.name = name
+    self.role = role
+    self.look = look
+    self.instructions = instructions
+    self.model = model
+    self.starters = starters
+    self.tools = tools
+    self.skills = skills
+    self.routines = routines
+  }
+}
+
+/// link holds the whole bot, and is missing for one that is too large for it. file holds the same. leftOut says in plain words what stays here.
+public struct BotShareAnswer: Codable, Sendable, Equatable {
+  public var bot: SharedBot
+  public var link: String?
+  public var webLink: String?
+  public var file: String
+  public var fileName: String
+  public var leftOut: [String]
+
+  public init(bot: SharedBot, link: String? = nil, webLink: String? = nil, file: String, fileName: String, leftOut: [String]) {
+    self.bot = bot
+    self.link = link
+    self.webLink = webLink
+    self.file = file
+    self.fileName = fileName
+    self.leftOut = leftOut
+  }
+}
+
+/// text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept.
+public struct SharedBotPreviewRequest: Codable, Sendable, Equatable {
+  public var text: String
+
+  public init(text: String) {
+    self.text = text
+  }
+}
+
+public struct SharedBotPreviewAnswer: Codable, Sendable, Equatable {
+  public var bot: SharedBot
+  public var warnings: [String]
+
+  public init(bot: SharedBot, warnings: [String]) {
+    self.bot = bot
+    self.warnings = warnings
+  }
+}
+
+/// name: in the place of its own. Without one, a name that another bot has gets a number.
+public struct SharedBotAddRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var text: String
+  public var name: String?
+  public var spaces: [Slug]
+
+  public init(clientOpId: ClientOpId, text: String, name: String? = nil, spaces: [Slug]) {
+    self.clientOpId = clientOpId
+    self.text = text
+    self.name = name
+    self.spaces = spaces
+  }
+}
+
 /// A text of null removes the file.
 public struct FileEditRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -15034,6 +15135,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/starters", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/bot-pictures", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/bots/{slug}/share", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/shared-bots/preview", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/shared-bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/files", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/archive", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),

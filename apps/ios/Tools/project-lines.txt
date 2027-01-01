@@ -413,8 +413,29 @@ revealArchiveInOrganizer = "YES">
 <string>dev.example.xinubot</string>
 <key>CFBundleURLSchemes</key>
 <string>xinubot</string>
+<string>xinu</string>
 </array>
 </dict>
+# A shared bot: its file and its kind.
+<key>CFBundleDocumentTypes</key>
+<key>CFBundleTypeName</key>
+<string>Shared bot</string>
+<key>CFBundleTypeRole</key>
+<string>Viewer</string>
+<key>LSHandlerRank</key>
+<string>Owner</string>
+<key>LSItemContentTypes</key>
+<string>dev.example.xinubot.bot</string>
+<key>LSSupportsOpeningDocumentsInPlace</key>
+<false/>
+<key>UTExportedTypeDeclarations</key>
+<key>UTTypeConformsTo</key>
+<string>public.json</string>
+<key>UTTypeDescription</key>
+<string>Shared bot of Xinu Bot</string>
+<key>UTTypeIdentifier</key>
+<key>UTTypeTagSpecification</key>
+<key>public.filename-extension</key>
 <key>CFBundleVersion</key>
 <string>$(CURRENT_PROJECT_VERSION)</string>
 <key>NSAlarmKitUsageDescription</key>

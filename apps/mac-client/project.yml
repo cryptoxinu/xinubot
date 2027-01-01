@@ -68,7 +68,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
-            CFBundleURLSchemes: [xinubot]
+            # `xinu` is only for the link of a bot that somebody shared.
+            CFBundleURLSchemes: [xinubot, xinu]
         # The sign of the host on the home network, for a direct way without a relay.
         NSBonjourServices: [_xinu-link._udp]
         # Files on the Dock icon go into the quick question. With the rank "None" the system never opens a file with this
@@ -78,12 +79,22 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: None
             LSItemContentTypes: [public.data]
+          # A bot that somebody shared, which opens with a look at it. Nothing is added by that.
+          - CFBundleTypeName: Shared bot
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [dev.example.xinubot.bot]
         # A bot that is dragged to another place in the sidebar. It conforms to nothing, so that no other app takes it.
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: dev.example.xinubot.dragged-bot
             UTTypeDescription: Bot of Xinu Bot
             UTTypeConformsTo: []
             UTTypeTagSpecification: {}
+          - UTTypeIdentifier: dev.example.xinubot.bot
+            UTTypeDescription: Shared bot of Xinu Bot
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [xinubot]
         # The words that are selected in another app go into the quick question. Nothing comes back.
         NSServices:
           - NSMenuItem: { default: Ask Xinu Bot }
