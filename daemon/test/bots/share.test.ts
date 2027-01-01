@@ -77,8 +77,9 @@ test('share.journey: a bot is made, shared, looked at, added by its link and sig
   const sender = await botsStart(t);
   await airfare(sender);
   const out = await share(sender);
-  assert.ok(out.link?.startsWith('xinu://share/bot/'));
-  assert.match(out.link, /^[\x21-\x7e]+$/);
+  const { link = '' } = out;
+  assert.ok(link.startsWith('xinu://share/bot/'));
+  assert.match(link, /^[\x21-\x7e]+$/);
   assert.equal(out.fileName, 'Airfare Searcher.xinubot');
   assert.deepEqual(
     [out.bot.name, out.bot.role, out.bot.instructions, out.bot.look],
@@ -98,7 +99,7 @@ test('share.journey: a bot is made, shared, looked at, added by its link and sig
     count(b, 'SELECT count(*) AS n FROM proposals'),
     count(b, 'SELECT count(*) AS n FROM events'),
   ];
-  const seen = await preview(b, `Look at this one!\n${out.link}\nIt is good.`);
+  const seen = await preview(b, `Look at this one!\n${link}\nIt is good.`);
   assert.deepEqual(seen.bot, out.bot, 'what was shown to the one is shown to the other');
   assert.deepEqual(seen.warnings, [
     'Somebody else wrote this bot. Read what it is told before you add it.',
@@ -117,7 +118,7 @@ test('share.journey: a bot is made, shared, looked at, added by its link and sig
     'a look changes nothing',
   );
 
-  const { slug, proposal } = await add(b, out.link);
+  const { slug, proposal } = await add(b, link);
   assert.deepEqual(
     [slug, proposal.kind, proposal.origin, proposal.tainted, proposal.state],
     ['airfare-searcher', 'recipe', 'imported', true, 'open'],

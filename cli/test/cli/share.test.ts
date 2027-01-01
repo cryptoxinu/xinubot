@@ -52,8 +52,8 @@ test('cli.share: a link goes out with one command and comes in with another, and
 
   const fromFile = await xinu.run(['import', '--json'], String(all?.['file']));
   assert.equal(fromFile.exit, 0, fromFile.err);
-  const [answer] = fromFile.json as unknown as NewBotAnswer[];
-  await sign(answer?.proposal ?? assert.fail('there is no proposal'));
+  const [answer = assert.fail('there is no answer')] = fromFile.json as unknown as NewBotAnswer[];
+  await sign(answer.proposal);
   const { bots } = (await d.phone.call('GET', '/bots')) as unknown as { bots: { slug: string }[] };
   assert.ok(bots.some((b) => b.slug === answer.slug));
 
