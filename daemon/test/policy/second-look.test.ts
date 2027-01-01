@@ -135,7 +135,7 @@ test('look.named: words that were for one model alone, which never answered, are
   const NOON = 'Tell Ann that I come at noon.';
   /** The run has written down that its message was for that one (R-736). */
   const named = (runId: string): void =>
-    p.tx((tx) =>
+    void p.tx((tx) =>
       tx
         .prepare(
           'UPDATE runs SET named = (SELECT json_group_array(id) FROM messages WHERE run_id = ?1) WHERE id = ?1',
