@@ -371,6 +371,37 @@ test('policy.owner: a title and a last name mean nobody whose card has not that 
   assert.equal(await go('Ms. Solberg', 'ingrid@example.com'), 'block order.which', 'two of them');
 });
 
+test('policy.owner: a last name that stands there with two titles is a question, whichever comes first', async (t) => {
+  const { person, to, judge } = await lab(t);
+  const [tom, dana] = ['tom.reed@example.com', 'dana@example.com'];
+  const go = async (words: string, address: string, quoted: string): Promise<string> => {
+    const d = await judge(words, to(address), yes(quoted));
+    return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
+  };
+  const both = [
+    'Mr. Reed called. Tell Mrs. Reed that my son is ill.',
+    'Mrs. Reed called. Tell Mr. Reed that my son is ill.',
+  ];
+  person('Mr. Tom Reed', [tom]);
+  for (const words of both)
+    assert.match(await go(words, tom, 'Reed'), /^ask/, `only one of them is known: ${words}`);
+  person('Mrs. Dana Reed', [dana]);
+  for (const words of both)
+    for (const address of [tom, dana])
+      assert.equal(await go(words, address, 'Reed'), 'block order.which', `${address}: ${words}`);
+  // The reader gives the title too, and then it is clear.
+  const [first = ''] = both;
+  assert.match(await go(first, dana, 'Mrs. Reed'), /^allow/);
+  assert.match(await go(first, tom, 'Mrs. Reed'), /^ask/);
+  // One of them without a title is another one as well.
+  const named = 'Tell Tom Reed that Mrs. Reed called';
+  assert.equal(await go(named, dana, 'Reed'), 'block order.which');
+  assert.match(await go(named, tom, 'Tom Reed'), /^allow/);
+  // The same one twice is no question.
+  const weiss = 'praxis@weiss.example';
+  assert.match(await go('Dr. Weiss wrote. Tell Weiss that ten is fine', weiss, 'Weiss'), /^allow/);
+});
+
 test('policy.owner: two of one name are one question that names both, and a card only after it', async (t) => {
   const { p, model, to } = await lab(t);
   const thread = p.thread();

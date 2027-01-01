@@ -114,12 +114,19 @@ export class Whom {
 
   /**
    * Everybody for whom these words of the owner can stand. One: it is they. More: only the owner knows. `text`: all that they
-   * said, as a reader can quote "Reed" out of "Mrs. Reed".
+   * said, as a reader can quote "Reed" out of "Mrs. Reed". Nobody: also where "Mr. Reed" and "Mrs. Reed" stand there and only
+   * one of them is known, for the quote does not say which of the two gets it.
    */
   meantBy(words: string, text = ''): Meant[] {
-    const said = withTitle(words, text);
-    const named = this.#named(said);
-    return onceEach(named.length > 0 ? named : this.#related(said));
+    const titles = titlesBefore(words, text);
+    const found = titles.map((title) => {
+      const said = `${title} ${words}`.trim();
+      const named = this.#named(said);
+      return named.length > 0 ? named : this.#related(said);
+    });
+    const all = onceEach(found.flat());
+    const isClear = titles.filter((x) => x !== '').length < 2 && found.every((x) => x.length > 0);
+    return all.length > 1 || isClear ? all : [];
   }
   /** Where nobody has the last name that they gave: whoever has the first name. The owner has not named them. */
   nearTo(words: string): Meant[] {
@@ -177,7 +184,7 @@ export class Whom {
       if (subject.toLowerCase() === 'owner') return isCalled(key, said) ? [value] : [];
       const tells = ['relation', 'role'].includes(predicateOf(key)?.slug ?? '');
       // "Husband of Mrs. Reed" is not Mrs. Reed.
-      const isTitled = titleOf(withTitle(words, value)) !== '';
+      const isTitled = titleOf(words) !== '' || titlesBefore(words, value).some((x) => x !== '');
       return tells && holds(value, said) && !isTitled && !OVER.test(value.toLowerCase()) ? [subject] : [];
     });
     return [...new Set(names.flatMap((n) => this.#named(n)))];
@@ -208,12 +215,16 @@ const groupIn = (said: string): string =>
 /** "mrs" of "Mrs. Reed". Empty where there is none. */
 const titleOf = (name: string): string => plain(TITLE.exec(name.trim())?.[0] ?? '');
 const isTitle = (word: string): boolean => titleOf(`${word} x`) !== '';
-/** The words with the title that stands before them anywhere in the text. "I miss Anna" has none. */
-function withTitle(words: string, text: string): string {
+/** Each title that stands before these words in the text, and '' where they have none there, as in "I miss Anna". */
+function titlesBefore(words: string, text: string): string[] {
   const all = plain(text.replaceAll(/\bmiss\b/g, '|')).split(' ');
   const part = plain(words).split(' ');
-  const title = all.find((w, i) => isTitle(w) && part.every((x, k) => all[i + 1 + k] === x));
-  return title === undefined ? words : `${title} ${words.trim()}`;
+  const titles = all.flatMap((_, i) => {
+    if (!part.every((x, k) => all[i + k] === x)) return [];
+    const before = all[i - 1] ?? '';
+    return [isTitle(before) ? before : ''];
+  });
+  return titles.length === 0 ? [''] : [...new Set(titles)];
 }
 const firstOf = (name: string): string => plain(name.replace(TITLE, '')).split(' ')[0] ?? '';
 const isFirstNameIn = (e: Known, around: string): boolean =>
