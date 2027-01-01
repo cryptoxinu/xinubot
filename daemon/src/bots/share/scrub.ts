@@ -22,10 +22,15 @@ export const isOnlyGaps = (text: string): boolean =>
 /** Folders that are of a disk wherever they stand, in the address of a page too. */
 const ROOTS =
   'Users|home|Volumes|private|var|tmp|opt|etc|root|run|usr|mnt|media|srv|Library|Applications|System';
-/** More words of a path with blanks in it: up to its next slash, or up to a name with an ending. */
-const MORE = String.raw`(?: (?:[^\n"'\x60<>|/\\.,;:]{0,40}[/\\][^\s"'\x60<>|,;)\]}]*|(?:[^\s/"'\x60.,;:]{1,40} ){0,4}[^\s/"'\x60.,;:]{1,40}\.[A-Za-z0-9]{1,5}\b))*`;
-/** The rest of a path behind its first folder. */
-const REST = String.raw`(?:\\ |[^\s"'\x60<>|,;)\]}])*${MORE}`;
+/** What ends a name in a text, and is a part of it when a shell has put a stroke before it, as in `My\ trips`. */
+const ESCAPED = String.raw`\\[ '),;\]}]`;
+/**
+ * The rest of a path behind its first folder, of these signs. More words with blanks between them are of it too: up to the next
+ * slash, or up to a name with an ending.
+ */
+const rest = (sign: string): string =>
+  String.raw`${sign}*(?: (?:[^\n"'\x60<>|/\\.,;:]{0,40}[/\\]${sign}*|(?:[^\s/"'\x60.,;:]{1,40} ){0,4}[^\s/"'\x60.,;:]{1,40}\.[A-Za-z0-9]{1,5}\b))*`;
+const REST = rest(String.raw`(?:${ESCAPED}|[^\s"'\x60<>|,;)\]}])`);
 /** The places on a Mac, a Linux and a Windows that name somebody or their disk, with what follows. */
 const PATH = new RegExp(
   String.raw`(?:(?:file|smb|afp|nfs|cifs):\/\/|(?<![\p{L}\p{N}_/~])(?:\/(?:${ROOTS})(?=\/)|~[\w.-]{0,40}(?=\/)|\$\{?HOME\}?(?=\/)|%\w{1,40}%(?=\\)|[A-Za-z]:(?=\\|\/[^\s/])|\\\\(?=[\w.-]{1,80}\\)))${REST}`,
@@ -35,10 +40,10 @@ const PATH = new RegExp(
 const NAME = String.raw`[^\s/"'\x60<>|,;)\]}]`;
 /**
  * Any other path from the root of a disk, as no list knows each of them: two names, each behind a slash, with no word before
- * them. The address of a page holds such names too, so it is found first, and stays.
+ * them. The address of a page holds such names too, so it is found first, and stays, with the values behind one that is gone.
  */
 const ANY_PATH = new RegExp(
-  String.raw`https?:\/\/(?:\([^\s()"'\x60<>]*\)|\[[^\s[\]"'\x60<>]*\]|[^\s"'\x60<>|,;()[\]])+|(?<![\p{L}\p{N}_/~])(?:\/|(?<!:)\/{2,})${NAME}{1,255}(?=\/${NAME})${REST}`,
+  String.raw`https?:\/\/(?:\(left out\)(?=&)|\([^\s()"'\x60<>]*\)|\[[^\s[\]"'\x60<>]*\]|[^\s"'\x60<>|,;()[\]])+|(?<![\p{L}\p{N}_/~])(?:\/|(?<!:)\/{2,})(?:${ESCAPED}|${NAME}){1,255}(?=\/${NAME})${REST}`,
   'giu',
 );
 const PAGE = /^https?:/i;
@@ -59,14 +64,18 @@ const QUOTED_PATH = new RegExp(
 );
 /** A slash, as it stands in the address of a page too, where it can be written as a number, and that more than once. */
 const SLASH = String.raw`(?:[/\\]|%(?:25)*(?:2F|5C))`;
-/** The first folder of a value: it ends where the next value begins, as in `?next=/home&from=/fares`. */
-const FIRST = String.raw`(?:[^\s/"'\x60<>|,;)\]}?&#]|&(?![^\s=&/]{0,60}=))`;
+/** A sign of a name that is no begin of the next value, as in `?next=/home&from=/fares`. */
+const AND = String.raw`&(?![^\s=&/]{0,60}=)`;
+/** The first folder of a value. */
+const FIRST = String.raw`(?:${ESCAPED}|[^\s/"'\x60<>|,;)\]}?&#]|${AND})`;
+/** The rest of a value, up to the next one or up to the mark of a place in the page. Behind such a mark no slash follows. */
+const VALUE_REST = rest(String.raw`(?:${ESCAPED}|[^\s"'\x60<>|,;)\]}&#]|${AND}|#(?=[^\s=&#/]{0,60}\/))`);
 /**
  * A path that the address of a page is asked with, as in `?file=`. The names of the page itself stay. Nothing tells a folder
  * of the owner from a part of the page here, so a value goes as soon as it has two names, each behind a slash.
  */
 const ASKED_PATH = new RegExp(
-  String.raw`(?<=[?&#]\S{0,2000}(?:=|%(?:25)*3D))(?:(?:(?:file|smb|afp|nfs|cifs|[a-z])(?::|%(?:25)*3A)|(?:~|%(?:25)*7E)[\w.-]{0,40})${SLASH}+|${SLASH}+${FIRST}{1,255}?${SLASH}+)${NAME}${REST}`,
+  String.raw`(?<=[?&#]\S{0,2000}(?:=|%(?:25)*3D))(?:(?:(?:file|smb|afp|nfs|cifs|[a-z])(?::|%(?:25)*3A)|(?:~|%(?:25)*7E)[\w.-]{0,40})${SLASH}+|${SLASH}+${FIRST}{1,255}?${SLASH}+)${NAME}${VALUE_REST}`,
   'giu',
 );
 /** Places where whoever has the address has the file, the calendar or the chat. */
@@ -85,8 +94,8 @@ const KINDS: readonly [Private, RegExp][] = [
   ['vault', STAND_INS],
   ['private_link', PRIVATE_LINK],
   ['path', QUOTED_PATH],
-  ['path', PATH],
   ['path', ASKED_PATH],
+  ['path', PATH],
   ['path', ANY_PATH],
   ['id', ID],
   ['address', AT_HOME],

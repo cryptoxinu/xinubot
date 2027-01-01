@@ -314,6 +314,25 @@ test('share_scrub: what is private goes by its form, and the same text stays the
       `https://example.com/?u=${encodeURIComponent(`https://example.org/?file=${at('projects', 'plan')}`)}`,
       'https://example.com/?u=https%3A%2F%2Fexample.org%2F%3Ffile%3D(left out)',
     ],
+    [`Open ${at('Project\\ Files', 'plan.pdf')} now`, 'Open (left out) now'],
+    [`Open ${at('My\\ Project\\ Files', "Ann\\'s\\ trips", 'plan.pdf')} now`, 'Open (left out) now'],
+    // What the page is asked with behind a path stays.
+    ...[
+      at('projects', 'customer', 'plan.pdf'),
+      at('projects', 'Smith&Sons', 'plan.pdf'),
+      at('projects', 'My trips', 'plan.pdf'),
+      at('Project\\ Files', 'plan.pdf'),
+      at('Users', 'example', 'plan.pdf'),
+    ].flatMap((path): [string, string][] =>
+      ['&next=/home', '&next=/home&from=/fares&u=https://example.org/c/d', '#top'].map((more) => [
+        `https://example.com/?file=${path}${more}`,
+        `https://example.com/?file=(left out)${more}`,
+      ]),
+    ),
+    [
+      `https://example.com/?file=${at('projects', 'plan')}&also=${at('data', 'plan')}&n=1`,
+      'https://example.com/?file=(left out)&also=(left out)&n=1',
+    ],
     // Nothing tells this one from a folder, so it goes too.
     [
       '[The fares](https://example.org/a/b?next=/d/e#/f/g)',
