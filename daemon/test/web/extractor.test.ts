@@ -16,6 +16,7 @@ import { pdfOf } from '../support/hostile-pages.ts';
 import { linkedCheckout } from '../support/linked-checkout.ts';
 import { onEnd } from '../support/on-end.ts';
 import { LONG, open, task } from '../support/pages.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { webLab } from '../support/web-lab.ts';
 import { onMac } from '../../../tools/src/skips.ts';
 
@@ -189,6 +190,9 @@ test('extractor.sandbox: in a copy of a checkout it may read the packages where 
   assert.ok(rules.includes(`(allow file-read* (subpath ${own}) (subpath ${real}))`), rules);
   const ways = `(allow file-read-metadata (path-ancestors ${own}) (path-ancestors ${real}))`;
   assert.ok(rules.includes(ways), rules);
+  // A link to any other folder opens nothing.
+  const { root: odd } = linkedCheckout(t, 'letters');
+  assert.throws(() => readerRules('xinu.job.test', odd), codeIs('sandbox_unavailable'));
 });
 
 test(

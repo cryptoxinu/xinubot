@@ -18,7 +18,7 @@ import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { linkedCheckout } from '../support/linked-checkout.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
-import { tempRoot } from '../support/temp-store.ts';
+import { codeIs, tempRoot } from '../support/temp-store.ts';
 import { bookParts, oneSheet } from '../fixtures/workbooks/book.ts';
 import { writeZip } from '../fixtures/workbooks/zip.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
@@ -100,6 +100,9 @@ test('process: in a copy of a checkout it may read the packages where they reall
     join(root, 'daemon', 'node_modules'),
     packages,
   ]);
+  // A link to any other folder opens nothing.
+  const { root: odd } = linkedCheckout(t, 'letters');
+  assert.throws(() => fromSource(odd), codeIs('sandbox_unavailable'));
 });
 
 test('process: whether a year of two digits lies ahead is judged by the clock of the daemon', async (t) => {

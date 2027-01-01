@@ -38,10 +38,21 @@ interface Place {
   fails?: string;
   /** Everything that Chrome has open. */
   targets?: object[];
-  /** What a document says, as Chrome hands it over. */
-  body?: { body: string; base64Encoded: boolean };
+  /** What a document says, piece by piece as Chrome hands it over. Null: that was all. */
+  reads?: (n: number, requestId: string) => Piece | null | Promise<Piece | null>;
 }
-const FOUND = { body: '<h1>Found</h1>', base64Encoded: false };
+interface Piece {
+  data: string;
+  base64Encoded: boolean;
+}
+const FOUND: Piece = { data: '<h1>Found</h1>', base64Encoded: false };
+/** A document of these pieces. */
+const madeOf =
+  (...pieces: Piece[]) =>
+  (n: number): Piece | null =>
+    pieces[n] ?? null;
+const PIECE = 128 * 1024;
+const LONG: Piece = { data: 'a'.repeat(PIECE), base64Encoded: false };
 /** What Chrome says of the page itself. */
 const OWN = { targetId: 'top', type: 'page', browserContextId: 'run' };
 /** Where a page stands: nothing that several pages share can begin there, unless the test says otherwise. */
@@ -69,13 +80,26 @@ async function placeOf(
 async function guarded(why: (url: URL) => string | null = () => null, place: Place = {}) {
   const sent: { method: string; params: Record<string, unknown> }[] = [];
   const hears = new Map<string, (e: unknown) => void>();
+  const reads = place.reads ?? madeOf(FOUND);
+  /** How many pieces of each document were handed over. */
+  const handed = new Map<string, number>();
   const cdp = {
     on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
-    send: (method: string, params: Record<string, unknown> = {}) => {
+    send: async (method: string, params: Record<string, unknown> = {}): Promise<object> => {
       sent.push({ method, params });
-      if (method === place.fails) return Promise.reject(new Error('it is not known here'));
-      if (method === 'Fetch.getResponseBody') return Promise.resolve(place.body ?? FOUND);
-      return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
+      if (method === place.fails) throw new Error('it is not known here');
+      if (method === 'Fetch.takeResponseBodyAsStream') {
+        handed.set(String(params['requestId']), 0);
+        return { stream: params['requestId'] };
+      }
+      if (method === 'IO.read') {
+        const of = String(params['handle']);
+        const n = handed.get(of) ?? assert.fail('this was never taken');
+        handed.set(of, n + 1);
+        const piece = await reads(n, of);
+        return { ...(piece ?? { data: '', base64Encoded: false }), eof: piece === null };
+      }
+      return { frameTree: { frame: { id: 'top' } } };
     },
   };
   const context = await placeOf(cdp, place);
@@ -160,12 +184,15 @@ test('code-stays: each later document of the page is told so before its scripts 
   ];
   // Chrome reads no policy out of headers that are changed on an answer which goes on as it came, so it gets a new one.
   assert.deepEqual(await x.comes({ responseStatusCode: 200, responseHeaders: [own, ...packed] }), [
-    { method: 'Fetch.getResponseBody', params: { requestId: 'r1' } },
+    { method: 'Fetch.takeResponseBodyAsStream', params: { requestId: 'r1' } },
+    { method: 'IO.read', params: { handle: 'r1', size: PIECE } },
+    { method: 'IO.read', params: { handle: 'r1', size: PIECE } },
+    { method: 'IO.close', params: { handle: 'r1' } },
     {
       method: 'Fetch.fulfillRequest',
       params: {
         ...{ requestId: 'r1', responseCode: 200, responseHeaders: [own, word] },
-        body: Buffer.from(FOUND.body).toString('base64'),
+        body: Buffer.from(FOUND.data).toString('base64'),
       },
     },
   ]);
@@ -246,18 +273,108 @@ test('code-stays: Chrome is told to ask no worker of the site for a page that is
   }
 });
 
+const FAILS = { method: 'Fetch.failRequest', params: { requestId: 'r1', errorReason: 'BlockedByClient' } };
+const CLOSES = { method: 'IO.close', params: { handle: 'r1' } };
+
 test('code-stays: a document whose text Chrome does not hand over is not shown, and one that is no text stays as it is', async () => {
-  const fails = await guarded(undefined, { fails: 'Fetch.getResponseBody' });
-  await fails.guard.keepTo(SITE);
-  assert.deepEqual((await fails.comes({ responseStatusCode: 200 })).at(-1), {
-    method: 'Fetch.failRequest',
-    params: { requestId: 'r1', errorReason: 'BlockedByClient' },
+  for (const method of ['Fetch.takeResponseBodyAsStream', 'IO.read']) {
+    const fails = await guarded(undefined, { fails: method });
+    await fails.guard.keepTo(SITE);
+    const told = await fails.comes({ responseStatusCode: 200 });
+    assert.deepEqual(told.at(-1), FAILS, method);
+    assert.equal(told.filter((x) => x.method === 'IO.close').length, method === 'IO.read' ? 1 : 0);
+  }
+  const bytes = (...all: number[]): Piece => ({
+    data: Buffer.from(all).toString('base64'),
+    base64Encoded: true,
   });
-  for (const body of ['iVBORw0KGgo=', '']) {
-    const x = await guarded(undefined, { body: { body, base64Encoded: true } });
+  const DOCUMENTS: [Piece[], Buffer][] = [
+    [[{ data: 'iVBORw0KGgo=', base64Encoded: true }], Buffer.from('iVBORw0KGgo=', 'base64')],
+    [[], Buffer.alloc(0)],
+    // "né" and "ü": the first piece ends within a letter.
+    [[bytes(0x6e, 0xc3), bytes(0xa9), { data: 'ü', base64Encoded: false }], Buffer.from('néü')],
+  ];
+  for (const [pieces, whole] of DOCUMENTS) {
+    const x = await guarded(undefined, { reads: madeOf(...pieces) });
     await x.guard.keepTo(SITE);
     // An answer without this field would go on as it came, and without its policy.
-    assert.equal((await x.comes({ responseStatusCode: 200 })).at(-1)?.params['body'], body);
+    const body = (await x.comes({ responseStatusCode: 200 })).at(-1)?.params['body'];
+    assert.equal(body, whole.toString('base64'));
+  }
+});
+
+test('code-stays: a document that is too long is not shown, whatever it says of its length, and it is read no further', async () => {
+  const x = await guarded(undefined, { reads: (_, id) => (id === 'r1' ? LONG : null) });
+  await x.guard.keepTo(SITE);
+  const length = (value: string) => [{ name: 'Content-Length', value }];
+  // One that says so itself is not even asked for.
+  const said = await x.comes({ responseStatusCode: 200, responseHeaders: length(String(400 * 1024 ** 2)) });
+  assert.deepEqual(said, [FAILS]);
+  // One without an end: it says nothing of that, or the length of what was packed.
+  const packed = [...length('900'), { name: 'Content-Encoding', value: 'br' }];
+  for (const responseHeaders of [[], length('no number'), packed]) {
+    const told = await x.comes({ responseStatusCode: 200, responseHeaders });
+    assert.equal(told.filter((s) => s.method === 'IO.read').length, (16 * 1024 ** 2) / PIECE);
+    // The stream is closed before Chrome is told what becomes of the answer.
+    assert.deepEqual(told.slice(-2), [CLOSES, FAILS]);
+  }
+  // Nothing of them is held any more, so the next one is shown.
+  const next = await x.comes({ requestId: 'r2', responseStatusCode: 200 });
+  assert.equal(next.at(-1)?.method, 'Fetch.fulfillRequest');
+});
+
+test('code-stays: the documents of one page share what may be held, so many at once are no way around it', async () => {
+  const goesOn = Promise.withResolvers<null>();
+  const x = await guarded(undefined, {
+    reads: (n, id) => (n < (id === 'first' ? 100 : 40) ? LONG : id === 'first' ? goesOn.promise : null),
+  });
+  await x.guard.keepTo(SITE);
+  const last = async (requestId: string) => (await x.comes({ requestId, responseStatusCode: 200 })).at(-1);
+  assert.equal((await last('first'))?.method, 'IO.read', 'it is not whole yet');
+  const refused = { requestId: 'second', errorReason: 'BlockedByClient' };
+  assert.deepEqual(await last('second'), { method: 'Fetch.failRequest', params: refused });
+  goesOn.resolve(null);
+  await settle();
+  const first = x.sent.at(-1);
+  assert.deepEqual([first?.method, first?.params['requestId']], ['Fetch.fulfillRequest', 'first']);
+  assert.equal((await last('third'))?.method, 'Fetch.fulfillRequest');
+});
+
+test('code-stays: a file goes nowhere and is not read, and what only looks like one is told like any document', async () => {
+  const x = await guarded();
+  await x.guard.keepTo(SITE);
+  const comes = (...values: string[]) =>
+    x.comes({
+      responseStatusCode: 200,
+      responseHeaders: [
+        { name: 'Content-Type', value: 'text/html' },
+        ...values.map((value) => ({ name: 'content-Disposition', value })),
+      ],
+    });
+  // Chrome saves each of these, a way that it does not know as well.
+  for (const value of [
+    'attachment',
+    'attachment; filename="a.html"',
+    ' ATTACHMENT ;x=1',
+    'form-data; name=a',
+  ])
+    assert.deepEqual(
+      await comes(value),
+      [{ method: 'Fetch.fulfillRequest', params: { requestId: 'r1', responseCode: 204 } }],
+      value,
+    );
+  // And it shows each of these.
+  for (const values of [
+    ...[['inline'], ['Inline; filename="attachment"'], ['filename=attachment'], ['; attachment'], ['']],
+    ...[['"attachment"'], ['inline', 'attachment'], ['attachment', 'inline']],
+  ]) {
+    const { method, params } = (await comes(...values)).at(-1) ?? assert.fail();
+    assert.deepEqual([method, params['responseCode']], ['Fetch.fulfillRequest', 200], values.join());
+    assert.deepEqual(
+      (params['responseHeaders'] as object[]).at(-1),
+      { name: 'Content-Security-Policy', value: policyFor(SITE) },
+      values.join(),
+    );
   }
 });
 
