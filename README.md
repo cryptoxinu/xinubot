@@ -9,6 +9,7 @@ data; an iPhone app and a Mac app are how you talk to it.
 or accounts.
 
 - [Contributing](CONTRIBUTING.md): how to set up the repository and what a change needs.
+- [Map of the code](docs/MAP.md): what is in which folder, and where each part begins.
 - [Security](SECURITY.md): how to report a problem privately.
 - [The working plan](docs/plan/README.md): what is being built, in which order, and why.
 
