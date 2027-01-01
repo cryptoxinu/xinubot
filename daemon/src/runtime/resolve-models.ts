@@ -5,7 +5,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import { NEEDS_LEAVE } from '../model-control/only.ts';
-import { type ByAutomatic, type Where, meant } from '../model-control/types.ts';
+import { type Answers, type ByAutomatic, type Where, meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
@@ -40,8 +40,8 @@ export interface Picked {
   why?: string;
   /** The owner named it for this answer, so nobody else is asked for any part of it. */
   isNamed?: true;
-  /** The messages that it is for. */
-  answers?: { ids: string[] };
+  /** What it is for. */
+  answers?: Answers;
 }
 const NOBODY: Picked = { chain: [], wanted: [] };
 const ASTRAY =
@@ -53,14 +53,14 @@ export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>
 /**
  * Whether the work of a bot that is kept to one agent would now be done by another one, as the owner can have changed the
  * bot since its work was begun, and for a part of the work of another bot that one too (R-736). `refs`: those that are about
- * to be asked, which were chosen a while ago or anew since. `answers`: the messages that they were chosen for, where that
- * is known. Null: nothing stands against it; else what the owner is told.
+ * to be asked, which were chosen a while ago or anew since. `answers`: what they were chosen for, where that is known.
+ * Null: nothing stands against it; else what the owner is told.
  */
 export function astray(
   p: { store: () => Store; roster?: () => Roster | null; choice: () => ModelChoice | null },
   run: Run,
   refs: readonly ModelRef[] = [],
-  answers?: readonly string[],
+  answers?: Answers,
 ): string | null {
   const isOwn = (ref: ModelRef): boolean => p.choice()?.mayWork(run, ref, answers) ?? true;
   return partAstray(p, run, refs) ?? (refs.length === 0 || refs.some(isOwn) ? null : GIVEN_ANOTHER);

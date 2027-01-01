@@ -20,15 +20,15 @@ const seenFrom = (thread: string): string =>
 const SEEN = `t.space = (SELECT space FROM threads WHERE id = ?2) AND ${seenFrom('?2')}`;
 /** A device that is not the owner's, or not known to be, sends no file of the owner. */
 const RECORDS = `
-  SELECT iif(d.is_owners = 0, 'untrusted', m.origin) AS origin, NULL AS labels, t.space
+  SELECT iif(d.is_owners = 0, 'untrusted', m.origin) AS origin, NULL AS labels, t.space, m.id AS message
     FROM file_refs f JOIN messages m ON m.id = f.message_id JOIN threads t ON t.id = f.thread_id
       LEFT JOIN devices d ON d.id = m.device_id
     WHERE f.sha256 = ?1 AND ${SEEN}
   UNION ALL
-  SELECT NULL, c.labels, t.space FROM cards c JOIN threads t ON t.id = c.thread_id
+  SELECT NULL, c.labels, t.space, NULL FROM cards c JOIN threads t ON t.id = c.thread_id
     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1 AND ${SEEN}
   UNION ALL
-  SELECT x.origin, x.labels, t.space FROM file_records x JOIN threads t ON t.id = x.thread_id
+  SELECT x.origin, x.labels, t.space, NULL FROM file_records x JOIN threads t ON t.id = x.thread_id
     WHERE x.sha256 = ?1 AND ${SEEN}`;
 /** SQL: the file is here, and this space has it, or for a private `thread` what that one sees. Null: no such thread. */
 export function isKnownIn(sha256: string, space: string, thread: string): string {
@@ -44,11 +44,18 @@ export function isKnownIn(sha256: string, space: string, thread: string): string
 /**
  * What a conversation knows of these bytes, from the messages, the cards and the steps of its own space. Null: it does
  * not know them, whoever else has them. The row in `blobs` says who brought them first, so nobody asks that one.
+ * `without`: messages that do not count, for whoever may not read them.
  */
-export function knownFile(r: Reader, sha256: string, threadId: string): KnownFile | null {
+export function knownFile(
+  r: Reader,
+  sha256: string,
+  threadId: string,
+  without: ReadonlySet<string> = new Set(),
+): KnownFile | null {
   const all = r
     .prepare(RECORDS)
     .all([sha256, threadId])
+    .filter((row) => !without.has(String(row['message'])))
     .flatMap((row): KnownFile[] => {
       const space = String(row['space']);
       const origin = row['origin'] as Origin | null;

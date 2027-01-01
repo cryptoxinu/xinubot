@@ -12301,8 +12301,9 @@ card tests the private reader before replacing it and reminds its operator a wee
    notes on tasks of another run, which also have nothing of what waits behind it, and `skill.teach` refuses it there.
    While the named one answers, nothing else that waits stands in its notes. A search for files names none that came with
    such a message, and a search in documents has nothing of what stands in them, unless the same file also came another
-   way. The owner still finds their file in the Library. Who reads what the owner
-   ordered and who takes the second look (R-591) are given such words of earlier messages neither. The words of the very
+   way. A digest opens no such file either, whichever tool is given it: not to read it, to look at it, to upload it, to send
+   it on or to take a task out of it. The owner still finds their file in the Library. Who reads what the owner ordered
+   and who takes the second look (R-591) are given such words of earlier messages neither. The words of the very
    work that is looked at are shown to them, whoever does it. Afterwards they are a part of the talk like all else. An order that is sent once more
    without a new message goes to the one that was named for it, also when that one had answered a part of it, and to the
    very model that was asked the first time. That holds also when a sign-in or a company was named: the task picks no
@@ -12310,7 +12311,9 @@ card tests the private reader before replacing it and reminds its operator a wee
    one, the owner reads so and nobody is asked. Only one thing gives the order to another: the owner's tap on that other
    model, after the named one has turned the order down (R-547). The order is then for that one alone: when it cannot be
    had either, the owner reads so, and no other model, no other account and no second one of several that were chosen
-   gets the words. To leave the talk to Automatic, or to take its choice away, is no such tap.
+   gets the words. It goes past the agent of the bot in nothing: when the bot is kept to another one before a request
+   leaves, that model is asked nothing more, whatever the order had named. To leave the talk to Automatic, or to take its
+   choice away, is no such tap.
    A name says which model and not which account (R-148): the account that the owner has put first is asked first, and
    another one of the same company goes on with the same model only where they let it take over. What code has learned to
    do by itself it does not do for an order that names somebody.

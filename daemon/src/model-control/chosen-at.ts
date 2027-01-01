@@ -35,28 +35,35 @@ export function chosenAt(
   );
 }
 
+type Order = Pick<Run, 'rootId' | 'threadId'>;
+const oneOf = (choice: Selection | null): ModelRef | null =>
+  choice === null || choice.mode === 'automatic' ? null : (choice.refs[0] ?? null);
 /**
  * The model that the owner has chosen for this talk since the order that this run takes up again was turned down. That tap
  * counts more than who was named for the order, and nothing else does (R-547, R-736): to leave the talk to Automatic, or to
  * take a choice away, names nobody who is to have those words. Of several that were chosen the first is the one. Null: none
  * was chosen since.
  */
-export function givenTo(r: Reader, { rootId, threadId }: Pick<Run, 'rootId' | 'threadId'>): ModelRef | null {
+export const givenTo = (r: Reader, order: Order): ModelRef | null => oneOf(choicesSince(r, order)[0] ?? null);
+/** Whether they have chosen one at all since, also when the talk was left to Automatic again after that. */
+export const wasGiven = (r: Reader, order: Order): boolean =>
+  choicesSince(r, order).some((choice) => oneOf(choice) !== null);
+
+/** What was chosen for this talk since its order was turned down, the newest first. Null: a choice was taken away. */
+function choicesSince(r: Reader, { rootId, threadId }: Order): (Selection | null)[] {
   const declines = r
     .prepare(`SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')}`)
     .all([rootId])
     .flatMap(({ id }) => declinesOf(r, String(id)).map((d) => d.at));
-  const chosen = r
+  if (declines.length === 0) return [];
+  return r
     .prepare(
-      `SELECT asked, updated_at FROM model_changes
-       WHERE state = 'applied' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk'
-       ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+      `SELECT asked FROM model_changes
+       WHERE state = 'applied' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk' AND updated_at >= ?
+       ORDER BY updated_at DESC, rowid DESC`,
     )
-    .get([threadId]);
-  if (chosen === undefined || declines.length === 0) return null;
-  const { choice } = JSON.parse(String(chosen['asked'])) as { choice: Selection | null };
-  if (choice === null || choice.mode === 'automatic') return null;
-  return Number(chosen['updated_at']) >= Math.max(...declines) ? (choice.refs[0] ?? null) : null;
+    .all([threadId, Math.max(...declines)])
+    .map((x) => (JSON.parse(String(x['asked'])) as { choice?: Selection | null }).choice ?? null);
 }
 
 /**

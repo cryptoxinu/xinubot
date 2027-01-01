@@ -43,7 +43,8 @@ export function whereabouts(b: Attached): string {
 /**
  * What a run knows of a file that it names by its digest. A guest knows what is its own, what it was called with, and what
  * its own steps have brought up; the last two for that one run (1223). A run without the owner is not given what the owner
- * once chose for another one, unless a sheet that they have signed names it (L47, rule 16).
+ * once chose for another one, unless a sheet that they have signed names it (L47, rule 16). Nor is any run given what came
+ * only with words for another model (R-736).
  */
 export function heldFile(
   r: Pick<Tx, 'prepare'>,
@@ -51,13 +52,25 @@ export function heldFile(
   { runId, threadId }: { runId?: string; threadId: string },
 ): KnownFile | null {
   if (runId === undefined) return givenFile(r, digest, { threadId });
-  return isOnlyChosen(r, digest, { runId, threadId }) ? null : givenFile(r, digest, { runId, threadId });
+  return isWithheld(r, digest, { runId, threadId }) ? null : givenFile(r, digest, { runId, threadId });
 }
 /**
- * Whether these bytes are here only because the owner chose them for another run, and this one goes on without them (L47,
- * rule 16). Whoever takes a file by a digest that a model names asks this, wherever else the file was shown.
+ * Whether these bytes are here, but not for this run. Whoever takes a file by a digest that a model names asks this, wherever
+ * else the file was shown.
  */
-export const isOnlyChosen = (
+export const isWithheld = (
+  r: Pick<Tx, 'prepare'>,
+  digest: string,
+  at: { runId: string; threadId: string },
+): boolean => isOnlyChosen(r, digest, at) || isReserved(r, digest, at);
+/** Whether they came only with words for one model alone, which has not answered them and is not the one at work (R-736). */
+export const isReserved = (
+  r: Pick<Tx, 'prepare'>,
+  digest: string,
+  at: { runId: string; threadId: string },
+): boolean => reservedFiles(r, at, digest).has(digest);
+/** Whether the owner only chose them for another run, and this one goes on without them (L47, rule 16). */
+const isOnlyChosen = (
   r: Pick<Tx, 'prepare'>,
   digest: string,
   at: { runId: string; threadId: string },
@@ -93,7 +106,7 @@ export function withheldDocuments(
 ): string[] {
   // Most conversations have no guest and name no model, and then nothing more is asked.
   const isGuest = isAsGuest(r, threadId);
-  const reserved = reservedFiles(r, { runId, space });
+  const reserved = reservedFiles(r, { runId, threadId });
   if (!isGuest && reserved.size === 0) return [];
   const all = r
     .prepare(
@@ -108,32 +121,39 @@ export function withheldDocuments(
   return [...new Set([...kept, ...foreign.filter((d) => !had.has(d.digest))].map((d) => d.id))];
 }
 /**
- * The files of a space that came only with words for one model alone, which has not answered them, and that is not the one at
- * work (R-736). The same bytes in any other message or on a card are there as ever.
+ * The files that came into the space of this conversation only with words for one model alone, which has not answered them,
+ * and that is not the one at work (R-736). The same bytes in any other message that this conversation may know of, on a card
+ * or from a step are there as ever, and so is what was given to this run or chosen by the owner here. `digest`: only this one
+ * is looked at.
  */
 function reservedFiles(
   r: Pick<Tx, 'prepare'>,
-  { runId, space }: { runId: string; space: string },
+  at: { runId: string; threadId: string },
+  digest?: string,
 ): Set<string> {
   const rows = r
     .prepare(
-      `SELECT f.sha256, m.id FROM messages m JOIN file_refs f ON f.message_id = m.id
+      `SELECT f.sha256, m.id FROM file_refs f JOIN messages m ON m.id = f.message_id
          JOIN threads t ON t.id = m.thread_id LEFT JOIN runs x ON x.id = m.run_id
-       WHERE m.role = 'owner' AND t.space = ? AND (m.run_id IS NULL OR x.named <> '[]')`,
+       WHERE m.role = 'owner' AND t.space = (SELECT space FROM threads WHERE id = ?1)
+         AND (m.run_id IS NULL OR x.named <> '[]') ${digest === undefined ? '' : 'AND f.sha256 = ?2'}`,
     )
-    .all([space])
+    .all([at.threadId, ...(digest === undefined ? [] : [digest])])
     .map((m) => ({ digest: String(m['sha256']), id: String(m['id']) }));
-  const ids = [...new Set(rows.map((m) => m.id))];
-  const open = openTo(r, workOf(r, runId), ids);
-  const shut = JSON.stringify(ids.filter((id) => !open.has(id)));
-  const elsewhere = r.prepare(
-    `SELECT 1 FROM file_refs f JOIN threads t ON t.id = f.thread_id
-       WHERE f.sha256 = ?1 AND t.space = ?2 AND f.message_id NOT IN (SELECT value FROM json_each(?3))
-     UNION ALL SELECT 1 FROM cards c JOIN threads t ON t.id = c.thread_id
-       WHERE c.kind = 'file' AND c.body ->> 'blob' = ?1 AND t.space = ?2 LIMIT 1`,
+  const open = openTo(
+    r,
+    workOf(r, at.runId),
+    rows.map((m) => m.id),
   );
-  const closed = rows.filter((m) => !open.has(m.id)).map((m) => m.digest);
-  return new Set(closed.filter((digest) => elsewhere.get([digest, space, shut]) === undefined));
+  const closed = rows.filter((m) => !open.has(m.id));
+  if (closed.length === 0) return new Set();
+  const shut = new Set(closed.map((m) => m.id));
+  const handed = new Set(
+    [...(linkedInput()?.files(r, at.runId) ?? []), ...chosenFor(r, at)].map((f) => f.blob),
+  );
+  return new Set(
+    closed.map((m) => m.digest).filter((d) => !handed.has(d) && knownFile(r, d, at.threadId, shut) === null),
+  );
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { isOnlyChosen } from '../tools/files/attachments.ts';
+import { isWithheld } from '../tools/files/attachments.ts';
 import type { Attachment } from './types.ts';
 
 /**
@@ -20,7 +20,7 @@ export function filesHere(
       )
       .get([at.threadId, f.sha256]);
     const kept = r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([f.sha256]);
-    if (there === undefined || kept === undefined || isOnlyChosen(r, f.sha256, at))
+    if (there === undefined || kept === undefined || isWithheld(r, f.sha256, at))
       // By its place and not by its name, which can be a stranger's word and would stand in the log.
       throw new XinuError(
         'not_found',

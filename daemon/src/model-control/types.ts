@@ -94,8 +94,18 @@ export interface Resolved {
   isKept?: true;
   /** The owner named it for this answer: nobody stands in, for a picture neither. */
   isNamed?: true;
-  /** Of the work of a run itself: the messages that it is for. */
-  answers?: { ids: string[] };
+  /** Of the work of a run itself. */
+  answers?: Answers;
+}
+/** What a model was found for. */
+export interface Answers {
+  /** The messages of the owner that it is to answer. */
+  ids: string[];
+  /**
+   * They are an order that was turned down, and the owner has given it to this model with a tap. So nothing that its words
+   * say of another one speaks for this one.
+   */
+  isGiven?: true;
 }
 /** How hard the work was, and the line under the answer, as it follows the name of the model. */
 export interface ByAutomatic {

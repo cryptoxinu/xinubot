@@ -53,6 +53,7 @@ import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { endInterview, requireTold } from '../../bots/designer/interview.ts';
 import { talkOf } from '../../bots/designer/talk.ts';
+import { isReserved } from '../files/attachments.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
 import { DESIGN, type DesignArgs, designing } from './design.ts';
@@ -549,8 +550,10 @@ export function botAdmin(o: BotAdminParts): Tool {
 
   /** A task that somebody sent waits for the owner's yes, whatever the bot makes of it. */
   async function takeTask(args: TakeArgs, ctx: ToolContext): Promise<ToolResult> {
-    if (!o.store().readTx((r) => isAttached(r, ctx.threadId, args.blob)))
-      throw new XinuError('not_found', 'no such file in this chat', { field: 'blob' });
+    const isHere = o
+      .store()
+      .readTx((r) => isAttached(r, ctx.threadId, args.blob) && !isReserved(r, args.blob, ctx));
+    if (!isHere) throw new XinuError('not_found', 'no such file in this chat', { field: 'blob' });
     const taken = await taskIn(o.blobs(), args.blob, o.clock.now());
     const { bot, space, threadId, runId } = ctx;
     const proposalId = o.store().tx((t) => {

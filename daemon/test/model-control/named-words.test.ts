@@ -3,7 +3,9 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { asBefore } from '../../src/model-control/named.ts';
 import type { KnownKind } from '../../src/models/facts.ts';
+import { findRun } from '../../src/engine/rows.ts';
 import { registerCodeWork } from '../../src/runtime/code-work.ts';
+import { noteDecline } from '../../src/runtime/declined.ts';
 import { entriesFromRows } from '../../src/runtime/input.ts';
 import { SEEN } from '../../src/tools/session-search/index.ts';
 import { signed } from '../support/engine-start.ts';
@@ -39,7 +41,7 @@ const talked = (d: WholeDaemon): string[] => d.script.seen.filter((s) => !isRead
 /** The owner says this in the talk, and it ends so. */
 const says = async (d: WholeDaemon, id: string, words: string, ends: string): Promise<void> =>
   assert.equal(await d.ask(id, words), ends, [...d.script.faults, ...talked(d)].join('\n'));
-const keep = (d: WholeDaemon, only: typeof PLAIN | null): Promise<unknown> =>
+const keep = (d: WholeDaemon, only: JsonObject | null): Promise<unknown> =>
   d.phone.change('POST', '/models/agent', { bot: 'primary', only });
 const pause = (d: WholeDaemon): void =>
   void d.store.tx((t) => t.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([ITS_ID]));
@@ -410,6 +412,51 @@ test('named.again: an order for an agent goes to the very model that it went to 
   assert.deepEqual(talked(d), [...all, last, first]);
   d.script.check();
 });
+
+const LOOKS: Turn['events'] = [
+  { stall_ms: 1_000 },
+  { tool_call: { name: 'tool_search', args: { op: 'search', query: 'boats' } } },
+  { stop: 'tool_calls' },
+];
+const ITS_OTHER = { profile: accountId('') };
+// The one that the owner taps on is of the agent that the words of the order name, so those words alone would let it go on.
+for (const [what, only, isLeft, goesOn] of [
+  ['the bot is given another agent while it is at work, it is asked nothing more', ITS_OTHER, false, false],
+  ['the talk is left to Automatic beside that, it is asked nothing more either', ITS_OTHER, true, false],
+  ['the bot is given the agent that it is of, it goes on', { profile: ITS_ID }, false, true],
+] as const)
+  test(`named.given: when a turned-down order was given to another model and ${what}`, async (t) => {
+    const modelClock = new FakeClock();
+    const turns: Turn[] = [...ALL_CUT, { events: LOOKS }, ...(goesOn ? [ANSWERS] : [])];
+    const d = await threeModels(t, turns, { modelClock });
+    d.script.script.answer = nothingToKeep;
+    const id = await d.thread();
+    const [other, last, all] = await asksAll(d, id);
+    const of = (model: string) => ({ ...PLAIN, model });
+    const at = d.host.clock.now();
+    d.store.tx((tx) => {
+      noteDecline(tx, lastRun(d, id), { declined: 'provider', ref: of(last), at });
+    });
+    const again = (await choosesFor(d, id, fixed(of(other))))();
+    await until('the one that was tapped is asked', () => talked(d).length === all.length + 1);
+    const run = d.store.readTx((r) => findRun(r, lastRun(d, id)));
+    assert.ok(run);
+    const choices = d.host.port('modelChoice');
+    assert.equal(choices.mayWork(run, of(other)), true);
+
+    await keep(d, only);
+    if (isLeft) {
+      d.later(10);
+      const choice = { refs: [], mode: 'automatic' };
+      await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+    }
+    assert.equal(choices.mayWork(run, of(other)), goesOn, 'also for what is asked beside the answer');
+    await modelClock.advance(1_000);
+    assert.equal(await again, goesOn ? 'succeeded' : 'failed', d.script.faults.join('\n'));
+    assert.deepEqual(talked(d), [...all, other, ...(goesOn ? [other] : [])]);
+    if (!goesOn) assert.match(lastWords(d), /given another agent while it was at work/);
+    d.script.check();
+  });
 
 test('named.again: when the agent is paused before its order is sent once more, the owner is told and nobody is asked', async (t) => {
   const d = await threeModels(t, [...ALL_CUT]);

@@ -29,7 +29,7 @@ import { type Wanted, gather, planOut } from './automatic-facts.ts';
 import { because, causeWords, shownName } from './automatic-words.ts';
 import { balancedOrder, roomOf } from './balanced.ts';
 import { readBounds } from './bounds.ts';
-import { givenTo, pickedAt } from './chosen-at.ts';
+import { givenTo, pickedAt, wasGiven } from './chosen-at.ts';
 import {
   FROM_WORDS,
   ROLE_WORDS,
@@ -61,6 +61,7 @@ import {
 import type { Places, ReadPlace } from './places.ts';
 import {
   AUTOMATIC,
+  type Answers,
   type ByAutomatic,
   type Layer,
   type Place,
@@ -208,16 +209,19 @@ export class Resolver {
   /**
    * The same of a run that is at work, asked each time that something leaves for it: the bot can have been given another
    * agent since its models were found (R-736). Whom the owner chose or named for the very messages that it answers goes past
-   * the agent of the bot, and nobody else does. `answers`: those messages, where whoever asks has picked them already.
+   * the agent of the bot, and nobody else does: not one that they gave the order to after that one had turned it down.
+   * `answers`: those messages, where whoever asks has picked them already.
    */
   mayWork(
     r: Reader,
-    { id, bot, threadId, space }: Pick<Run, 'id' | 'bot' | 'threadId' | 'space'>,
+    { id, rootId, bot, threadId, space }: Pick<Run, 'id' | 'rootId' | 'bot' | 'threadId' | 'space'>,
     ref: ModelRef,
-    answers?: readonly string[],
+    answers?: Answers,
   ): boolean {
     if (this.mayAsk(r, bot, ref)) return true;
-    const ids = answers ?? this.#workOf(r, { runId: id, bot, threadId, space })?.ids ?? [];
+    const isGiven = answers === undefined ? wasGiven(r, { rootId, threadId }) : answers.isGiven === true;
+    if (isGiven) return false;
+    const ids = answers?.ids ?? this.#workOf(r, { runId: id, bot, threadId, space })?.ids ?? [];
     const chosen = this.#o.places.ofMessages(r, ids, 'talk');
     if (chosen !== null)
       return chosen.mode !== 'automatic' && chosen.refs.some((one) => this.#isLike(one, ref));
@@ -320,7 +324,8 @@ export class Resolver {
   resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy } = {}): Resolved {
     const policy = o.policy ?? contextPolicy(NONE, w.space);
     const { work, named } = this.#saidFor(r, role, w);
-    const answers = w.itself === true ? { answers: { ids: work?.ids ?? [] } } : {};
+    const isGiven = work?.given === undefined ? {} : { isGiven: true as const };
+    const answers = w.itself === true ? { answers: { ids: work?.ids ?? [], ...isGiven } } : {};
     if (named !== null && 'refused' in named)
       return {
         ...{ outcome: 'not_allowed', chain: [], chosen: [], skipped: [], isKept: true, isNamed: true },

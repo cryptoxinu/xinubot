@@ -11,7 +11,7 @@ import type { TaskJson } from '../../src/tasks/schema/types.ts';
 import { takenFile } from '../../src/tasks/share/in.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
 import { putFact } from '../support/put-bot.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
+import { type Turn, allOf, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { calls, says } from '../support/teach-day.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -244,6 +244,38 @@ test('task-file-clean: a task from elsewhere waits for a yes, and brings no site
   assert.match(JSON.stringify(d.script.seen.at(-1)), /Compare the prices/);
   d.script.check();
 });
+
+for (const isNamed of [true, false])
+  test(`task-file-clean: a file that came with words ${isNamed ? 'for another model brings nothing by its digest' : 'for anybody waits for a yes'}`, async (t) => {
+    const { d, thread } = await day(t, [], null);
+    d.script.script.answer = nothingToKeep;
+    const data = new TextEncoder().encode(fileOf(HOSTILE));
+    const mediaType = 'application/json';
+    const blob = d.store.tx((tx) => {
+      const labels = { ...NO_LABELS, untrusted: true };
+      const { sha256 } = d.host.port('blobs').putIn(tx, data, { mediaType, origin: 'owner', labels });
+      const about = { name: 'sent.xinu-task.json', mediaType, size: data.length };
+      const { messageId, runId } = tx.acceptOwnerMessage({
+        ...{ deviceId: d.phone.id, clientOpId: 'op_of_the_file', threadId: thread },
+        blocks: [
+          { type: 'text', text: 'Use opus for this.', inputKind: 'typed' },
+          { type: 'attachment', blob: sha256, ...about, inputKind: 'attached' },
+        ],
+      });
+      // No model has answered it, and the run has written down whether it was for one alone.
+      tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]);
+      const named = JSON.stringify(isNamed ? [messageId] : []);
+      tx.prepare("UPDATE runs SET state = 'failed', named = ? WHERE id = ?").run([named, runId]);
+      return sha256;
+    });
+    d.script.add(admin('take_task', { blob, reason: 'The owner asked for it' }), says('Here.'));
+    assert.equal(await d.ask(thread, 'Take this task.'), 'succeeded');
+    assert.equal(d.rows('SELECT id FROM proposals').length, isNamed ? 0 : 1);
+    assert.equal(
+      d.script.seen.some((s) => /no such file in this chat/.test(allOf(s))),
+      isNamed,
+    );
+  });
 
 test('task-file-clean: a file of another chat, one that is no task, and a name that is taken bring nothing', async (t) => {
   const { d, thread } = await day(t, []);

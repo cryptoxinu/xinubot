@@ -11,7 +11,7 @@ import { idMaker } from '../ids.ts';
 import { readBounds } from '../model-control/bounds.ts';
 import { pickedAt } from '../model-control/chosen-at.ts';
 import { speaksFor } from '../model-control/labels.ts';
-import type { Resolved } from '../model-control/types.ts';
+import type { Answers, Resolved } from '../model-control/types.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-sources.ts';
 import type { PromptSources } from '../prompt/types.ts';
@@ -99,7 +99,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       h.provide('pickModels', pickModels);
       const resolveModels = modelResolver(pickModels);
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
-      const isAstray = (run: Run, refs: readonly ModelRef[], answers?: readonly string[]): string | null =>
+      const isAstray = (run: Run, refs: readonly ModelRef[], answers?: Answers): string | null =>
         astray({ store, choice, roster: () => h.optional('roster') }, run, refs, answers);
       const common = {
         astray: isAstray,

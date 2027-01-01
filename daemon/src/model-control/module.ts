@@ -36,7 +36,7 @@ import { signInSource } from './sign-in-source.ts';
 import { SignIns } from './sign-ins.ts';
 import { type Answered, noteStandIn } from './stand-in.ts';
 import { CHANGED, ModelTalk } from './talk.ts';
-import type { ByAutomatic, Resolved, Role, Where } from './types.ts';
+import type { Answers, ByAutomatic, Resolved, Role, Where } from './types.ts';
 
 /** What the lane gives to the rest of the daemon. */
 export interface ModelChoice {
@@ -61,7 +61,7 @@ export interface ModelChoice {
   /** Whether the bot may ask this model at all: one that is kept to an agent asks no other (R-736). */
   mayAsk(bot: string, ref: ModelRef): boolean;
   /** The same of a run at work, which may also ask whom the owner chose or named for what it `answers`. */
-  mayWork(run: Run, ref: ModelRef, answers?: readonly string[]): boolean;
+  mayWork(run: Run, ref: ModelRef, answers?: Answers): boolean;
   /** Whether the owner said of this message who is to answer it, by a tap or by name (R-736). */
   isForOne(r: Reader, messageId: string, space: string): boolean;
   /** The same of a name alone. Nobody else is given such a message before that one has answered it. */

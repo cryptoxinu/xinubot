@@ -23,7 +23,7 @@ import type { Citations } from '../../web/citations.ts';
 import { isGivenByOwner, isNamedByOwner } from '../../web/address-record.ts';
 import type { EgressProxy } from '../../web/egress/proxy.ts';
 
-import { isOnlyChosen } from '../files/attachments.ts';
+import { isWithheld } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -152,7 +152,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       const row = r.prepare('SELECT labels FROM blobs WHERE sha256 = ?').get([digest]);
       const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
       const isNone = labels === null || labels.spaces.some((s) => s !== ctx.space);
-      if (isNone || isOnlyChosen(r, digest, ctx))
+      if (isNone || isWithheld(r, digest, ctx))
         throw new XinuError('not_found', 'there is no such file in this conversation');
       return nameOfFile(r, ctx.threadId, digest);
     });

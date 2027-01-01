@@ -34,6 +34,7 @@ import {
   withoutHealth,
 } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
+import type { Answers } from '../model-control/types.ts';
 import { besideOf } from './beside.ts';
 import type { Checkpoints } from './checkpoint.ts';
 import { type Contexts, type Tail, hasExpired, isGone, withoutOthers } from './context.ts';
@@ -129,10 +130,10 @@ export interface WorkerParts extends OpeningParts {
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
   /**
-   * Why these models may not do this work, or a part of it, for a bot that is kept to one agent. `answers`: the messages
-   * that they were chosen for. Null: nothing is in the way.
+   * Why these models may not do this work, or a part of it, for a bot that is kept to one agent. `answers`: what they
+   * were chosen for. Null: nothing is in the way.
    */
-  astray?: (run: Run, refs: readonly ModelRef[], answers?: readonly string[]) => string | null;
+  astray?: (run: Run, refs: readonly ModelRef[], answers?: Answers) => string | null;
 }
 /** What a conversation is loaded for. */
 interface Loading {
@@ -484,7 +485,7 @@ export class Worker implements RunWorker {
         const volatile = there ? [] : await this.#volatile(run, input);
         // The last look before anything leaves: whom the plans gave can be another one than whom the run was given, and
         // either of the two bots can have changed since (R-736).
-        const answers = o.talk.answers?.ids;
+        const { answers } = o.talk;
         const astray = this.#p.astray?.(run, chain, answers) ?? null;
         if (astray !== null) throw new XinuError('provider_not_allowed', astray, { bot: run.bot });
         const turn = runtime.send({

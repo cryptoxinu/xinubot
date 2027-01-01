@@ -8,8 +8,15 @@ import { XinuError } from '../../src/errors.ts';
 import { openTo } from '../../src/memory/pass/own-messages.ts';
 import { resolveInputs } from '../../src/tasks/inputs/resolve.ts';
 import { type Did, wentWell } from '../../src/tasks/teach/from-run.ts';
+import { noteFiles } from '../../src/store/file-records.ts';
 import { askedWith, saidBy } from '../../src/tasks/teach/said.ts';
-import { placeAttachments, withheldDocuments } from '../../src/tools/files/attachments.ts';
+import {
+  heldFile,
+  isReserved,
+  placeAttachments,
+  withheldDocuments,
+} from '../../src/tools/files/attachments.ts';
+import { filesHere } from '../../src/voices/chat-files.ts';
 import { enrol, newSigner } from '../support/signer.ts';
 import { DEVICE, NO_LABELS, tempStore, typed } from '../support/temp-store.ts';
 
@@ -161,6 +168,110 @@ test('named.readers: a search has nothing of what stands in a file that came for
   const again = says('Keep this menu.', 'Soup of the day');
   begins(again);
   assert.deepEqual(withheldFrom(again.runId), []);
+});
+
+/** The digest that stands in the place of the file of a message. */
+const digestOf = ({ s }: ReturnType<typeof talk>, { messageId }: Sent): string =>
+  s.store.readTx((r) =>
+    String(r.prepare('SELECT sha256 FROM file_refs WHERE message_id = ?').get([messageId])?.['sha256']),
+  );
+/**
+ * Whether a run that names a file by its digest gets its bytes, and whether it may send them on. Both ways and a third one,
+ * which takes a task out of a file, have to say the same.
+ */
+function gets({ s, threadId }: ReturnType<typeof talk>, runId: string, digest: string): boolean {
+  const at = { runId, threadId };
+  return s.store.readTx((r) => {
+    const isHeld = heldFile(r, digest, at) !== null;
+    let isSent = true;
+    try {
+      filesHere(r, [{ name: 'menu.pdf', sha256: digest }], at);
+    } catch (e) {
+      if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+      isSent = false;
+    }
+    assert.deepEqual([isSent, !isReserved(r, digest, at)], [isHeld, isHeld]);
+    return isHeld;
+  });
+}
+for (const [what, words, isNamed, isAnswered] of BEFORE) {
+  const isGiven = what !== 'never answered';
+  test(`named.digest: a file from before, when the one it was for ${what}, is ${isGiven ? 'read by its digest as ever' : 'not had by its digest either'}`, (t) => {
+    const x = talk(t);
+    const before = x.says(words, 'Soup of the day');
+    const digest = digestOf(x, before);
+    x.begins(before, isNamed);
+    assert.equal(gets(x, before.runId, digest), true, 'its own run');
+    if (isAnswered) x.answers(before);
+    x.ends(before);
+    const now = x.says('Table search, please.');
+    x.begins(now);
+    assert.equal(gets(x, now.runId, digest), isGiven);
+    // Code of the owner's own, which asks for no run, has it all the same.
+    assert.ok(x.s.store.readTx((r) => heldFile(r, digest, { threadId: x.threadId })));
+  });
+}
+
+test('named.digest: a file that waits with words for another model is not had by the run at work', (t) => {
+  const x = talk(t);
+  const first = x.says('Table search, please.');
+  x.begins(first);
+  const [named, plain] = [x.says(NAMED, 'Soup of the day'), x.says(TABLE, 'Cake of the day')];
+  assert.deepEqual(
+    [named, plain].map((m) => gets(x, first.runId, digestOf(x, m))),
+    [false, true],
+  );
+});
+
+const AGAIN: [string, (x: ReturnType<typeof talk>, digest: string) => unknown][] = [
+  ['in a message for anybody', (x) => x.says('Keep this menu.', 'Soup of the day')],
+  [
+    'on a card',
+    ({ s, threadId }, blob) =>
+      s.store.tx((tx) =>
+        tx.putCard({
+          ...{ kind: 'file', threadId, createdBy: 'bot', labels: NO_LABELS },
+          body: { blob, name: 'menu.pdf' },
+        }),
+      ),
+  ],
+];
+for (const [where, comes] of AGAIN)
+  test(`named.digest: once the same file has come ${where} too, it is read by its digest`, (t) => {
+    const x = talk(t);
+    const before = x.says(NAMED, 'Soup of the day');
+    const digest = digestOf(x, before);
+    x.begins(before, true);
+    x.ends(before);
+    const now = x.says('Table search, please.');
+    x.begins(now);
+    assert.equal(gets(x, now.runId, digest), false);
+    comes(x, digest);
+    assert.equal(gets(x, now.runId, digest), true);
+  });
+
+test('named.digest: a step of a bot that has made the same file makes it known, and another space does not', (t) => {
+  const x = talk(t);
+  const before = x.says(NAMED, 'Soup of the day');
+  const digest = digestOf(x, before);
+  x.begins(before, true);
+  x.ends(before);
+  const now = x.says('Table search, please.');
+  x.begins(now);
+  const heldNow = (): boolean =>
+    x.s.store.readTx((r) => heldFile(r, digest, { runId: now.runId, threadId: x.threadId })) !== null;
+  for (const [space, isHeld] of [
+    ['work', false],
+    ['personal', true],
+  ] as const) {
+    const threadId = x.s.thread({ space });
+    x.s.store.tx((tx) =>
+      noteFiles(tx, {
+        ...{ holder: `a step in ${space}`, threadId, files: [digest], origin: 'agent', labels: NO_LABELS },
+      }),
+    );
+    assert.equal(heldNow(), isHeld, space);
+  }
 });
 
 /** Whether a run may teach with a message, as `skill.teach` asks it. */
