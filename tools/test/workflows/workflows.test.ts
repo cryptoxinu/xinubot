@@ -458,6 +458,7 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
       'tsconfig.base.json',
     ],
     ...[
+      'AGENTS.md',
       'CONTRIBUTING.md',
       'LICENSE',
       'README.md',

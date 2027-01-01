@@ -5,6 +5,7 @@ import { pause } from '../clock.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError, withMore } from '../errors.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 import { asksWhoWrites } from '../runtime/who-writes.ts';
 import { unionLabels } from '../store/tx.ts';
 import { requireGoing } from '../tools/limits.ts';
@@ -109,17 +110,19 @@ export function theirsIn({ facts, talk }: Pick<Look, 'facts' | 'talk'>): string 
 /**
  * What the owner has said for this very chat since they signed for it: their words on its own cards, and their answers to
  * what the bot has asked them meanwhile. Whatever else stands in the conversation was not said to be told there, and
- * neither was a question that they were asked: it can name what they said no to.
+ * neither was a question that they were asked: it can name what they said no to. Which cards came after the signature says
+ * their number: the clock can be put back, and an answer of before would be told there.
  */
 function ownersWords(r: Reader, e: Errand): string[] {
-  const { given = [], since = e.createdAt } = chatOf(e);
+  const { given = [], after = null } = chatOf(e);
   const answers = r
     .prepare(
       `SELECT body ->> 'answer' AS answer FROM cards
-       WHERE run_id = ? AND kind = 'question' AND created_by = 'bot' AND state = 'resolved' AND created_at >= ?
+       WHERE run_id = ? AND kind = 'question' AND created_by = 'bot' AND state = 'resolved'
+         AND rowid > (SELECT rowid FROM cards WHERE id = ?)
          AND resolved_by IN (SELECT id FROM devices WHERE ${IN_HAND}) ORDER BY rowid DESC LIMIT ?`,
     )
-    .all([e.runId, since, MOST_ANSWERS])
+    .all([e.runId, after, MOST_ANSWERS])
     .reverse()
     .map((c) => String(c['answer'] ?? ''));
   return [...given, ...answers].map((l) => l.slice(0, MOST_LINE)).filter((l) => l.trim() !== '');
@@ -361,7 +364,7 @@ export class Chats {
     }
     // Who writes goes before it: nobody is asked for a yes to a message that is no answer to that.
     const unknown = unknownIn(text, known, new Date(p.clock.now()).getUTCFullYear());
-    if (unknown !== null) return put(`Nobody has given the bot “${unknown}”.`);
+    if (unknown !== null) return put(`Nobody has given the bot “${insideQuotes(unknown)}”.`);
     switch (says?.message) {
       case 'fine':
         return null;
