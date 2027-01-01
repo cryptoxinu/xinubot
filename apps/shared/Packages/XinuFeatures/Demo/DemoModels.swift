@@ -326,7 +326,8 @@
         else { throw Refusal(.notFound) }
         for at in state.signIns.indices
         where state.signIns[at].vendor == vendor && state.signIns[at].paid == .plan {
-          state.signIns[at].account?.role = state.signIns[at].id == first ? .active : .backup
+          let isFirst = state.signIns[at].id == first
+          state.signIns[at].account?.role = isFirst ? .active : .backup
         }
       }
       return state.automatic
