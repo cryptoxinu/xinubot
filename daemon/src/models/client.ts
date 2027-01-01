@@ -11,7 +11,7 @@ import { type Clean, inTexts, placeMarks, redactRequest, sealState, targetOf, to
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
 import type { EndpointProfile, Profile } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
-import { type ShapeCheck, isPlain, shapeCheck } from './schema.ts';
+import { type ShapeCheck, isPlain, schemaPrompt, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
 import { Transport, connectionCode, quotaIn } from './transport.ts';
 import type {
@@ -327,7 +327,7 @@ export class FallbackClient implements ModelClient {
     const marked = placeMarks(clean.system, messages, entry.cache?.maxMarks ?? 0);
     const native = clean.output !== null && entry.structured && isPlain(clean.output);
     if (clean.output !== null && !native) {
-      const words = `Answer with one JSON value and nothing else. It must match this JSON Schema:\n${JSON.stringify(clean.output)}`;
+      const words = schemaPrompt(clean.output);
       marked.messages.push({ role: 'user', content: [{ type: 'text', text: words }], mark: false });
     }
     const longCache = req.cacheTtl === 'long' && livesLong(profile.wire, marked);

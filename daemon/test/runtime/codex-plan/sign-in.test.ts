@@ -1,3 +1,4 @@
+import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
 import assert from 'node:assert/strict';
 import {
   existsSync,
@@ -641,4 +642,18 @@ test('codex.restore: a login that lies there still after a restore is ended at a
   assert.deepEqual(readdirSync(x.logins), [], 'whatever OpenAI has heard, as nobody waits for it');
   await x.signs.sweep();
   assert.equal(count(x, 'account/logout'), 1);
+});
+
+test('codex.restore_grant: with no login files only the same owner keeps the grant', async (t) => {
+  for (const email of ['other@example.test', 'owner@example.test']) {
+    const x = lab(t, { account: null });
+    x.store.tx((t) => rememberAccount(t, ACCOUNT, { email, organization: 'Personal' }, 0));
+    const leaves = new PlanLeaves({ store: () => x.store, clock: x.clock, isHosted: () => false });
+    leaves.grant({ account: ACCOUNT, work: 'all', turnsPerDay: 20 });
+    x.store.tx((tx) => tx.prepare("UPDATE accounts SET state='needs_sign_in'").run([]));
+    await x.signs.begin(ACCOUNT);
+    await decided(x);
+    const live = x.store.readTx((r) => r.prepare('SELECT id FROM plan_leaves WHERE ended_at IS NULL').all());
+    assert.equal(live.length, email === 'owner@example.test' ? 1 : 0, email);
+  }
 });

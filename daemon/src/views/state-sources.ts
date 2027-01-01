@@ -7,6 +7,7 @@ import { dayStart } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
+import { visibleInHealth } from '../runtime/antigravity-plan/open.ts';
 import type { Host } from '../host.ts';
 import { type Row, THREAD_OF_PROPOSAL, cardRecord, cardWaits } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -302,6 +303,7 @@ const PARTS: Readonly<Record<string, Part>> = {
   library_files: { title: 'Files in the backup' },
   models: { title: 'Models', next: 'It does not answer. Open Models in the app.' },
   'codex-plan': { title: 'ChatGPT plan' },
+  'antigravity-plan': { title: 'Google plan' },
   browser: { title: 'Browser' },
   hooks: { title: 'Triggers from outside' },
   home: { title: 'The files of the bots' },
@@ -342,9 +344,12 @@ const STATES: Readonly<Record<string, string>> = {
 
 function readHealth(_: JsonObject, { host, space }: SourceContext): Promise<Read | null> {
   return Promise.try(() => {
-    const own = host.optional('healthParts')?.components() ?? [];
+    const own = (host.optional('healthParts')?.components() ?? []).filter((c) =>
+      visibleInHealth(c.component),
+    );
     const modules = host
       .health()
+      .filter((m) => visibleInHealth(m.module))
       .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module));
     const trouble = host.optional('pushStatus')?.trouble() ?? null;
     const rows = host.store.readTx((r) => [

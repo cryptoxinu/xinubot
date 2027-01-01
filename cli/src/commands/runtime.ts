@@ -12,19 +12,25 @@ interface Program {
 /** The plans, by the name of the program behind each: whose they are, and what the owner calls them. */
 const PLANS: Readonly<Record<string, { vendor: string; name: string }>> = {
   claude: { vendor: 'claude', name: 'Claude' },
+  antigravity: { vendor: 'google', name: 'Google' },
   codex: { vendor: 'openai', name: 'ChatGPT' },
 };
 
 const POLL_MS = 1_000;
 /** As long as the slowest download, and longer than a sign-in waits. */
 const POLL_MAX = 20 * 60;
-const HOW = 'xinu runtime status, or xinu runtime <install|login|logout> <claude|codex>';
+const HOW = 'xinu runtime status, or xinu runtime <install|login|logout> <claude|codex|antigravity>';
 
 /** The programs of the plans and the owner's sign-ins there, as the second way beside the apps (R-579). */
 export async function runtime(client: Client, out: Output, action: string, which?: string): Promise<void> {
   if (action === 'status' && which === undefined) return status(client, out);
   const plan = which !== undefined && Object.hasOwn(PLANS, which) ? PLANS[which] : undefined;
   if (which === undefined || plan === undefined) throw usage(HOW);
+  if (
+    ['install', 'login', 'logout'].includes(action) &&
+    !(await programs(client)).some((p) => p.runtime === which)
+  )
+    throw failed('this version has no program ' + which);
   if (action === 'install') return install(client, out, which);
   if (action === 'login') return login(client, out, which, plan);
   if (action === 'logout') return logout(client, out, plan);

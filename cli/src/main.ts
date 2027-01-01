@@ -92,7 +92,7 @@ const COMMANDS: Record<string, Command> = {
     ...{
       args: ['action'],
       optional: 'runtime',
-      does: 'status, or install, login and logout with claude or codex: the plans that you pay',
+      does: 'status, or install, login and logout with claude, codex or antigravity: the plans that you pay',
     },
     run: (c, out, [action = '', which]) => runtime(c, out, action, which),
   },

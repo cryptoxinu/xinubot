@@ -8,6 +8,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   'model-control': 'Which model answers',
   'claude-plan': 'Your Claude plan',
   'codex-plan': 'Your ChatGPT plan',
+  'antigravity-plan': 'Your Google plan',
   'core-tools': 'The tools of your bots',
   'core-shell': 'Commands on your Mac',
   house: 'Your home',

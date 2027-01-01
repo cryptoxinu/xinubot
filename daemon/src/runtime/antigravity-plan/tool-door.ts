@@ -8,6 +8,7 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import type { AddressInfo, Socket } from 'node:net';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { SdkTool, SdkToolResult } from '../claude-plan/transport.ts';
+import { ToolDeliveries } from '../tool-deliveries.ts';
 import { objectOf } from '../codex-plan/rpc.ts';
 
 const MOST_BYTES = 4 * 1024 * 1024;
@@ -24,6 +25,19 @@ export class ToolDoor {
   readonly #tools: readonly Pick<SdkTool, 'name' | 'description' | 'inputSchema'>[];
   readonly #use: UseTool;
   readonly #server: Server;
+  readonly #calls = new ToolDeliveries<SdkToolResult | null>();
+  #turn = 0;
+  #active = false;
+  beginTurn(): void {
+    this.#active = true;
+    this.#calls.begin();
+    this.#turn++;
+  }
+  endTurn(): void {
+    this.#active = false;
+    this.#calls.end();
+    this.#turn++;
+  }
   readonly #sockets = new Set<Socket>();
 
   private constructor(server: Server, tools: ToolDoor['tools'], use: UseTool) {
@@ -65,12 +79,15 @@ export class ToolDoor {
       return void a.writeHead(401).end();
     if (q.url !== '/mcp') return void a.writeHead(404).end();
     if (q.method !== 'POST') return void a.writeHead(405).end();
+    const turn = this.#turn;
     const m = await messageOf(q);
+    if (turn !== this.#turn) return void a.writeHead(409).end();
     if (m === null) return void a.writeHead(400).end();
     const { id, method } = m;
     // A notice gets no answer.
     if (id === undefined) return void a.writeHead(202).end();
     const said = await this.#answer(
+      id,
       typeof method === 'string' ? method : '',
       objectOf(m['params'] ?? null) ?? {},
     );
@@ -84,7 +101,7 @@ export class ToolDoor {
     return mine.length === theirs.length && timingSafeEqual(mine, theirs);
   }
 
-  async #answer(method: string, params: JsonObject): Promise<JsonObject | null> {
+  async #answer(id: unknown, method: string, params: JsonObject): Promise<JsonObject | null> {
     switch (method) {
       case 'initialize': {
         const asked = params['protocolVersion'];
@@ -114,7 +131,12 @@ export class ToolDoor {
         const args = objectOf(params['arguments'] ?? {});
         if (typeof name !== 'string' || args === null)
           return refused(-32602, 'one tool and one object of arguments');
-        const said = await this.#use(name, args);
+        if (typeof id !== 'string' && typeof id !== 'number')
+          return refused(-32600, 'a request id is required');
+        if (!this.#active) return refused(-32600, 'there is no turn');
+        const request = this.#calls.run(id, name, args, () => this.#use(name, args));
+        if (request === null) return refused(-32600, 'this request does not belong to this turn');
+        const said = await request;
         return said === null
           ? null
           : { result: { content: said.content.map((c) => ({ ...c })), isError: said.isError === true } };

@@ -27,6 +27,7 @@ import {
   beginPlanWait,
   beginShareWait,
   dropPlanWait,
+  isTurnTakenOn,
   ownerBusyOn,
 } from '../engine/plan-busy.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -222,6 +223,7 @@ export function endPlanLeavesIn(
       clauses.push(`${col} = ?`);
       where.push(val);
     }
+  if (o.work === 'all' && o.mandateId === undefined) clauses.push('mandate_id IS NULL');
   const sql = clauses.join(' AND ');
   const accounts = [
     ...new Set(
@@ -424,8 +426,8 @@ export class PlanLeaves {
       const o = this.#originRun(t, input.runId);
       if (o === null) return { refused: 'no_leave' };
       if (o.origin !== 'owner') return { refused: 'foreign_origin' };
-      // One turn by a leave at a time for each sign-in (point 11): a prompt already on its way holds the next back.
-      if (this.#inFlightOther(t, input.account, input.runId)) return { refused: 'waits' };
+      // One turn by a leave at a time for each sign-in (point 11): one that is only reserved holds the next back too.
+      if (isTurnTakenOn(t, input.account, input.runId)) return { refused: 'waits' };
       const { day } = openPeriods(t, this.#clock.now(), input.attended);
       if (day.unsure !== null) return { refused: 'share_used' };
 
@@ -487,13 +489,26 @@ export class PlanLeaves {
    * The durable mark, the ONE transition from reserved to sending, right before the prompt leaves (points 4, 6). Only a
    * still-reserved turn (held, unmarked) may take it; a turn already marked, settled or given back grants no fresh send
    * (`already`, point 9). It reads everything anew in one transaction and binds to the reservation: the sign-in is still
-   * this account, no prompt of another run is on its way, the root origin is still the owner's (a missing ancestor means
+   * this account, no other run has a turn on it, the root origin is still the owner's (a missing ancestor means
    * no, point 4), the clock is still sure of the owner's day (point 8), and the SAME leave id and revision it reserved
    * against is still the narrowest in force for this work (points 4, 7). Anything different: nothing is sent and the
    * reservation goes back. The reserved `leave_id` is never swapped for another revision, so a re-signed or narrowed
    * leave can never carry a turn it did not grant.
    */
   send(turnId: string, account: string): SendResult {
+    return this.#mayLeave(turnId, account, false);
+  }
+
+  /**
+   * The same question once more for a turn with the mark, whose first request was a test of the program without a word of
+   * the owner: may the words themselves follow? It changes nothing. After a no they stay here, and the turn is used.
+   */
+  goesOn(turnId: string, account: string): SendResult {
+    return this.#mayLeave(turnId, account, true);
+  }
+
+  /** What `send` and `goesOn` ask. A turn with the mark is not given back by any no (`#release`). */
+  #mayLeave(turnId: string, account: string, isMarked: boolean): SendResult {
     return this.#store().tx((t) => {
       const turn = t
         .prepare(
@@ -503,7 +518,8 @@ export class PlanLeaves {
         .get([turnId]);
       if (turn === undefined) return { refused: 'no_leave' };
       // Only reserved -> sending sends; every other state (marked already, settled, given back) permits none.
-      if (String(turn['state']) !== 'held' || turn['marked'] !== null) return { refused: 'already' };
+      if (String(turn['state']) !== 'held' || (turn['marked'] !== null) !== isMarked)
+        return { refused: 'already' };
       if (String(turn['acc']) !== account) {
         this.#release(t, turnId);
         return { refused: 'account_changed' };
@@ -539,9 +555,10 @@ export class PlanLeaves {
         this.#release(t, turnId);
         return { refused: 'share_used' };
       }
-      t.prepare(
-        "UPDATE plan_turns SET marked_at = ? WHERE id = ? AND state = 'held' AND marked_at IS NULL",
-      ).run([this.#clock.now(), turnId]);
+      if (!isMarked)
+        t.prepare(
+          "UPDATE plan_turns SET marked_at = ? WHERE id = ? AND state = 'held' AND marked_at IS NULL",
+        ).run([this.#clock.now(), turnId]);
       return { ok: true };
     });
   }
@@ -748,17 +765,6 @@ export class PlanLeaves {
   /** Whether the run is the owner's attended talk, so its day is read as the owner's attended day (point 8). */
   #attendedOf(r: Reader, runId: string): boolean {
     return Number(r.prepare('SELECT attended FROM runs WHERE id = ?').get([runId])?.['attended'] ?? 0) === 1;
-  }
-
-  /** A prompt of another run is already on its way on this sign-in (point 11, one turn at a time). */
-  #inFlightOther(r: Reader, account: string, runId: string): boolean {
-    return (
-      r
-        .prepare(
-          "SELECT 1 FROM plan_turns WHERE account_id = ? AND state = 'held' AND marked_at IS NOT NULL AND run_id <> ? LIMIT 1",
-        )
-        .get([account, runId]) !== undefined
-    );
   }
 
   /** The scopes this run could draw on, narrowest first: one automation, then a mandate, then all of the owner's work. */

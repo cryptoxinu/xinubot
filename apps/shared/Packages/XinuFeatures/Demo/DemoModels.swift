@@ -355,7 +355,8 @@
       if isPlan {
         made.trainingAsk = "Training on my content is off in that account"
         made.trainingWhere = "In the app of the company: Settings, then Data controls."
-        made.extraUseAsk = door.id == "openai-plan" ? creditsAsk : extraUseAsk
+        made.extraUseAsk =
+          ["openai-plan", "antigravity-plan"].contains(door.id) ? creditsAsk : extraUseAsk
       } else {
         made.keyName = "provider.\(company.lowercased()).\(id)"
       }
@@ -455,6 +456,7 @@
     public static let doors = [
       ModelDoor(id: "claude-plan", name: "Claude", asks: [.plan]),
       ModelDoor(id: "claude-key", name: "Claude key", asks: [.key]),
+      ModelDoor(id: "antigravity-plan", name: "Google", asks: [.plan]),
       ModelDoor(id: "openai-plan", name: "ChatGPT", asks: [.plan]),
       ModelDoor(id: "openai-key", name: "OpenAI key", asks: [.key]),
       ModelDoor(

@@ -13,8 +13,10 @@ export function failureOf(said: Json): Failure {
   if (Number.isNaN(status)) return { status: null, isLimit: false };
   switch (status) {
     case 401:
-    case 403:
       return { status, error: 'authentication_failed', isLimit: false };
+    case 403:
+      // A denied model or operation is not evidence that the account was signed out.
+      return { status: null, error: 'invalid_request', isLimit: false };
     case 402:
     case 429:
       return { status: 429, error: 'rate_limit', isLimit: true };

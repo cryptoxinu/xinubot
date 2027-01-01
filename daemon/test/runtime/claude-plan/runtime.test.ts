@@ -1422,6 +1422,22 @@ test('a child that sends no frame for the idle window fails the turn as stalled 
   assert.ok((m.transport.sessions[0]?.interrupts ?? 0) >= 1, 'the stalled child was interrupted');
 });
 
+test('plan-runtime.cut_off: a program is looked at before the words of a turn that broke off are kept', async () => {
+  const words = 'The lamp is green. '.repeat(50);
+  for (const isOurs of [true, false]) {
+    const m = makeRuntime({ onTurn: () => [say(words)], idleMs: 90_000 });
+    const { events, done: pump } = await inFlight(m);
+    assert.deepEqual(types(events), ['text'], 'it is long enough to be shown at once');
+    const session = m.transport.sessions[0] ?? assert.fail('there is no session');
+    session.cutOff = () => void (isOurs || m.transport.lastOptions?.canUseTool('WebSearch', {}));
+    await m.clock.advance(90_000);
+    await pump;
+    assert.equal(done(events).reason, 'error');
+    // Taken back, and no `answer`, by which the worker would keep it.
+    assert.deepEqual(types(events), isOurs ? ['text', 'done'] : ['text', 'restart', 'done']);
+  }
+});
+
 test('an owner stop interrupts at once and force-closes a child that lingers past the grace window (N8)', async () => {
   const m = makeRuntime({
     onTurn: () => new Promise<SdkMessage[]>(() => undefined),

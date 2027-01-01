@@ -20,7 +20,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
   const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
   assert.deepEqual(names, [
     ...['store', 'up', 'restore', 'helper', 'installation', 'host', 'models', 'model-control', 'agent-loop'],
-    ...['claude-plan', 'codex-plan', 'bots', 'task-rules'],
+    ...['claude-plan', 'codex-plan', 'antigravity-plan', 'bots', 'task-rules'],
     ...[
       'core-tools',
       'core-shell',

@@ -226,10 +226,22 @@ export interface SdkUserMessage {
 
 export interface SubscriptionSession {
   messages(): AsyncIterable<SdkMessage>;
-  push(m: SdkUserMessage): void;
+  /** Buffered programs check at the actual write, after any startup conversation. */
+  readonly gatesSend?: true;
+  readonly singleTurn?: true;
+  /**
+   * `beforeSend` is asked right before a request goes out for this message, and again before each later one that goes out
+   * ahead of its words (a test of the program). Its first yes uses the turn; a later no only keeps the words here.
+   */
+  push(m: SdkUserMessage, beforeSend?: () => boolean): void;
   /** The early readiness check (account, models), resolved before the first message goes out (LN-2). */
   initializationResult(): Promise<SdkInitResult>;
   interrupt(): Promise<void>;
+  /**
+   * The turn is over for the runtime, which is about to keep its words. A program that can only be checked after a turn is
+   * checked now, if it was not yet, and what is wrong goes to `canUseTool` before this returns.
+   */
+  cutOff?(): void;
   close(): Promise<void>;
 }
 export interface SubscriptionTransport {

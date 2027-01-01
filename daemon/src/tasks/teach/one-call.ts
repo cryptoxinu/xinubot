@@ -43,7 +43,7 @@ export async function askOnce(
   signal: AbortSignal,
 ): Promise<string | null> {
   const policy = contextPolicy(o.labels, of.space);
-  const { chain, refusal } = checked(p.allowed(), await p.chain(of), policy);
+  const { chain, refusal } = checked(p.allowed(), await p.chain({ ...of, id: of.runId }), policy);
   const none = (why: string): null => {
     // What the owner reads is made by code then, and nobody would know that no model was asked.
     if (!signal.aborted) p.log().info('tasks.no_answer', { run: of.runId, why });
@@ -52,15 +52,26 @@ export async function askOnce(
   if (refusal !== null) return none(refusal);
   // Whoever asked has stopped waiting while the models were looked up.
   if (signal.aborted) return null;
-  // It is asked after the turn as well, when the run has ended and no other account of it is open.
-  const gate = new BudgetGate(o.stepId === undefined ? p.budget().quiet() : p.budget());
-  gate.step = { runId: of.runId, stepId: o.stepId ?? `task:${of.runId}` };
   const body = p.redactor().redact(o.body, 'provider', { thread: of.threadId }).text;
   const stop = new AbortController();
   const timer = p.clock.setTimer(o.ms, () => stop.abort());
   const both = AbortSignal.any([signal, stop.signal]);
   let said = '';
   try {
+    // A plan is given words alone. Without the picture it would answer about what it has not seen.
+    const plan = o.picture === undefined ? p.plan : undefined;
+    const planned = await plan?.({
+      ...{ runId: of.runId, bot: of.bot, space: of.space, threadId: of.threadId },
+      ...{ chain, body, system: o.system, signal: both, ms: o.ms, labels: o.labels },
+      ...{ output: o.output, maxOutputTokens: o.maxOutputTokens },
+      ...(o.mayHaveMore === undefined ? {} : { mayHaveMore: o.mayHaveMore }),
+      ...(o.stepId === undefined ? {} : { stepId: o.stepId }),
+    });
+    if (both.aborted) return none('late');
+    if (planned !== undefined) return planned;
+    // It is asked after the turn as well, when the run has ended and no other account of it is open.
+    const gate = new BudgetGate(o.stepId === undefined ? p.budget().quiet() : p.budget());
+    gate.step = { runId: of.runId, stepId: o.stepId ?? `task:${of.runId}` };
     const answer = p.client().stream(
       {
         ...{ threadId: of.threadId, chain, policy, tools: [], maxOutputTokens: o.maxOutputTokens },

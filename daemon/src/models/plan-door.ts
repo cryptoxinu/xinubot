@@ -82,6 +82,10 @@ export interface PlanDoor {
   unasked: string;
 }
 
+// Local erasure is available even when a program cannot be offered or started.
+export const planCleanup = new Registry<PlanRuntime, (account: string) => Promise<void>>(
+  'local plan cleanup',
+);
 export const planDoors = new Registry<PlanRuntime, PlanDoor>('plan door');
 
 /** In `wire` only. Without a door a plan can be set up in the settings alone, and Automatic does not use it. */

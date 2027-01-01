@@ -138,6 +138,6 @@ test('requests.of_a_talk: all that is cleaned for a provider is cleaned as the w
   }
   for (const file of ['models/outbound.ts', 'runtime/claude-plan/runtime.ts', 'tools/web/search-tool.ts'])
     assert.ok(seen.has(file), `${file} is looked at`);
-  // A bot as a file for another installation is of no conversation.
-  assert.deepEqual(without, ['bots/recipe-export.ts']);
+  // A bot and a task as a file for another installation are of no conversation. Nor is what the code of a system asks a site.
+  assert.deepEqual(without.sort(), ['bots/recipe-export.ts', 'systems/asks.ts', 'tasks/share/out.ts']);
 });

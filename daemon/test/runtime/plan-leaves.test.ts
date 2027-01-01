@@ -145,7 +145,37 @@ test('plan-leaves.last_turn: two runs that ask at once for the last turn, one ge
   const b = run(s, { automation: 'morning' });
   const ra = pl.reserve({ runId: a, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
   const rb = pl.reserve({ runId: b, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
-  assert.ok('turn' in ra && 'refused' in rb && rb.refused === 'share_used', 'one reserved, one refused');
+  assert.ok('turn' in ra && 'refused' in rb && rb.refused === 'waits', 'one reserved, one refused');
+  pl.settle(ra.turn.id);
+  assert.deepEqual(pl.reserve({ runId: b, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false }), {
+    refused: 'share_used',
+  });
+});
+
+test('plan-leaves.one_at_a_time: a sign-in has one turn from its reservation on, for who reserves and for who sends', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  for (const account of ['acc', 'second']) pl.grant({ account, work: 'all', turnsPerDay: 20 });
+  const [a, b] = [run(s, { automation: 'morning' }), run(s, { automation: 'evening' })];
+  const ask = (runId: string, account = 'acc') =>
+    pl.reserve({ runId, stepId: 'stp_1', attempt: 0, account, attended: false });
+  const first = ask(a);
+  assert.ok('turn' in first);
+  assert.deepEqual(ask(b), { refused: 'waits' }, 'the first has not sent anything yet');
+  assert.ok('turn' in ask(run(s, { automation: 'noon' }), 'second'), 'another sign-in is free');
+  assert.equal(pl.ownerBusy('acc', b), true, 'who waits for it asks the same');
+  assert.deepEqual(pl.send(first.turn.id, 'acc'), { ok: true });
+  assert.deepEqual(ask(b), { refused: 'waits' });
+  pl.settle(first.turn.id);
+  const next = ask(b);
+  assert.ok('turn' in next);
+  // However two came to hold one each, neither goes out beside the other.
+  s.store.tx((tx) =>
+    tx.prepare("UPDATE plan_turns SET state = 'held', marked_at = NULL WHERE id = ?").run([first.turn.id]),
+  );
+  assert.deepEqual(pl.send(next.turn.id, 'acc'), { refused: 'waits' });
+  pl.release(first.turn.id);
+  assert.deepEqual(pl.send(next.turn.id, 'acc'), { ok: true });
 });
 
 test('plan-leaves.checked_again: the same identity, checked again, takes no second turn', (t) => {
@@ -246,6 +276,24 @@ test('plan-leaves.send_once: the mark is the one transition; a second call sends
   assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: true }], 'still the one sent turn');
 });
 
+test('plan-leaves.goes_on: what follows the first request is asked about anew, and a no gives no turn back', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res);
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { refused: 'already' }, 'it stands in for no mark');
+  assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: false }]);
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { ok: true });
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { ok: true });
+  pl.end('acc', 'owner');
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { refused: 'no_leave' });
+  assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: true }], 'the turn is not given back');
+  pl.settle(res.turn.id);
+  assert.deepEqual(pl.goesOn(res.turn.id, 'acc'), { refused: 'already' });
+});
+
 test('plan-leaves.reserve_used: the identity of a sent turn grants no second reservation', (t) => {
   const s = tempStore(t);
   const pl = planLeaves(s);
@@ -329,9 +377,9 @@ test('plan-leaves.mandate_ends: a leave that hangs on a mandate ends with it', (
   const pl = planLeaves(s);
   pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20, mandateId: 'mnd_1' });
   const id = run(s, { automation: 'morning', mandate: 'mnd_1' });
-  assert.ok(
-    'turn' in pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false }),
-  );
+  const had = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in had);
+  pl.settle(had.turn.id);
   s.store.tx((tx) => pl.endForMandate(tx, 'mnd_1'));
   const next = run(s, { automation: 'morning', mandate: 'mnd_1' });
   assert.deepEqual(
@@ -345,22 +393,19 @@ test('plan-leaves.mandate_ends: a leave that hangs on a mandate ends with it', (
 test('plan-leaves.restart: the start sweep uses a marked turn, gives a bare one back, and names the crash', (t) => {
   const s = tempStore(t);
   const pl = planLeaves(s);
-  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  for (const account of ['acc', 'second']) pl.grant({ account, work: 'all', turnsPerDay: 20 });
   const marked = run(s, { automation: 'morning' });
   const rm = pl.reserve({ runId: marked, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
   assert.ok('turn' in rm);
-  // A second run reserves its turn before the first's prompt goes out: the one-in-flight guard refuses a reservation
-  // only once another prompt is marked as sent, not while both merely hold. Then the first is sent and the daemon dies.
+  // A second run holds a turn on another sign-in, as one has a turn at a time. Then the first is sent and the daemon dies.
   const bare = run(s, { automation: 'morning' });
-  const rb = pl.reserve({ runId: bare, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  const rb = pl.reserve({ runId: bare, stepId: 'stp_1', attempt: 0, account: 'second', attended: false });
   assert.ok('turn' in rb);
   if ('turn' in rm) assert.deepEqual(pl.send(rm.turn.id, 'acc'), { ok: true });
   // The engine's one start sweep, from the stored mark alone (R-637 points 2, 9).
   const crashed = s.store.tx((tx) => reconcilePlanTurns(tx));
-  const states = turnsOn(s, 'acc', 'all')
-    .map((x) => x.state)
-    .sort();
-  assert.deepEqual(states, ['released', 'used'], 'the marked one is used, the bare one given back');
+  const states = ['acc', 'second'].map((account) => turnsOn(s, account, 'all').map((x) => x.state));
+  assert.deepEqual(states, [['used'], ['released']], 'the marked one is used, the bare one given back');
   assert.deepEqual(crashed, [marked], 'the marked-but-unanswered run is named for a Try again');
 });
 
@@ -511,4 +556,24 @@ test('plan-leaves.would_wait: to ask whether a run would wait begins no wait and
   assert.equal(left(), 0);
   assert.ok(pl.waitForPlan(asks, ['acc']));
   assert.equal(left(), 2, 'the wait itself is written, and the owner is told');
+});
+
+test('plan-leaves.today_share: four of twenty and a smaller allowance before send', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const reserve = (n: number) =>
+    pl.reserve({ runId: run(s), stepId: 'today:' + String(n), attempt: 0, account: 'acc', attended: false });
+  for (let i = 0; i < 4; i++) {
+    const hold = reserve(i);
+    assert.ok('turn' in hold);
+    assert.deepEqual(pl.send(hold.turn.id, 'acc'), { ok: true });
+    pl.settle(hold.turn.id);
+  }
+  assert.ok('refused' in reserve(4));
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 25 });
+  const last = reserve(5);
+  assert.ok('turn' in last);
+  s.store.tx((tx) => pl.narrowIn(tx, { account: 'acc', work: 'all', turnsPerDay: 20 }));
+  assert.deepEqual(pl.send(last.turn.id, 'acc'), { refused: 'waits' });
 });

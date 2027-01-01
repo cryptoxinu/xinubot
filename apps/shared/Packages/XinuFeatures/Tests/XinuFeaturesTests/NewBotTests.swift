@@ -84,8 +84,11 @@ import XinuSync
   }
 
   @Test func whatWasSaidOfItStandsBesideWhatIsOnlyAssumed() throws {
-    let lines = ["What it is for: you said: “dinners”", "Whom it writes to: assumed: nobody but you"]
-    let talk = "What you said of it, and what is only assumed:\n· \(lines.joined(separator: "\n· "))\n\n"
+    let lines = [
+      "What it is for: you said: “dinners”", "Whom it writes to: assumed: nobody but you",
+    ]
+    let listed = lines.joined(separator: "\n· ")
+    let talk = "What you said of it, and what is only assumed:\n· \(listed)\n\n"
     let text = Self.text().replacing("(loosens)\n\n", with: "(loosens)\n\n\(talk)")
     let bot = try #require(NewBotText(text))
     #expect(bot.talk == lines && bot.job == "Plan dinners for the week.")

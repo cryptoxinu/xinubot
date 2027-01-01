@@ -362,6 +362,22 @@ test('sandbox_escape.preferences', ON_MAC, async (t) => {
   for (const place of places) assert.equal(defaults('read', place, key), PLANTED, 'none is changed');
 });
 
+test(
+  'sandbox_escape.listens: a job that may wait on a port of this Mac reaches none that it was not given',
+  ON_MAC,
+  async (t) => {
+    const lab = sandboxLab(t);
+    const other = createServer((s) => void s.end('open'));
+    t.after(() => other.close());
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done));
+    const { port } = other.address() as { port: number };
+    const waits = `node -e "const s = require('net').createServer(); s.on('error', () => console.log('closed')); s.listen(0, '127.0.0.1', () => { console.log('waits'); s.close(); })"`;
+    const asks = `/usr/bin/nc -w 2 127.0.0.1 ${port} </dev/null; echo end`;
+    assert.equal((await lab.run(`${waits}; ${asks}`)).text, 'closed\nend\n');
+    assert.equal((await lab.run(`${waits}; ${asks}`, { listens: true })).text, 'waits\nend\n');
+  },
+);
+
 test('sandbox_escape.one_port', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const listen = async (): Promise<number> => {

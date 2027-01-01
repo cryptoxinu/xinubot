@@ -11,6 +11,7 @@ import type {
   UsageQuery,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { visibleInHealth } from '../../runtime/antigravity-plan/open.ts';
 import { OUT, PARTS } from '../../parts.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type Row, type Tx, cardRecord, cardWaits, eventRow, fitting } from '../../store/index.ts';
@@ -171,11 +172,14 @@ export function mountReads(p: Parts): void {
       const trouble = h().optional('pushStatus')?.trouble() ?? null;
       const push = trouble === null ? [] : [{ component: 'push.key', state: 'degraded', detail: trouble }];
       // Whether a notice can go out is known here at once, so what was reported of it says nothing more.
-      const own = (parts?.components() ?? []).filter((c) => c.component !== 'push.key');
+      const own = (parts?.components() ?? []).filter(
+        (c) => c.component !== 'push.key' && visibleInHealth(c.component),
+      );
       // Without room on the disk little else works, so the owner reads it before all the rest.
       const disk = own.filter((c) => c.component === 'disk');
       const modules = h()
         .health()
+        .filter((m) => visibleInHealth(m.module))
         .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
         .map(({ module, state, reason, isOut }) => {
           const title = state === 'degraded' ? PARTS[module] : undefined;

@@ -74,8 +74,8 @@ function putLeave(s: Store): string {
   return id;
 }
 
-/** Marks a plan turn on its way for a run, so another run reads the sign-in as busy (one turn at a time). */
-function markTurn(s: Store, runId: string): void {
+/** A plan turn of a run, on its way or only reserved, so another run reads the sign-in as busy (one turn at a time). */
+function holdTurn(s: Store, runId: string, isMarked: boolean): void {
   const leave = putLeave(s);
   s.store.tx((t) =>
     t
@@ -84,7 +84,7 @@ function markTurn(s: Store, runId: string): void {
            (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, state, marked_at, created_at)
          VALUES (?, ?, ?, 'all', 'd', ?, ?, 'stp', 0, 'held', ?, ?)`,
       )
-      .run([`plt_${runId}`, leave, ACCOUNT, runId, runId, s.clock.now(), s.clock.now()]),
+      .run([`plt_${runId}`, leave, ACCOUNT, runId, runId, isMarked ? s.clock.now() : null, s.clock.now()]),
   );
 }
 
@@ -176,12 +176,25 @@ test('PB-4: the owner working or on his way on the sign-in holds a run the owner
   // With no owner at work, a prompt already on its way on the sign-in (another run's marked turn) holds it just the same.
   s.store.tx((tx) => tx.prepare("UPDATE runs SET state = 'needs_owner' WHERE id = ?").run([owner]));
   assert.equal(busy(s, ACCOUNT, w), false);
-  markTurn(s, other);
+  holdTurn(s, other, true);
   assert.equal(busy(s, ACCOUNT, w), true);
 
   // The owner on ANOTHER sign-in, or the run asking of itself, does not count.
   assert.equal(busy(s, 'openai', w), false);
   assert.equal(busy(s, ACCOUNT, other), false);
+});
+
+test('PB-4b: a turn that is only reserved holds the sign-in like one on its way, and its end lets the waiter on', (t) => {
+  const s = tempStore(t);
+  const [w, other] = [rid('w'), rid('other')];
+  putRun(s, { id: w, state: 'needs_owner', waitRef: PLAN_BUSY });
+  begin(s, w);
+  holdTurn(s, other, false);
+  assert.equal(busy(s, ACCOUNT, w), true);
+  assert.equal(busy(s, ACCOUNT, other), false);
+  assert.equal(end(s, w), null);
+  s.store.tx((tx) => tx.prepare("UPDATE plan_turns SET state = 'released'").run());
+  assert.equal(end(s, w), 'limit');
 });
 
 test('PB-5: a still-queued attended owner run holds the sign-in when its model is of the same company', (t) => {
