@@ -182,10 +182,14 @@ jobs:
               -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/phone.xcresult" \
               CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO 2>&1 | tee "$said"
           }
-          if ! run_phone && grep -qE "Simulator device failed to launch|The test runner crashed while preparing to run tests" "$said"; then
-            echo "::warning::iOS Simulator runner crashed before tests started; retrying once"
-            : > "$said"
-            run_phone
+          if ! run_phone; then
+            if ! grep -q "Test Case .* passed" "$said"; then
+              echo "::warning::iOS Simulator runner failed before any test passed; retrying once"
+              : > "$said"
+              run_phone
+            else
+              exit 1
+            fi
           fi
           rm -rf "$RUNNER_TEMP/stalls"
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/phone.xcresult" > "$RUNNER_TEMP/phone.json"
