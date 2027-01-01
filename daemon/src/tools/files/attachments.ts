@@ -85,25 +85,55 @@ const hadBy = (r: Pick<Tx, 'prepare'>, runId: string): Set<string> =>
 /**
  * What bots have read of files and seen in pictures that this run may not open, although its space has them (`doc_files`,
  * `picture_refs`). A search shows and counts nothing of them, or a guest would find there what is in a file that it was
- * not given (1203).
+ * not given (1203), and another model what came with words that were for one alone (R-736).
  */
 export function withheldDocuments(
   r: Pick<Tx, 'prepare'>,
   { runId, threadId, space }: { runId: string; threadId: string; space: string },
 ): string[] {
-  // Most conversations have no guest, and then nothing more is asked.
-  if (!isAsGuest(r, threadId)) return [];
-  const foreign = r
+  // Most conversations have no guest and name no model, and then nothing more is asked.
+  const isGuest = isAsGuest(r, threadId);
+  const reserved = reservedFiles(r, { runId, space });
+  if (!isGuest && reserved.size === 0) return [];
+  const all = r
     .prepare(
       `SELECT id, substr(place, 6) AS digest FROM doc_files WHERE space = ?1 AND place GLOB 'blob:*'
        UNION ALL SELECT id, blob FROM picture_refs WHERE space = ?1`,
     )
     .all([space])
-    .map((d) => ({ id: String(d['id']), digest: String(d['digest']) }))
-    .filter((d) => isForeign(r, d.digest, threadId));
-  if (foreign.length === 0) return [];
-  const had = hadBy(r, runId);
-  return foreign.flatMap((d) => (had.has(d.digest) ? [] : [d.id]));
+    .map((d) => ({ id: String(d['id']), digest: String(d['digest']) }));
+  const foreign = isGuest ? all.filter((d) => isForeign(r, d.digest, threadId)) : [];
+  const had = foreign.length === 0 ? new Set<string>() : hadBy(r, runId);
+  const kept = all.filter((d) => reserved.has(d.digest));
+  return [...new Set([...kept, ...foreign.filter((d) => !had.has(d.digest))].map((d) => d.id))];
+}
+/**
+ * The files of a space that came only with words for one model alone, which has not answered them, and that is not the one at
+ * work (R-736). The same bytes in any other message or on a card are there as ever.
+ */
+function reservedFiles(
+  r: Pick<Tx, 'prepare'>,
+  { runId, space }: { runId: string; space: string },
+): Set<string> {
+  const rows = r
+    .prepare(
+      `SELECT f.sha256, m.id FROM messages m JOIN file_refs f ON f.message_id = m.id
+         JOIN threads t ON t.id = m.thread_id LEFT JOIN runs x ON x.id = m.run_id
+       WHERE m.role = 'owner' AND t.space = ? AND (m.run_id IS NULL OR x.named <> '[]')`,
+    )
+    .all([space])
+    .map((m) => ({ digest: String(m['sha256']), id: String(m['id']) }));
+  const ids = [...new Set(rows.map((m) => m.id))];
+  const open = openTo(r, workOf(r, runId), ids);
+  const shut = JSON.stringify(ids.filter((id) => !open.has(id)));
+  const elsewhere = r.prepare(
+    `SELECT 1 FROM file_refs f JOIN threads t ON t.id = f.thread_id
+       WHERE f.sha256 = ?1 AND t.space = ?2 AND f.message_id NOT IN (SELECT value FROM json_each(?3))
+     UNION ALL SELECT 1 FROM cards c JOIN threads t ON t.id = c.thread_id
+       WHERE c.kind = 'file' AND c.body ->> 'blob' = ?1 AND t.space = ?2 LIMIT 1`,
+  );
+  const closed = rows.filter((m) => !open.has(m.id)).map((m) => m.digest);
+  return new Set(closed.filter((digest) => elsewhere.get([digest, space, shut]) === undefined));
 }
 
 /**

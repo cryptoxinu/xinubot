@@ -39,7 +39,7 @@ import { callParts } from './teach/call-parts.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
 import { accountsFor } from '../browser/new-site.ts';
-import { isInQuestion } from './teach/said.ts';
+import { type ReadIn, askedWith, isInQuestion } from './teach/said.ts';
 import { type Doubted, TAUGHT, Teacher } from './teach/teacher.ts';
 import { registerRecorder } from '../computers/index.ts';
 import { SHOWN, ShowMe } from './show/recorder.ts';
@@ -203,15 +203,10 @@ export function tasksModule(): DaemonModule {
           if ((await ready()) === 'off') return { task: '', labels: labelsOfInputs([], '') };
           return h.store.readTx((r) => {
             const run = readRun(r, runId);
-            // What waits for this run is not marked with it before the first answer.
-            const messageIds = r
-              .prepare(
-                `SELECT id FROM messages WHERE role = 'owner'
-                   AND (run_id = ?1 OR (run_id IS NULL AND thread_id = ?2)) ORDER BY n`,
-              )
-              .all([runId, run.threadId])
-              .map((x) => String(x['id']));
-            const read = doubtsIn(r, run, messageIds);
+            const at = { runId, threadId: run.threadId };
+            const choice = h.optional('modelChoice');
+            const messageIds = askedWith(r, at, (id) => choice?.isNamed(r, id, run.space) === true);
+            const read = doubtsIn(r, { ...run, runId, own: messageIds }, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
             // Here and not in its order, so that they stand in each of its requests and no notes shorten them. Whoever
@@ -229,7 +224,7 @@ export function tasksModule(): DaemonModule {
       /** The sentences of these messages that may teach and that code is not sure of; none when somebody else speaks. */
       const doubtsIn = (
         r: Reader,
-        w: { bot: string; space: string; threadId: string },
+        w: { bot: string; space: string } & ReadIn,
         ids: string[],
       ): { doubts: Doubted[]; changes: string[] } => {
         const none = { doubts: [], changes: [] };

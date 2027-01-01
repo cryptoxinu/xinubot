@@ -123,3 +123,40 @@ test('find.scope: a message that was forgotten takes its file out of every searc
   });
   assert.equal((await finds(x, chat, { words: ['lease'] })).value.found, false);
 });
+
+test('find.named: a file that came with words for another model is not even named, and all others are', async (t) => {
+  const { x } = await lab(t);
+  const here = x.chat();
+  await x.tell(here, 'Where is my lease?');
+  /** No model has answered these words. `isNamed`: the run has written down that they were for one alone. */
+  const left = (name: string, words: string, state: 'waits' | 'failed', isNamed: boolean): string => {
+    const threadId = x.chat();
+    x.tx((tx) => {
+      const mediaType = 'application/pdf';
+      const about = { mediaType, origin: 'owner', labels: { ...NO_LABELS, untrusted: true } } as const;
+      const { sha256: blob } = x.port('blobs').putIn(tx, Buffer.from(name), about);
+      const file = { type: 'attachment', blob, name, mediaType, size: name.length, inputKind: 'attached' };
+      const { messageId, runId } = tx.acceptOwnerMessage({
+        ...{ deviceId: DEVICE, clientOpId: `left ${name}`, threadId },
+        blocks: [{ type: 'text', text: words, inputKind: 'typed' }, file as MessageBlock],
+      });
+      if (state === 'waits') return;
+      tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]);
+      const named = JSON.stringify(isNamed ? [messageId] : []);
+      tx.prepare("UPDATE runs SET state = 'failed', named = ? WHERE id = ?").run([named, runId]);
+    });
+    return threadId;
+  };
+  const FOR_ONE = 'Use opus for this.';
+  left('Lease waiting.pdf', FOR_ONE, 'waits', false);
+  const its = left('Lease unanswered.pdf', FOR_ONE, 'failed', true);
+  left('Lease to keep.pdf', 'Keep it.', 'waits', false);
+  left('Lease that broke.pdf', 'Keep it.', 'failed', false);
+
+  const told = async (chat: string): Promise<string[]> => {
+    const all = JSON.stringify((await finds(x, chat, { words: ['lease'] })).value);
+    return ['waiting', 'unanswered', 'to keep', 'that broke'].filter((n) => all.includes(`Lease ${n}.pdf`));
+  };
+  assert.deepEqual(await told(here), ['to keep', 'that broke']);
+  assert.deepEqual(await told(its), ['unanswered', 'to keep', 'that broke'], 'it is there for its own model');
+});

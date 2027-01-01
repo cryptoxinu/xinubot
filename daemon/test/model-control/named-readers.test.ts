@@ -4,9 +4,12 @@ import type { MessageBlock } from '@xinu/proto';
 import { orderFor } from '../../src/calls/names.ts';
 import { ownMessages } from '../../src/compose/sources.ts';
 import type { Workspace } from '../../src/engine/workspace.ts';
+import { XinuError } from '../../src/errors.ts';
 import { openTo } from '../../src/memory/pass/own-messages.ts';
 import { resolveInputs } from '../../src/tasks/inputs/resolve.ts';
-import { placeAttachments } from '../../src/tools/files/attachments.ts';
+import { type Did, wentWell } from '../../src/tasks/teach/from-run.ts';
+import { askedWith, saidBy } from '../../src/tasks/teach/said.ts';
+import { placeAttachments, withheldDocuments } from '../../src/tools/files/attachments.ts';
 import { enrol, newSigner } from '../support/signer.ts';
 import { DEVICE, NO_LABELS, tempStore, typed } from '../support/temp-store.ts';
 
@@ -133,6 +136,124 @@ for (const [what, words, isNamed, isAnswered] of BEFORE) {
     assert.equal(placed.length, what === 'never answered' ? 0 : 1, placed.join());
   });
 }
+
+test('named.readers: a search has nothing of what stands in a file that came for another model, until the same file is sent for anybody', (t) => {
+  const { s, threadId, says, begins, ends } = talk(t);
+  const before = says(NAMED, 'Soup of the day');
+  const id = s.newId('dfl');
+  s.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO doc_files (id, space, kind, place, name, tag, labels, created_at)
+         SELECT ?, 'personal', 'pdf', 'blob:' || sha256, 'menu.pdf', sha256, ?, ? FROM file_refs`,
+      )
+      .run([id, JSON.stringify(NO_LABELS), s.clock.now()]),
+  );
+  const withheldFrom = (runId: string): string[] =>
+    s.store.readTx((r) => withheldDocuments(r, { runId, threadId, space: 'personal' }));
+  begins(before, true);
+  assert.deepEqual(withheldFrom(before.runId), [], 'its own model has it');
+  ends(before);
+  const now = says('Table search, please.');
+  begins(now);
+  assert.deepEqual(withheldFrom(now.runId), [id]);
+  ends(now);
+  const again = says('Keep this menu.', 'Soup of the day');
+  begins(again);
+  assert.deepEqual(withheldFrom(again.runId), []);
+});
+
+/** Whether a run may teach with a message, as `skill.teach` asks it. */
+const teaches = ({ s, threadId }: ReturnType<typeof talk>, runId: string, { messageId }: Sent): boolean =>
+  s.store.readTx((r) => {
+    try {
+      return saidBy(r, { threadId, runId }, [messageId]).length === 1;
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'policy_blocked') return false;
+      throw e;
+    }
+  });
+/** The messages whose sentences stand in the notes of a run. `NAMED` alone says who is to answer it. */
+const besides = ({ s, threadId }: ReturnType<typeof talk>, runId: string, named: readonly Sent[]): string[] =>
+  s.store.readTx((r) =>
+    askedWith(r, { runId, threadId }, (id) => named.some(({ messageId }) => messageId === id)),
+  );
+
+for (const [what, words, isNamed, isAnswered] of BEFORE) {
+  const isGiven = what !== 'never answered';
+  test(`named.teaching: a message from before, when the one it was for ${what}, ${isGiven ? 'teaches as ever' : 'is refused when another model is to teach with it'}`, (t) => {
+    const x = talk(t);
+    const before = x.says(words);
+    x.begins(before, isNamed);
+    assert.equal(teaches(x, before.runId, before), true, 'its own run');
+    if (isAnswered) x.answers(before);
+    x.ends(before);
+    const now = x.says('Table search, please.');
+    x.begins(now);
+    assert.equal(teaches(x, now.runId, before), isGiven);
+    assert.equal(teaches(x, now.runId, now), true);
+  });
+}
+
+test('named.teaching: what waits for the one that was named is in no notes of the run at work, and teaches nothing there', (t) => {
+  const x = talk(t);
+  const first = x.says('Table search, please.');
+  x.begins(first);
+  const plain = x.says(TABLE);
+  const named = x.says(NAMED);
+  const last = x.says(TABLE);
+  assert.deepEqual(
+    [plain, named, last].map((m) => teaches(x, first.runId, m)),
+    [true, false, true],
+  );
+  // What came after the one that was named waits behind it.
+  const ids = [first, plain].map((m) => m.messageId);
+  assert.deepEqual(besides(x, first.runId, [named]), ids);
+  assert.deepEqual(besides(x, first.runId, []), [...ids, named.messageId, last.messageId]);
+});
+
+test('named.teaching: beside what was said for one model alone nothing else that waits is in its notes', (t) => {
+  const x = talk(t);
+  const own = x.says(NAMED);
+  x.says(TABLE);
+  // Its run has written down whom it is for, and is marked on the message with the first answer.
+  const writes = (named: readonly string[]): void =>
+    void x.s.store.tx((tx) =>
+      tx
+        .prepare("UPDATE runs SET state = 'running', named = ? WHERE id = ?")
+        .run([JSON.stringify(named), own.runId]),
+    );
+  writes([own.messageId]);
+  assert.deepEqual(besides(x, own.runId, [own]), [own.messageId]);
+  x.begins(own, true);
+  assert.deepEqual(besides(x, own.runId, [own]), [own.messageId], 'nor once it has read it');
+});
+
+test('named.teaching: thanks that were said for another model do not say that work went well', (t) => {
+  for (const [words, isWell] of [
+    ['Perfect. Use opus for this.', false],
+    ['Perfect.', true],
+  ] as const) {
+    const x = talk(t);
+    const asked = x.says('Find hotels in Porto under 120 euros.');
+    x.begins(asked);
+    x.answers(asked);
+    x.ends(asked);
+    x.says(words);
+    const said = [{ messageId: asked.messageId, words: 'Find hotels in Porto under 120 euros.' }];
+    const did: Did = {
+      runId: asked.runId,
+      said: said.map((m) => ({ ...m, items: [], masked: [] })),
+      ...{ places: [], accounts: [], task: null },
+    };
+    const where = { threadId: x.threadId, bot: 'main', space: 'personal' };
+    assert.equal(
+      x.s.store.readTx((r) => wentWell(r, where, did)),
+      isWell,
+      words,
+    );
+  }
+});
 
 test('named.readers: a run has the words that were said for its own model, before it has answered too', (t) => {
   const { says, begins, budget } = talk(t);

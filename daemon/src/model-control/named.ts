@@ -17,9 +17,10 @@ import { closest, isOwnWord, matches, names, partsOf } from './words.ts';
 /**
  * Whom the owner named for one message (R-736): a model, or an agent of whose models the task picks one. `refused`: the
  * sentence that stands in the place of an answer, as that one cannot be had here and nobody else is asked for it. `of`: the
- * agent that was named, when the model is the one that its order went to before.
+ * agent that was named, when the model is the one that its order went to before. `isGiven`: the owner gave it an order that
+ * was turned down, with a tap on that very model.
  */
-export type Named = { ref: ModelRef; of?: Within } | { within: Within } | { refused: string };
+export type Named = { ref: ModelRef; of?: Within; isGiven?: true } | { within: Within } | { refused: string };
 
 /** What people call a company and its plan beside its own words. */
 const ALSO_CALLED: Readonly<Record<string, readonly string[]>> = { openai: ['chatgpt'] };

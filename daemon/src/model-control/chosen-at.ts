@@ -1,6 +1,7 @@
 import { runsOfOrder } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
+import type { ModelRef } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { declinesOf } from '../runtime/declined.ts';
 import type { Resolver } from './resolver.ts';
@@ -35,11 +36,12 @@ export function chosenAt(
 }
 
 /**
- * Whether the owner has chosen a model for this talk since the order that this run takes up again was turned down. That tap
+ * The model that the owner has chosen for this talk since the order that this run takes up again was turned down. That tap
  * counts more than who was named for the order, and nothing else does (R-547, R-736): to leave the talk to Automatic, or to
- * take a choice away, names nobody who is to have those words.
+ * take a choice away, names nobody who is to have those words. Of several that were chosen the first is the one. Null: none
+ * was chosen since.
  */
-export function isGivenToAnother(r: Reader, { rootId, threadId }: Pick<Run, 'rootId' | 'threadId'>): boolean {
+export function givenTo(r: Reader, { rootId, threadId }: Pick<Run, 'rootId' | 'threadId'>): ModelRef | null {
   const declines = r
     .prepare(`SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')}`)
     .all([rootId])
@@ -51,10 +53,10 @@ export function isGivenToAnother(r: Reader, { rootId, threadId }: Pick<Run, 'roo
        ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
     )
     .get([threadId]);
-  if (chosen === undefined || declines.length === 0) return false;
+  if (chosen === undefined || declines.length === 0) return null;
   const { choice } = JSON.parse(String(chosen['asked'])) as { choice: Selection | null };
-  const isOne = choice !== null && choice.mode !== 'automatic' && choice.refs.length > 0;
-  return isOne && Number(chosen['updated_at']) >= Math.max(...declines);
+  if (choice === null || choice.mode === 'automatic') return null;
+  return Number(chosen['updated_at']) >= Math.max(...declines) ? (choice.refs[0] ?? null) : null;
 }
 
 /**

@@ -33,7 +33,9 @@ export interface OwnMessage {
 export function openTo(r: Reader, work: readonly string[], ids: readonly string[]): Set<string> {
   const rows = r
     .prepare(
-      `SELECT id, blocks, run_id FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY n DESC`,
+      // A run that has written down no name has nothing that is shut.
+      `SELECT m.id, m.blocks, m.run_id FROM messages m LEFT JOIN runs x ON x.id = m.run_id
+       WHERE m.id IN (SELECT value FROM json_each(?)) AND (m.run_id IS NULL OR x.named <> '[]') ORDER BY m.n DESC`,
     )
     .all([JSON.stringify(ids)])
     .map((m) => ({ id: String(m['id']), blocks: String(m['blocks']), runId: m['run_id'] }));
@@ -45,7 +47,7 @@ export function openTo(r: Reader, work: readonly string[], ids: readonly string[
   const waiting = rows.filter((m) => m.runId === null);
   const isAtWork = work.some((id) => (findRun(r, id)?.state ?? 'queued') !== 'queued');
   const taken = new Set(work.flatMap((id) => namedIn(r, id)));
-  if (!isAtWork && waiting[0] !== undefined) taken.add(waiting[0].id);
+  if (work.length > 0 && !isAtWork && waiting[0] !== undefined) taken.add(waiting[0].id);
   const isForAnother = (m: (typeof rows)[number]): boolean =>
     !taken.has(m.id) && readAsk(ownWords(JSON.parse(m.blocks) as MessageBlock[])).model !== undefined;
   const shut = new Set([...unheard, ...waiting.filter(isForAnother).map((m) => m.id)]);

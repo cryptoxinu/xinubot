@@ -67,11 +67,14 @@ export const threadsOf = (r: Reader, c: SpaceContext): Map<string, Labels> =>
   c.askedBy === null ? ownThreads(r, c) : new Map<string, Labels>();
 /**
  * Nor is there anything that a device wrote which the owner has not called theirs (R-541), or that was said of a number from
- * Apple Health (R-642), or that was for one model alone and was never answered by it (R-736). Of a message `m`.
+ * Apple Health (R-642). Of a message `m`. It is what the owner may look through; who shows it to a model asks `SEEN`, or
+ * which messages are open to its run.
  */
-export const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN}) AND NOT ${SAID_HEALTH('m')}
-  AND NOT ${ANSWERS_FORGOTTEN} AND NOT ${FOR_ONE_ELSE}
+export const SHOWN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN}) AND NOT ${SAID_HEALTH('m')}
+  AND NOT ${ANSWERS_FORGOTTEN}
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
+/** The same without what was for one model alone and was never answered by it (R-736). */
+export const SEEN = `${SHOWN} AND NOT ${FOR_ONE_ELSE}`;
 /** A bot said it where such a device had a word before, so it can hold that word. */
 const isTheirs = (s: Strangers, m: Row): boolean =>
   m['role'] === 'bot' && typeof m['run_id'] === 'string' && s.heardBy(m['run_id'], Number(m['created_at']));

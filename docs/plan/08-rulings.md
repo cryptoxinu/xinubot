@@ -12297,15 +12297,20 @@ card tests the private reader before replacing it and reminds its operator a wee
    of the talk, a fork, what memory reads and keeps, the search of earlier talks and what skills learn from, also when
    the step that held them was stored before it was refused. No tool gives another model anything of them either: not a
    value of a task or a skill, the words of a call or a document, an entry of the wiki, a picture, a file at hand or one
-   that is handed on. The same holds for these while such a message still waits for its run. Who reads what the owner
+   that is handed on. The same holds for these while such a message still waits for its run. Its sentences stand in no
+   notes on tasks of another run, which also have nothing of what waits behind it, and `skill.teach` refuses it there.
+   While the named one answers, nothing else that waits stands in its notes. A search for files names none that came with
+   such a message, and a search in documents has nothing of what stands in them, unless the same file also came another
+   way. The owner still finds their file in the Library. Who reads what the owner
    ordered and who takes the second look (R-591) are given such words of earlier messages neither. The words of the very
    work that is looked at are shown to them, whoever does it. Afterwards they are a part of the talk like all else. An order that is sent once more
    without a new message goes to the one that was named for it, also when that one had answered a part of it, and to the
    very model that was asked the first time. That holds also when a sign-in or a company was named: the task picks no
    other model of it for a second try. When that model cannot be had by then, or its name leads nowhere or to another
    one, the owner reads so and nobody is asked. Only one thing gives the order to another: the owner's tap on that other
-   model, after the named one has turned the order down (R-547). To leave the talk to Automatic, or to take its choice
-   away, is no such tap.
+   model, after the named one has turned the order down (R-547). The order is then for that one alone: when it cannot be
+   had either, the owner reads so, and no other model, no other account and no second one of several that were chosen
+   gets the words. To leave the talk to Automatic, or to take its choice away, is no such tap.
    A name says which model and not which account (R-148): the account that the owner has put first is asked first, and
    another one of the same company goes on with the same model only where they let it take over. What code has learned to
    do by itself it does not do for an order that names somebody.
@@ -12333,5 +12338,5 @@ card tests the private reader before replacing it and reminds its operator a wee
 7. **In the vault's words.** A sign-in behind a model in `BOT.yaml` is no secret, and is let through only as the end of a
    value of `model`. The same signs in a comment, a name or any other text of the file are looked at as all else is.
 
-*Tests:* `kept.*`, `named.*`, `look.named`, `capture.named`, `efficient.*`, `bounded.*`, `legs.children`, `legs.named`,
-`compaction.named`, `pictures.kept`, `owner_later`, `limits.children`, `home.settings`, `cli.agent`.
+*Tests:* `kept.*`, `named.*`, `find.named`, `look.named`, `capture.named`, `efficient.*`, `bounded.*`, `legs.children`,
+`legs.named`, `compaction.named`, `pictures.kept`, `library`, `owner_later`, `limits.children`, `home.settings`, `cli.agent`.

@@ -37,6 +37,8 @@ export interface Layer {
   within?: Within;
   /** The owner named it in their message, so nobody stands behind it. */
   isNamed?: true;
+  /** They gave it an order that another one had turned down, so no other account of it stands in either. */
+  isGiven?: true;
 }
 /** Where a choice stands. `id`: a thread, a bot, a space, or a message as `<device>:<operation>`; '' for everyone. */
 export interface Place {

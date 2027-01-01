@@ -7,6 +7,7 @@ import { registerCodeWork } from '../../src/runtime/code-work.ts';
 import { entriesFromRows } from '../../src/runtime/input.ts';
 import { SEEN } from '../../src/tools/session-search/index.ts';
 import { signed } from '../support/engine-start.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import {
   type ScriptError,
@@ -219,6 +220,7 @@ async function tapsAgain(d: WholeDaemon, id: string): Promise<string> {
   assert.notEqual(next, before, 'the order is taken up by a run of its own');
   return d.settled(next);
 }
+const WORKING = "SELECT 1 FROM runs WHERE thread_id = ? AND state IN ('queued', 'running')";
 const lastWords = (d: WholeDaemon): string =>
   String(d.rows('SELECT blocks FROM messages ORDER BY n DESC LIMIT 1')[0]?.['blocks']);
 
@@ -301,6 +303,17 @@ test('named.again: an order without a name goes to the model that the bot has by
   d.script.check();
 });
 
+/** The owner taps on this model on the card under an order that was turned down. */
+async function givesTo(d: WholeDaemon, id: string, model: string): Promise<string> {
+  const card = cardOf(d, id, 'model_picker');
+  const { options } = JSON.parse(card.body) as { options: { ref: JsonObject }[] };
+  const other = options.find((o) => o.ref['model'] === model);
+  assert.ok(other, card.body);
+  await d.phone.answer(card.id, { action: 'set', ref: other.ref });
+  return d.settled(lastRun(d, id));
+}
+const BUSY: ScriptError = { code: 'provider_capacity', retryAfterMs: 3_600_000 };
+
 test('named.again: one that the named model turned down goes to another only when the owner taps on that one', async (t) => {
   const d = await threeModels(t, [no('grand-1'), no('grand-1'), by('main')]);
   d.script.script.answer = nothingToKeep;
@@ -315,17 +328,62 @@ test('named.again: one that the named model turned down goes to another only whe
 
   const id = await d.thread();
   await says(d, id, NAMED, 'failed');
-  const card = cardOf(d, id, 'model_picker');
-  const { options } = JSON.parse(card.body) as { options: { ref: JsonObject }[] };
-  const other = options.find((o) => o.ref['model'] === 'main');
-  assert.ok(other, card.body);
-  await d.phone.answer(card.id, { action: 'set', ref: other.ref });
-  assert.equal(await d.settled(lastRun(d, id)), 'succeeded', d.script.faults.join('\n'));
+  assert.equal(await givesTo(d, id, 'main'), 'succeeded', d.script.faults.join('\n'));
   assert.equal(talked(d).at(-1), 'main');
   assert.match(
     all(d, (s) => s.model === 'main'),
     /boat/,
   );
+  d.script.check();
+});
+
+/** The owner chooses these for the talk after an order was turned down, and has it sent once more. */
+async function choosesFor(d: WholeDaemon, id: string, choice: JsonObject): Promise<() => Promise<string>> {
+  d.later(10);
+  await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+  return () => {
+    const taken = d.store.tx((tx) => d.host.port('signals').takeUp(tx, lastRun(d, id)));
+    assert.ok('runId' in taken);
+    d.host.port('engine').notify(id);
+    return d.settled(taken.runId);
+  };
+}
+// `main` is set up for the bot, so it stands behind whatever is chosen for a talk.
+test('named.given: when the model that the owner taps on for a turned-down order cannot take it, nobody stands in for it', async (t) => {
+  const d = await threeModels(t, [no('grand-1'), out('plain-1', BUSY)]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, NAMED, 'failed');
+  assert.notEqual(await givesTo(d, id, 'plain-1'), 'succeeded');
+  assert.deepEqual(talked(d), ['grand-1', 'plain-1']);
+  d.script.check();
+});
+
+for (const isNamed of [true, false])
+  test(`named.given: of several that the owner chooses after a refusal ${isNamed ? 'the first alone gets an order with a name' : 'the next one stands in for an order without a name'}`, async (t) => {
+    const first = isNamed ? 'grand-1' : 'main';
+    const next = isNamed ? [] : [by(NEAR.model)];
+    const d = await threeModels(t, [no(first), out('plain-1', BUSY), ...next], { signIns: [NEAR] });
+    d.script.script.answer = nothingToKeep;
+    const id = await d.thread();
+    await says(d, id, isNamed ? NAMED : BOAT, 'failed');
+    const near = { profile: accountId(NEAR.id), provider: NEAR.slug, model: NEAR.model };
+    const again = await choosesFor(d, id, fixed(PLAIN, near));
+    assert.equal((await again()) === 'succeeded', !isNamed, d.script.faults.join('\n'));
+    assert.deepEqual(talked(d), [first, 'plain-1', ...(isNamed ? [] : [NEAR.model])]);
+    d.script.check();
+  });
+
+test('named.given: when the one that was chosen is paused by then, the owner is told and nobody is asked', async (t) => {
+  const d = await threeModels(t, [no('grand-1')]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, NAMED, 'failed');
+  const again = await choosesFor(d, id, fixed(PLAIN, main));
+  pause(d);
+  assert.equal(await again(), 'failed');
+  assert.match(lastWords(d), /You asked for Plain 1, which is paused\. Nobody else was asked/);
+  assert.deepEqual(talked(d), ['grand-1']);
   d.script.check();
 });
 
@@ -391,6 +449,46 @@ test('named.again: of an agent that was named only the model that had the order 
   const beside = { name: 'acme', before: foreign.ref, known: [one, foreign], paused: [] };
   assert.deepEqual(asBefore(company, beside), company);
 });
+
+const MAIL = 'Reply to this kind of mail: always in French.';
+const IN_ITS_NOTE = /Decide what the owner means by:[^]*always in French/;
+// Both wait beside a run that is at work, whose model is asked what such a sentence means.
+for (const [what, words, next] of [
+  ['and was said for another model is not', `Use grand 1 for this. ${MAIL}`, 'grand-1'],
+  ['and was said for nobody alone is', MAIL, 'main'],
+] as const)
+  test(`named.teaching: a sentence that may teach ${what} in what the run at work is asked about tasks`, async (t) => {
+    const modelClock = new FakeClock();
+    const slow: Turn = {
+      expect: { model: 'main' },
+      events: [{ stall_ms: 1000 }, { text: 'Here.' }, { stop: 'end' }],
+    };
+    const d = await threeModels(t, [slow, by(next)], { modelClock });
+    d.script.script.answer = nothingToKeep;
+    const id = await d.thread();
+    const runId = (await d.phone.send(id, ROME))['runId'] as string;
+    await until('the first one is asked', () => talked(d).length === 1);
+    const messageId = (await d.phone.send(id, words))['messageId'] as string;
+
+    const { task } = await d.host.port('promptSources').volatile({ runId, input: [] });
+    const { teaching } = d.host.port('tasks');
+    if (next === 'main') assert.match(task, IN_ITS_NOTE);
+    else {
+      assert.doesNotMatch(task, /French/);
+      await assert.rejects(teaching.write({ runId, messageIds: [messageId] }), { code: 'policy_blocked' });
+    }
+    await modelClock.advance(1000);
+    await until('the second one is asked', () => talked(d).length === 2);
+    assert.deepEqual(talked(d), ['main', next]);
+    // The one that it was said for is asked about it.
+    if (next !== 'main')
+      assert.match(
+        all(d, (s) => s.model === next),
+        IN_ITS_NOTE,
+      );
+    await until('all of it is answered', () => d.rows(WORKING, id).length === 0);
+    d.script.check();
+  });
 
 const AUTOMATIC: JsonObject = { refs: [], mode: 'automatic' };
 for (const [what, choices, next] of [

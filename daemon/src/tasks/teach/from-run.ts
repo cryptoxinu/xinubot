@@ -3,7 +3,8 @@ import { OLD_SOURCE } from '../../connections/registry.ts';
 import { runsOfOrder } from '../../engine/again.ts';
 import { type Reader, atReset } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
+import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
+import { THEIR_MESSAGE, openTo } from '../../memory/pass/own-messages.ts';
 import { isAcknowledgement } from '../../memory/pass/own-words.ts';
 import type { Day } from '../../memory/dates.ts';
 import { siteKey } from '../../policy/named-sites.ts';
@@ -65,7 +66,7 @@ export function didIn(r: Reader, blobs: Blobs, threadId: string, runId: string):
     .map((m) => String(m['id']));
   let said: Said[];
   try {
-    said = saidBy(r, threadId, messageIds);
+    said = saidBy(r, { threadId }, messageIds);
   } catch (e) {
     // It was asked by somebody else, or from a device in question: that teaches nothing.
     if (e instanceof XinuError && e.code === 'policy_blocked') return null;
@@ -148,7 +149,8 @@ const wordsOf = (id: string, blocks: unknown): string =>
 
 /**
  * Whether the owner was content with a run, or had asked for the same kind of thing before, by their own words. Nothing
- * that was corrected on the way, that taught something itself or that a task did already is picked up.
+ * that was corrected on the way, that taught something itself or that a task did already is picked up. What was said for
+ * one model alone that has not answered it says nothing of this work (R-736).
  */
 export function wentWell(r: Reader, w: { threadId: string; bot: string; space: string }, did: Did): boolean {
   const [asked, ...corrected] = did.said;
@@ -162,13 +164,15 @@ export function wentWell(r: Reader, w: { threadId: string; bot: string; space: s
          AND n > (SELECT n FROM messages WHERE id = ?2) ORDER BY n LIMIT 1`,
     )
     .get([w.threadId, asked.messageId]);
-  if (next !== undefined && isContent(wordsOf(String(next['id']), next['blocks']))) return true;
+  const after = String(next?.['id']);
+  const isOpen = next !== undefined && openTo(r, [did.runId], [after]).has(after);
+  if (isOpen && isContent(wordsOf(after, next['blocks']))) return true;
   return r
     .prepare(
       `SELECT m.id, m.blocks FROM messages m JOIN runs x ON x.id = m.run_id
          JOIN devices d ON d.id = m.device_id
        WHERE x.bot = ?1 AND x.space = ?2 AND x.source = 'owner' AND x.parent_id IS NULL AND x.state = 'succeeded'
-         AND ${THEIR_MESSAGE} AND m.n < (SELECT n FROM messages WHERE id = ?3)
+         AND ${THEIR_MESSAGE} AND NOT ${FOR_ONE_ELSE} AND m.n < (SELECT n FROM messages WHERE id = ?3)
          AND m.created_at > (SELECT created_at FROM messages WHERE id = ?3) - ${LATELY_MS}
        ORDER BY m.n DESC LIMIT 100`,
     )

@@ -17,7 +17,7 @@ export function isWithin(only: Only, ref: ModelRef): boolean {
 }
 
 /** One without a sign-in is meant through that of the bot, where that is at the same provider. */
-const through = (only: Only, provider: string | undefined, ref: ModelRef): ModelRef =>
+export const through = (only: Only, provider: string | undefined, ref: ModelRef): ModelRef =>
   ref.profile === undefined && ref.provider === provider ? { ...ref, profile: only.profile } : ref;
 
 /**
@@ -84,6 +84,7 @@ const GIVES: Readonly<Record<Need, string>> = {
   length: 'can hold a talk as long as this one',
 };
 export const SEES_NOT = 'cannot see the picture';
+export const NOT_OF_ITS_AGENT = 'is not of the agent that this bot is kept to';
 /** Of an agent, behind its name. */
 export const hasNone = (need: Need): string => `has no model that ${GIVES[need]}`;
 export const noneThat = (need: Need): string =>

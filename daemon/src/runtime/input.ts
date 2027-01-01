@@ -451,13 +451,15 @@ export interface AtWork {
   later: string[];
   /** Of an order that is taken up again: the model that it went to the last time. */
   before?: Pick<ModelRef, 'provider' | 'model'>;
+  /** Of one that was turned down: the model that the owner has given it to since. */
+  given?: ModelRef;
 }
 /**
  * What came before a run began to work is answered together, and what came after that is of its own. So a run that has
  * read some goes on with the newest of them, and one that has read none begins with the oldest that wait. `isNext`: what it
  * has read is done with, and it goes on with what waits. `isForOne`: the message says itself who is to answer it. Such a
  * one is answered alone, with nothing that came before it or after it.
- * `isFreed`: the owner has given an order that was turned down to another model.
+ * `givenTo`: the model that the owner has given an order to since it was turned down.
  */
 export function atWork(
   r: Reader,
@@ -465,11 +467,11 @@ export function atWork(
   {
     isNext,
     isForOne,
-    isFreed,
+    givenTo,
   }: {
     isNext: boolean;
     isForOne: (messageId: string) => boolean;
-    isFreed: (run: Run) => boolean;
+    givenTo: (run: Run) => ModelRef | null;
   },
 ): AtWork | null {
   const rows = r
@@ -485,11 +487,13 @@ export function atWork(
     rows.filter((m) => m['run_id'] === null),
   ];
   const order = isNext || read.length > 0 ? null : orderForOne(r, run.id, isForOne);
-  if (order !== null && !isFreed(order.run)) {
+  if (order !== null) {
     const { message } = order;
+    const given = givenTo(order.run);
     const before = askedBefore(r, String(message['id']));
     return {
       ...(before === null ? {} : { before }),
+      ...(given === null ? {} : { given }),
       ...{ ids: [String(message['id'])], own: ownVoice(message) },
       hasPicture: ownersParts(message).some((p) => p.block.type === 'image'),
       isRead: hasBegun(r, run.id, 0, Number.MAX_SAFE_INTEGER),

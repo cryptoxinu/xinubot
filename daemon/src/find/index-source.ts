@@ -1,6 +1,7 @@
 import type { Labels } from '@xinu/proto';
 import type { SpaceContext as RunSpace } from '../bots/space-context.ts';
 import { XinuError } from '../errors.ts';
+import { openTo, workOf } from '../memory/pass/own-messages.ts';
 import { ofMemory } from '../tools/memory/index.ts';
 import type { Reader, Retriever } from '../memory/types.ts';
 import type { Clock } from '../ports.ts';
@@ -55,12 +56,17 @@ const FILES = `
 export function indexSource(p: IndexParts, a: Asker): FileSource {
   const { store } = p;
 
-  /** The chats that this run may read as `session_search` does, and its own, which may be private to a device. */
+  /**
+   * The chats that this run may read as `session_search` does, and its own, which may be private to a device. What came
+   * with words for one model alone is not there for another one, not even its name (R-736).
+   */
   function rowsFor(r: Reader): Row[] {
     const threads = [...new Set([...threadsOf(r, p.contextOf(a.runId)).keys(), a.threadId])];
-    return r
-      .prepare(FILES)
-      .all({ threads: JSON.stringify(threads) })
+    const rows = r.prepare(FILES).all({ threads: JSON.stringify(threads) });
+    const sources = rows.map((x) => String(x['source_id']));
+    const open = openTo(r, workOf(r, a.runId), sources);
+    return rows
+      .filter((x) => open.has(String(x['source_id'])))
       .map((x) => ({
         ...{ digest: String(x['digest']), name: String(x['name']), title: String(x['title']) },
         ...{ mediaType: String(x['media_type'] ?? x['stored_type']), size: Number(x['size']) },

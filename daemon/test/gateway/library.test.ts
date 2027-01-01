@@ -124,6 +124,25 @@ test('library: a lost digest hides unmarked references until backup confirms rec
   assert.equal(download.bytes.toString(), lost.name);
 });
 
+test('library: the owner finds a file of theirs that came with words for a model which never answered', async (t) => {
+  const { g, phone } = await paired(t);
+  const threadId = g.thread();
+  g.host.store.tx((tx) => {
+    const attachment = { ...file(g, tx, 'letter.txt'), inputKind: 'attached' as const };
+    const { messageId, runId } = tx.acceptOwnerMessage({
+      ...{ deviceId: phone.id, clientOpId: 'op_of_the_letter', threadId },
+      blocks: [{ type: 'text', text: 'Use opus for this.', inputKind: 'typed' }, attachment],
+    });
+    tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, messageId]);
+    const named = JSON.stringify([messageId]);
+    tx.prepare("UPDATE runs SET state = 'failed', named = ? WHERE id = ?").run([named, runId]);
+  });
+  assert.deepEqual(
+    (await page(phone, 'bot=primary&q=letter')).files.map((f) => f.name),
+    ['letter.txt'],
+  );
+});
+
 test('library: an attachment forgotten by the owner is no longer searchable', async (t) => {
   const { g, phone } = await paired(t);
   const threadId = g.thread();

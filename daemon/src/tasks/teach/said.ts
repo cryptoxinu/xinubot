@@ -1,7 +1,8 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { namedIn, unheardOf } from '../../engine/unheard.ts';
 import { XinuError } from '../../errors.ts';
-import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
+import { THEIR_MESSAGE, openTo, workOf } from '../../memory/pass/own-messages.ts';
 import { ownWords, sentencesOf } from '../../memory/pass/own-words.ts';
 import { heldIn } from '../../vault/items.ts';
 import { isSecretField } from '../../vault/kinds.ts';
@@ -108,11 +109,23 @@ export const waitedForOwner = (r: Reader, messageId: string): boolean =>
       'SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ? AND d.vouched_at > m.created_at',
     )
     .get([messageId]) !== undefined;
+/** Who reads what the owner said: a run at work, or code after it. */
+export interface ReadIn {
+  threadId: string;
+  runId?: string;
+  /** What that run answers now, when whoever asks has looked for whom it is. No run is marked on it yet. */
+  own?: readonly string[];
+}
 /**
  * The owner's own messages of this thread (R-372): from a paired phone or Mac, answered by a run that the owner started.
- * Any other id is refused, and nothing says which (SEC-362).
+ * Any other id is refused, and nothing says which (SEC-362). So is what was said for one model alone that has not answered
+ * it, for every other run and while it waits (R-736).
  */
-export function saidBy(r: Reader, threadId: string, messageIds: readonly string[]): Said[] {
+export function saidBy(
+  r: Reader,
+  { threadId, runId, own = [] }: ReadIn,
+  messageIds: readonly string[],
+): Said[] {
   const ids = [...new Set(messageIds)];
   if (ids.length === 0) return NOT_THEIRS();
   const rows = r
@@ -126,6 +139,8 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
     )
     .all([threadId, JSON.stringify(ids)]);
   if (rows.length < ids.length) return NOT_THEIRS();
+  const open = openTo(r, runId === undefined ? [] : workOf(r, runId), ids);
+  if (ids.some((id) => !open.has(id) && !own.includes(id))) return NOT_THEIRS();
   return rows.map((m) => {
     const said = saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]);
     const held = said.items.length === 0 ? [] : heldIn(r, { messageId: said.messageId });
@@ -137,6 +152,35 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
       ...(announced === null ? {} : { announced }),
     };
   });
+}
+/**
+ * The messages of the owner whose sentences may stand in what a run is asked with: those that it has read, and those that
+ * wait for it, as no run is marked on them before the first answer. What is for one model alone is answered alone (R-736):
+ * while it is, nothing else that waits stands beside it, and for any other run it is not there, with all behind it.
+ * `isNamed`: whether a message says itself who is to answer it.
+ */
+export function askedWith(
+  r: Reader,
+  { runId, threadId }: { runId: string; threadId: string },
+  isNamed: (messageId: string) => boolean,
+): string[] {
+  const rows = r
+    .prepare(
+      `SELECT id, run_id FROM messages WHERE role = 'owner'
+         AND (run_id = ?1 OR (run_id IS NULL AND thread_id = ?2)) ORDER BY n`,
+    )
+    .all([runId, threadId]);
+  const idsOf = (isRead: boolean): string[] =>
+    rows.filter((m) => (m['run_id'] !== null) === isRead).map((m) => String(m['id']));
+  const [read, waiting] = [idsOf(true), idsOf(false)];
+  const [named, unheard, last] = [namedIn(r, runId), unheardOf(r, read), read.at(-1)];
+  const mine = waiting.filter((id) => named.includes(id));
+  if (mine.length > 0) return mine;
+  if (last !== undefined && unheard.has(last)) return [last];
+  // An order that is taken up again is marked with the run that had it first.
+  if (last === undefined && named.length > 0) return [];
+  const next = waiting.findIndex(isNamed);
+  return [...read.filter((id) => !unheard.has(id)), ...(next < 0 ? waiting : waiting.slice(0, next))];
 }
 /** What the vault can hold of "Translate my next message into French.": all of it, or words that it held before. */
 const HELD_OF_IT = ['translate my next message', 'my next message', 'translate my', 'translate', 'message'];

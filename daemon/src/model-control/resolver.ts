@@ -12,6 +12,7 @@ import type {
   ProfileState,
   Skipped,
 } from '../models/types.ts';
+import { modelName } from '../models/names.ts';
 import { EXTRA_USE_OPEN } from '../models/plan-door.ts';
 import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
@@ -28,7 +29,7 @@ import { type Wanted, gather, planOut } from './automatic-facts.ts';
 import { because, causeWords, shownName } from './automatic-words.ts';
 import { balancedOrder, roomOf } from './balanced.ts';
 import { readBounds } from './bounds.ts';
-import { isGivenToAnother, pickedAt } from './chosen-at.ts';
+import { givenTo, pickedAt } from './chosen-at.ts';
 import {
   FROM_WORDS,
   ROLE_WORDS,
@@ -43,6 +44,7 @@ import {
 import { type Named, asBefore, whoIsNamed } from './named.ts';
 import {
   NEEDS_LEAVE,
+  NOT_OF_ITS_AGENT,
   NO_MODELS,
   hasNone,
   isWithin,
@@ -54,6 +56,7 @@ import {
   outOf,
   sharedReason,
   signInOut,
+  through,
 } from './only.ts';
 import type { Places, ReadPlace } from './places.ts';
 import {
@@ -160,6 +163,7 @@ export class Resolver {
               ...{ from, role, isNamed: true as const },
               choice: { refs: [named.ref], mode: 'fixed' as const },
               ...(named.of === undefined ? {} : { within: named.of }),
+              ...(named.isGiven === true ? { isGiven: true as const } : {}),
             },
           ]
         : []),
@@ -177,11 +181,13 @@ export class Resolver {
     const routing = this.routing(r, bot);
     const { only } = routing;
     if (only === undefined) return [...agent, ...all];
-    const provider = this.#o
+    return [...agent, ...keptTo(all, { ...routing, only }, role, this.#providerOf(only))];
+  }
+  #providerOf({ profile }: Only): string | undefined {
+    return this.#o
       .control()
       ?.profiles()
-      .find((p) => p.profile === only.profile)?.provider;
-    return [...agent, ...keptTo(all, { ...routing, only }, role, provider)];
+      .find((p) => p.profile === profile)?.provider;
   }
 
   /** Which agent a bot is kept to, and whether small work goes to a small model (R-736). */
@@ -257,12 +263,12 @@ export class Resolver {
   #workOf(r: Reader, { runId, threadId, space, isNext = false }: Where): AtWork | null {
     if (runId === undefined || threadId === undefined) return null;
     const isForOne = (id: string): boolean => this.isForOne(r, id, space);
-    const isFreed = (run: Run): boolean => isGivenToAnother(r, run);
-    return atWork(r, { id: runId, threadId }, { isNext, isForOne, isFreed });
+    return atWork(r, { id: runId, threadId }, { isNext, isForOne, givenTo: (run) => givenTo(r, run) });
   }
   /**
    * What the owner said for the messages that this run answers now, and for no other: chosen with a tap, or `use opus for
-   * this` in their own words. The tap counts more.
+   * this` in their own words. The tap counts more. An order that was turned down is for the one that they have given it to
+   * since, and for that one alone.
    */
   #saidFor(
     r: Reader,
@@ -271,9 +277,19 @@ export class Resolver {
   ): { work: AtWork | null; chosen: Selection | null; named: Named | null } {
     const work = this.#workOf(r, w);
     if (work === null) return { work, chosen: null, named: null };
+    if (work.given !== undefined && role === 'talk')
+      return { work, chosen: null, named: this.#given(r, w.bot, work.given) };
     const chosen = this.#o.places.ofMessages(r, work.ids, role);
     const named = chosen === null && role === 'talk' ? this.#named(r, w.space, work) : null;
     return { work, chosen, named };
+  }
+  /** The bot can have been kept to another agent since that tap, which then holds for this order too. */
+  #given(r: Reader, bot: string | undefined, to: ModelRef): Named {
+    const { only } = this.routing(r, bot);
+    const ref = only === undefined ? to : through(only, this.#providerOf(only), to);
+    return this.mayAsk(r, bot, ref)
+      ? { ref, isGiven: true }
+      : { refused: namedWords(modelName(ref.model), NOT_OF_ITS_AGENT) };
   }
   #named(
     r: Reader,
@@ -356,7 +372,7 @@ export class Resolver {
   ): ModelRef[] {
     const own = this.#inOrder(l.choice, o.policy, o.profiles, readBounds(r).switching === 'automatic');
     const only = l.within?.only;
-    if (only !== undefined) return own;
+    if (only !== undefined || l.isGiven === true) return own;
     // A name says which model and not which account, so the one that the owner has put first stands first.
     return this.#o.pool.lined(r, own, o.policy, l.isNamed === true ? 0 : pickedAt(r, l, o.w));
   }

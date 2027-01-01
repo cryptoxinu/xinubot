@@ -32,7 +32,7 @@ import { isAskedFirst } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
 import { justTaught } from './last.ts';
 import { type Proposal, missedBy } from './proposal.ts';
-import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
+import { type ReadIn, type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
 import { type Did, wentWell } from './from-run.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
 import {
@@ -104,10 +104,10 @@ export class Teacher {
   /** Every statement of these messages with its one home, and what code leaves to the model that answers. */
   read(
     r: Reader,
-    w: Pick<Where, 'bot' | 'space' | 'threadId'>,
+    w: Pick<Where, 'bot' | 'space'> & ReadIn,
     messageIds: readonly string[],
   ): { said: Said[]; statements: Placed[]; doubts: Doubted[]; changes: string[] } {
-    const said = saidBy(r, w.threadId, messageIds);
+    const said = saidBy(r, w, messageIds);
     const { tasks, last, rules } = this.#p.keep.around(r, w);
     const around = {
       tasks: tasks.map(known),
@@ -380,7 +380,7 @@ export class Teacher {
     if (/^all my bots can do this[.!]?$/iu.test(m.words.trim())) {
       const deviceId = ctx.read((r) => {
         if (isInQuestion(r, m.id)) return null;
-        const [said] = saidBy(r, m.threadId, [m.id]);
+        const [said] = saidBy(r, { ...m, own: [m.id] }, [m.id]);
         return said !== undefined &&
           said.announced === undefined &&
           !said.hasMore &&
@@ -395,7 +395,7 @@ export class Teacher {
     }
     const seen = ctx.read((r) => {
       if (isInQuestion(r, m.id)) return null;
-      const { said, statements } = this.read(r, m, [m.id]);
+      const { said, statements } = this.read(r, { ...m, own: [m.id] }, [m.id]);
       const done = taughtOf(r, [m.id]);
       const w: Where = { ...m, deviceId: deviceOf(r, m.id) ?? '' };
       const todo = statements.filter(
@@ -686,7 +686,7 @@ export class Teacher {
   }
   #chosen(t: Tx, w: Where, on: { wish: Wish; option: string; messageId: string }): Reply | null {
     try {
-      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (ids) => saidBy(t, w.threadId, ids)));
+      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (ids) => saidBy(t, w, ids)));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
       return { text: notKept(e), home: 'task' };
