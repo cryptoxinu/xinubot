@@ -182,7 +182,7 @@ test('named.closed: an agent that is named and not connected is told, and no oth
   d.script.check();
 });
 
-test('named.closed: a model that the space may not use, or that is paused, is not swapped for another one', async (t) => {
+test('named.closed: a model that the space may not use is not swapped for another one', async (t) => {
   const d = await threeModels(t, []);
   await d.phone.change('POST', '/models/allow', {
     ...{ profile: ITS_ID, spaces: ['personal'], every: false, models: ['swift-1'] },
@@ -194,6 +194,21 @@ test('named.closed: a model that the space may not use, or that is paused, is no
 });
 
 const BOAT = 'what is a good name for a boat?';
+
+test('named.closed: one whose sign-in is paused is told, also of a company that is on no list, and answers once it is back', async (t) => {
+  const d = await threeModels(t, [by('main'), by('grand-1')]);
+  readsWhatWasLeft(d);
+  pause(d, ITS_ID);
+  assert.equal(await d.ask(await d.thread(), `Use grand 1 for this: ${BOAT}`), 'failed');
+  assert.match(lastWords(d), /You asked for Grand 1, which is paused\. Nobody else was asked/);
+  assert.deepEqual(asked(d), [], 'the model of the space did not answer in its place');
+  // Words that name no model are still words like any other.
+  await answered(d, await d.thread(), 'Use butter for this: a cake for six.');
+  assert.deepEqual(new Set(asked(d)), new Set(['main']));
+  d.store.tx((tx) => tx.prepare('UPDATE accounts SET paused = 0 WHERE id = ?').run([ITS_ID]));
+  await answered(d, await d.thread(), `Use grand 1 for this: ${BOAT}`);
+  d.script.check();
+});
 
 test('named.alone: one that is at its limit is asked alone, and the next time the owner reads it at once', async (t) => {
   const d = await threeModels(t, [

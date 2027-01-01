@@ -43,8 +43,11 @@ export interface Standing {
   forAutomatic: boolean;
 }
 export interface ModelFacts {
-  /** All that the sign-ins in use offer, each with its sign-in, those of a sign-in together. */
-  all(): KnownKind[];
+  /**
+   * All that the sign-ins in use offer, each with its sign-in, those of a sign-in together. `isPaused`: all that those offer
+   * which are paused, and nothing else.
+   */
+  all(o?: { isPaused: true }): KnownKind[];
   standing(ref: ModelRef, space: string): Standing;
   vendorOf(profile: string): KnownVendor | null;
   /** The companies of the dated list that this version can talk with. */
@@ -103,7 +106,8 @@ export function modelFacts(o: {
     });
   };
   return {
-    all: () => o.profiles.read().profiles.flatMap((p) => (p.paused ? [] : kindsOf(p))),
+    all: ({ isPaused = false }: { isPaused?: boolean } = {}) =>
+      o.profiles.read().profiles.flatMap((p) => (p.paused === isPaused ? kindsOf(p) : [])),
     standing(ref, space) {
       const value = o.store().readTx((r) => signedItem(r, 'provider_entry', `${space}/${ref.provider}`));
       const models = (value as { models?: unknown } | null)?.models;

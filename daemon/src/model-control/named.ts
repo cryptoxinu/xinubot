@@ -56,17 +56,34 @@ export function whoIsNamed(
   if (labelled !== undefined) return { within: { only: { profile: labelled[0] }, ...seeing } };
   const vendors = facts.vendors();
   const vendor = vendors.find((v) => wordsOf(v).includes(agent));
-  const kind = known.find((k) => k.vendor.id === (vendor?.id ?? (isOwnWord(agent) ? agent : null)));
+  const isOfAgent = (k: KnownKind): boolean =>
+    k.vendor.id === (vendor?.id ?? (isOwnWord(agent) ? agent : null));
+  const kind = known.find(isOfAgent);
   if (kind !== undefined) return { within: { vendor: kind.vendor.id, ...seeing } };
+  const isLike = (k: KnownKind): boolean => names({ name, by: 'form' }, k.ref.model);
+  const like = known.filter(isLike);
+  if (vendor === undefined && like.length > 0) {
+    const fit = ofOneFamily(name, like);
+    return fit === null ? null : theBest(r, { clock, control, space, known, hasPicture }, fit);
+  }
+  // A paused sign-in offers nothing, but what it has is meant all the same. Nobody knows it from a list when its company is
+  // on none, and then the words would be like any other and go to whoever answers here.
+  const paused = facts.all({ isPaused: true });
+  const resting = paused.find(isOfAgent);
+  if (resting !== undefined) return { refused: namedWords(resting.vendor.name, REASONS.paused) };
   if (vendor !== undefined) return { refused: namedWords(vendor.name ?? modelName(agent), NOT_THERE) };
-  const like = known.filter((k) => names({ name, by: 'form' }, k.ref.model));
-  if (like.length === 0)
-    return vendors.some((v) => isListed(v, name))
-      ? { refused: namedWords(modelName(name.replaceAll(' ', '-')), NOT_THERE) }
-      : null;
+  const [asleep] = (ofOneFamily(name, paused.filter(isLike)) ?? []).toSorted(newestFirst);
+  if (asleep !== undefined) return { refused: namedWords(asleep.name, REASONS.paused) };
+  return vendors.some((v) => isListed(v, name))
+    ? { refused: namedWords(modelName(name.replaceAll(' ', '-')), NOT_THERE) }
+    : null;
+}
+
+const newestFirst = (a: KnownKind, b: KnownKind): number => byVersion(a.ref.model, b.ref.model);
+/** Those that fit the name best. Null: they are of several families, so nothing says which is meant. */
+function ofOneFamily(name: string, like: KnownKind[]): KnownKind[] | null {
   const fit = closest(name, like, (k) => k.ref.model);
-  if (new Set(fit.map((k) => `${k.vendor.id}/${k.family ?? k.ref.model}`)).size !== 1) return null;
-  return theBest(r, { clock, control, space, known, hasPicture }, fit);
+  return new Set(fit.map((k) => `${k.vendor.id}/${k.family ?? k.ref.model}`)).size === 1 ? fit : null;
 }
 
 /** Of those of one family the newest that this space may use, through a sign-in that nothing stands against. */
@@ -83,7 +100,7 @@ function theBest(
   fit: readonly KnownKind[],
 ): Named | null {
   const mayBeUsed = optionsFor(r, o, 'talk', contextPolicy(NONE, o.space));
-  const newest = fit.toSorted((a, b) => byVersion(a.ref.model, b.ref.model));
+  const newest = fit.toSorted(newestFirst);
   const found = newest.flatMap((k) => mayBeUsed.find((x) => speaksFor(x.ref, k.ref)) ?? []);
   const first =
     found.find((x) => sameModel(x.ref, found[0]?.ref ?? x.ref) && x.not === undefined) ?? found[0];

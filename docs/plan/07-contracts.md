@@ -1131,8 +1131,9 @@ interface ModelControl {                                // the port `modelContro
     readonly ModelRef[] | { refs: readonly ModelRef[]; skipped: readonly Skipped[] }): void;
 }
 interface ModelFacts {                                  // the port `modelFacts`, for `daemon/src/model-control/` (R-563)
-  all(): KnownKind[];                                   // each model of each sign-in in use: its company, family,
-                                                        // strength, price, and whether a plan pays for it
+  all(o?: { isPaused: true }): KnownKind[];             // each model of each sign-in in use: its company, family,
+                                                        // strength, price, and whether a plan pays for it; or only
+                                                        // those of the paused ones, so that their names are known
   standing(ref: ModelRef, space: string): Standing;     // whether an entry names it or covers it, or why not
   vendorOf(profile: string): KnownVendor | null;  vendors(): Vendor[];
   signIn(profile: string): Profile | { fault: string } | null;
