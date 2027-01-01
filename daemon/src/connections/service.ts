@@ -134,6 +134,11 @@ export class Connections {
     return this.#p.document.address;
   }
 
+  /** At a stop of the daemon accounts can be used until `over` has settled. It is asked once, as the stop begins. */
+  lastsUntil(over: () => Promise<unknown>): void {
+    this.#o.calls.waitsFor(over);
+  }
+
   /**
    * One piece of work of a connector at a service. `space`: that of the bot, and an account of another one is not there
    * for it. A pause or a removal ends the signal, and nothing begins after it. `whose`: the binding of the

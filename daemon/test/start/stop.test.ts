@@ -179,6 +179,28 @@ test('stop.deadline: what one has as its least is set aside, however many hang b
   assert.equal(given.size, 32);
 });
 
+test('stop.deadline: a module has the time of what it has under way, and while it is idle the others have that time', async (t) => {
+  const given = async (busyMs: number): Promise<Record<string, number>> => {
+    const f = fakeStart(t);
+    const had: Record<string, number> = {};
+    const hangs = (name: string) => (until: number) => {
+      had[name] = until - f.clock.now();
+      return new Promise<void>(() => undefined);
+    };
+    const daemon = await f.start([
+      fakeModule('calls', { stop: hangs('calls'), stopsFor: () => busyMs }),
+      fakeModule('gateway', { core: true, stop: hangs('gateway') }),
+    ]);
+    const stopped = daemon.stop();
+    await f.clock.advance(10_000);
+    await stopped;
+    return had;
+  };
+  const [busy, idle] = [await given(6000), await given(0)];
+  assert.ok((busy['calls'] ?? 0) >= 6000, `${busy['calls']} ms`);
+  assert.ok((idle['gateway'] ?? 0) >= (busy['gateway'] ?? 0) + 1000, JSON.stringify({ busy, idle }));
+});
+
 const ends = (m: DaemonModule): boolean => 'stop' in m;
 
 test('stop.shipped: with every part that ships hanging, the engine has the time of a send and the whole is in time', async (t) => {

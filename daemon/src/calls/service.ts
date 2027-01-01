@@ -393,6 +393,10 @@ export class Calls {
   hangUpAll(): void {
     this.#dialler.hangUpAll();
   }
+  /** Whether a call, or what one waits for, is under way. */
+  get isBusy(): boolean {
+    return this.#dialler.isBusy || this.#begun.size > 0;
+  }
   async stop(): Promise<void> {
     await this.#dialler.stop();
     await Promise.allSettled([...this.#begun]);

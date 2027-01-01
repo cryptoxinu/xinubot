@@ -1,5 +1,7 @@
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
 import type { Credentials } from './types.ts';
 
 interface Call {
@@ -15,6 +17,7 @@ export class Calls {
   readonly #running = new Map<string, Set<Call>>();
   readonly #stops = new Map<string, Promise<void>>();
   readonly #log: () => Logger;
+  readonly #leaving: (() => Promise<unknown>)[] = [];
   #isOver = false;
 
   constructor(log: () => Logger) {
@@ -47,6 +50,26 @@ export class Calls {
   end(): void {
     this.#isOver = true;
     for (const calls of this.#running.values()) for (const c of calls) c.end.abort();
+  }
+
+  /** `over`: the end of somebody who still needs accounts to stop in good order, as one who hangs up a telephone. */
+  waitsFor(over: () => Promise<unknown>): void {
+    this.#leaving.push(over);
+  }
+  /** At a stop of the daemon: `end`, once all that it waits for are done, and after `ms` in any case. */
+  async leave(clock: Clock, ms: number): Promise<void> {
+    if (this.#leaving.length === 0) {
+      this.end();
+      return;
+    }
+    const all = Promise.allSettled(this.#leaving.map((over) => over()));
+    await withDeadline(
+      clock,
+      ms,
+      all,
+      () => new XinuError('timeout', 'somebody still uses an account'),
+    ).catch((e: unknown) => this.#log().error('connections.leave', e, {}));
+    this.end();
   }
 
   /** Ends everything of this account, then does `more`. Whoever asks meanwhile waits for the same end. */

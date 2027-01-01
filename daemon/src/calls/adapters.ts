@@ -27,6 +27,8 @@ export interface AdapterOptions {
 export interface Adapters {
   phone: Phone;
   door: PhoneDoor;
+  /** Whether somebody is on a line now. */
+  readonly isBusy: boolean;
   /** Opens the way in while a phone service is signed for, and shuts it after that. */
   look(): Promise<void>;
   begin(): void;
@@ -73,6 +75,9 @@ export function adapters(h: Host, o: AdapterOptions): Adapters {
   });
   return {
     ...{ phone: exchange, door },
+    get isBusy() {
+      return exchange.isBusy;
+    },
     look: () => door.set(signed() !== null || exchange.isBusy),
     begin: () => noteCallPrices(h.store, clock, { line: carrier, voices }),
     async stop() {

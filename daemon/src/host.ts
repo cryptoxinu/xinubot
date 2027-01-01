@@ -68,6 +68,8 @@ export interface DaemonModule {
   work?(h: Host, t: Try): Promise<void>;
   /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left or its `stopMs`. */
   stop?(deadline: number): Promise<void>;
+  /** As `stopMs` of its entry, for what it has to end at this moment. Nothing is kept for a module that is idle. */
+  stopsFor?(): number;
 }
 /**
  * `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do.
@@ -417,14 +419,15 @@ export async function start(o: StartOptions): Promise<Running> {
     works.close();
     const turns = stopTurns(modules);
     const leastOf = new Map(o.entries.map((e) => [e.module, e.stopMs ?? 0]));
-    const leasts = [0, ...turns.map((turn) => Math.max(...turn.map((m) => leastOf.get(m) ?? 0)))];
+    const least = (turn: DaemonModule[]): number =>
+      Math.max(0, ...turn.map((m) => Math.max(leastOf.get(m) ?? 0, m.stopsFor?.() ?? 0)));
     // What a turn has as its least is set aside for it, and the rest that is left is shared evenly, so one that hangs takes
-    // nothing from those after it, however many there are.
+    // nothing from those after it, however many there are. It is asked anew for each turn: work may begin or end meanwhile.
     const share = (turn: number): number => {
-      const [least = 0, ...later] = leasts.slice(turn);
+      const [own = 0, ...later] = [[], ...turns].slice(turn).map(least);
       const rest = Math.max(0, deadline - CLOSE_MS - clock.now());
-      const free = Math.max(0, rest - least - later.reduce((sum, ms) => sum + ms, 0));
-      return clock.now() + Math.min(rest, least + Math.floor(free / (later.length + 1)));
+      const free = Math.max(0, rest - own - later.reduce((sum, ms) => sum + ms, 0));
+      return clock.now() + Math.min(rest, own + Math.floor(free / (later.length + 1)));
     };
     await end('serve', share(0), () => stopServing?.());
     for (const [i, turn] of turns.entries()) {

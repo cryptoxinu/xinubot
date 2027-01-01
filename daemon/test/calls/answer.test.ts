@@ -577,6 +577,17 @@ for (const kind of ['appointment', 'move'] as const)
     );
   });
 
+test('answer.stop_time: a stop keeps time for the calls only while somebody is on the line', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  await until('nothing is under way', () => x.stopsFor() === 0);
+  await x.rings();
+  assert.ok(x.stopsFor() >= 5000, 'there is time for a goodbye');
+  await x.answer(x.card(), { kind: 'hang_up' });
+  await x.over();
+  await until('nobody is on the line', () => x.stopsFor() === 0);
+});
+
 test('answer.write_failed: if the deadline cannot be saved, nobody answers or keeps the money', async (t) => {
   const x = await desk(t);
   const { d, line } = x;

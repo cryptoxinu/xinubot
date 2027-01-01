@@ -3,6 +3,7 @@ import { mountAccounts } from '../gateway/routes/accounts.ts';
 import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
+import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { owedAccountHolds } from '../scheduler/holds-owed.ts';
 import { Http } from '../web/http.ts';
@@ -51,6 +52,7 @@ export function connectionsModule(o: {
   document?: string;
 }): DaemonModule {
   let made: {
+    clock: Clock;
     calls: Calls;
     flow: Flow;
     health: Health;
@@ -103,7 +105,7 @@ export function connectionsModule(o: {
       const { bundles } = parts;
       const all = { access, bundles, calls, flow, guides, health, pauses, removals, views };
       const port = new Connections(parts, all);
-      made = { calls, flow, health, removals, access, port };
+      made = { clock, calls, flow, health, removals, access, port };
       h.provide('connections', port);
       h.provide('openServices', new OpenServices(parts));
       if (SITES.open) {
@@ -159,11 +161,12 @@ export function connectionsModule(o: {
       // Not waited for: a service that hangs would switch this module off, and with it every pause and removal.
       made?.access.renewDue().catch((e: unknown) => log.error('connections.renew', e, {}));
     },
-    stop() {
-      made?.health.stop();
-      made?.removals.stop();
-      made?.calls.end();
-      return made?.flow.attempts.stop() ?? Promise.resolve();
+    async stop(deadline) {
+      if (made === null) return;
+      made.health.stop();
+      made.removals.stop();
+      const { clock } = made;
+      await Promise.all([made.flow.attempts.stop(), made.calls.leave(clock, deadline - clock.now())]);
     },
   };
 }

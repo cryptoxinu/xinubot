@@ -102,6 +102,9 @@ export class Dialler {
     return this.#live.get(id)?.talk ?? null;
   }
 
+  get isBusy(): boolean {
+    return this.#live.size > 0;
+  }
   /** Whoever is on the line hears a goodbye, and it is hung up. What is not over by then the next start ends. */
   async stop(): Promise<void> {
     this.#isLeaving = true;

@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { Calls } from '../../src/connections/calls.ts';
 import { rowOf } from '../../src/connections/rows.ts';
 import type { Credentials } from '../../src/connections/types.ts';
+import { createLogger } from '../../src/log.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { connectionsStart, over } from '../support/connections-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { confirm, setting, stage } from '../support/policy-changes.ts';
@@ -68,6 +70,34 @@ test('stop.calls: when the daemon stops, what runs for an account is ended, and 
   const calls = new Calls(() => assert.fail('there is nothing to log'));
   calls.end();
   assert.equal(await calls.run(['an account'], (signal) => Promise.resolve(signal.aborted)), true);
+});
+
+test('stop.calls_leave: an account can be used until whoever needs it to stop is done, and no longer than the stop has', async (t) => {
+  const { clock } = await connectionsStart(t);
+  for (const isDone of [true, false]) {
+    const calls = new Calls(() =>
+      createLogger({ write: () => undefined, clock, redactor: new PatternRedactor() }),
+    );
+    const leaving = Promise.withResolvers<void>();
+    calls.waitsFor(() => leaving.promise);
+    const held = Promise.withResolvers<void>();
+    const signals: AbortSignal[] = [];
+    const use = calls.run(['an account'], (signal) => {
+      signals.push(signal);
+      return held.promise;
+    });
+    const stopped = calls.leave(clock, 6000);
+    await clock.advance(5999);
+    assert.deepEqual([signals.length, signals[0]?.aborted], [1, false]);
+    assert.equal(await calls.run(['an account'], (signal) => Promise.resolve(signal.aborted)), false);
+    if (isDone) leaving.resolve();
+    else await clock.advance(1);
+    await stopped;
+    assert.equal(signals[0]?.aborted, true);
+    assert.equal(await calls.run(['an account'], (signal) => Promise.resolve(signal.aborted)), true);
+    held.resolve();
+    await use;
+  }
 });
 
 test('identity.binding: work that was looked at for one account gets nothing of the next', async (t) => {

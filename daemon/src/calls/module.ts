@@ -34,7 +34,7 @@ const calendarsOf = (r: Reader): { accountId: string; label: string }[] =>
     .all([])
     .map((a) => ({ accountId: String(a['id']), label: String(a['label']).slice(0, 300) }));
 /** With somebody on the line a stop takes no longer than this. */
-export const CALLS_STOP_MS = LEAVES_MS + STOP_MS;
+const CALLS_STOP_MS = LEAVES_MS + STOP_MS;
 const WANTS: NonNullable<DaemonModule['wants']> = ['connections', 'guardedDialer'];
 /** Who has this number in the address book. */
 const personAt = (h: Host, r: Reader, space: string, number: string): string | null =>
@@ -60,6 +60,9 @@ export function callsModule({
 }: { phone?: Phone; isOpen?: boolean; answering?: boolean } & Partial<AdapterOptions> = {}): DaemonModule {
   let begin = (): void => undefined;
   let end = (): Promise<void> => Promise.resolve();
+  let isBusy = (): boolean => false;
+  let left: Promise<void> | null = null;
+  const leave = (): Promise<void> => (left ??= end());
   return {
     name: 'calls',
     core: false,
@@ -124,6 +127,8 @@ export function callsModule({
             }),
           ),
         );
+      // The line is hung up, and an appointment that was promised is written, with accounts of the owner.
+      h.extend('connections', (c) => c.lastsUntil(leave));
       registerFacts(TOOL, '*', []);
       onCardAnswer('call', (t, card, answer, c) => calls.answered(t, card, answer, c));
       registerSystemJob('calls.upkeep', 'every@5m', () =>
@@ -137,6 +142,7 @@ export function callsModule({
       mountCalls({ calls, page, answers });
       mountSocket('/calls/{id}/sound', callSocket({ p, talk: (id) => calls.talk(id) }));
       h.provide('followedCall', followedCall);
+      isBusy = () => calls.isBusy || answers.isBusy || page.isBusy || real?.isBusy === true;
       begin = () => {
         real?.begin();
         void real?.look();
@@ -159,7 +165,9 @@ export function callsModule({
       begin();
       return Promise.resolve();
     },
-    stop: () => end(),
+    stop: leave,
+    // Whoever is on the telephone hears a goodbye. With nobody there this much would be taken from the requests.
+    stopsFor: () => (isBusy() ? CALLS_STOP_MS : 0),
   };
 }
 

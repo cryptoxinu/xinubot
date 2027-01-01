@@ -28,6 +28,8 @@ export interface Desk extends Phoned {
   line: FakeLine;
   web: FixtureWeb;
   calendars: FakeCalendars;
+  /** What a stop of the daemon would keep for the calls now, in milliseconds. */
+  stopsFor(): number;
   accountId: string;
   /** Signs the sheet for answering, with appointments or without. */
   answers(o?: {
@@ -53,12 +55,13 @@ export async function desk(t: TestContext): Promise<Desk> {
   calendars.zone = ZONE;
   const line = await startLine(t);
   line.way = 'stays';
+  const calls = callsModule({ phone: line.phone, answering: true });
   const talk = plays({ [LOOKS]: [finds('contacts', 'search', { query: 'vale' }), says('Found.')] });
   const d = await wholeDaemon(t, talk, {
     web,
     phone: line.phone,
     rules: mayConnect,
-    swap: (m) => (m.name === 'calls' ? callsModule({ phone: line.phone, answering: true }) : m),
+    swap: (m) => (m.name === 'calls' ? calls : m),
   });
   for (const name of ['calls', 'connections', 'calendar-contacts'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
@@ -79,6 +82,7 @@ export async function desk(t: TestContext): Promise<Desk> {
   const now = (): CallCard => x.card().body;
   return {
     ...{ ...x, d, line, web, calendars, accountId, now },
+    stopsFor: () => calls.stopsFor?.() ?? 0,
     async answers({ appointments, mayMove, from = '09:00', to = '17:00', monthMicro = 100_000_000 } = {}) {
       const times = {
         ...{ accountId, zone: ZONE, minutes: 30, mayMove: mayMove !== false },

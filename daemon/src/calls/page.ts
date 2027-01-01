@@ -201,6 +201,10 @@ export class CallsPage {
       this.#begun.add(run);
     });
   }
+  /** Whether the owner is being rung for the code of their number. */
+  get isBusy(): boolean {
+    return this.#begun.size > 0;
+  }
   async stop(): Promise<void> {
     await Promise.allSettled([...this.#begun]);
   }

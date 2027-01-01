@@ -29,8 +29,7 @@ import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
-import { CALLS_STOP_MS, callStopsModule, callsModule } from './calls/module.ts';
-import { CALLS } from './calls/open.ts';
+import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
 import { type CheckoutOptions, checkoutModule } from './checkout/module.ts';
 import { GOOGLE_PICKED, cloudFilesModule } from './connections/files/module.ts';
@@ -315,12 +314,8 @@ export const modules = (o: {
               ...(o.calls === undefined ? {} : { isOpen: true, port: o.calls.port }),
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
-            ...{ whenPaused: true as const, atOnce: true as const },
-            // Whoever is on the telephone hears a goodbye. Without a way to call nobody is, and this much of a stop would be
-            // taken from the requests and the parts that do have something to end.
-            ...(CALLS.open || o.phone !== undefined || o.calls !== undefined
-              ? { stopMs: CALLS_STOP_MS }
-              : {}),
+            whenPaused: true as const,
+            atOnce: true as const,
           },
         ]
       : []),

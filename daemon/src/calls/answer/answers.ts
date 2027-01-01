@@ -171,6 +171,10 @@ export class Answers implements AnsweredCalls {
     void this.#o.keeper.settleAll().catch((e: unknown) => this.#p.log().error('calls.promise', e));
     this.#listening = this.#listen();
   }
+  /** Whether a caller is on the line. What is written for them in a calendar is a part of their call. */
+  get isBusy(): boolean {
+    return this.#live.size > 0;
+  }
   async stop(): Promise<void> {
     this.#isLeaving = true;
     await leave(this.#p.clock, this.#live.values());
