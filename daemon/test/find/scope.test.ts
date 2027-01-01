@@ -137,7 +137,7 @@ test('find.named: a file that came with words for another model is not even name
       const { sha256: blob } = x.port('blobs').putIn(tx, Buffer.from(name), about);
       const file = { type: 'attachment', blob, name, mediaType, size: name.length, inputKind: 'attached' };
       const { messageId, runId } = tx.acceptOwnerMessage({
-        ...{ deviceId: DEVICE, clientOpId: `left ${name}`, threadId },
+        ...{ deviceId: DEVICE, clientOpId: `left_${name.replaceAll(/\W/g, '_')}`, threadId },
         blocks: [{ type: 'text', text: words, inputKind: 'typed' }, file as MessageBlock],
       });
       if (state === 'waits') return;
