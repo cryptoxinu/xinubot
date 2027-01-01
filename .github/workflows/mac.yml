@@ -329,7 +329,7 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: scripts/build-client.sh "$RUNNER_TEMP/client"
 
-  # All of its tests take more than three hours on one Mac, and a third of them no longer ended in 45 minutes (Dec 28). A tenth
+  # All of its tests take more than three hours on one Mac, and a third of them no longer ended in 45 minutes (Dec 28). An eleventh
   # takes about half an hour, and setting up a Mac of its own takes less than one minute of it.
   daemon:
     needs: changes
@@ -339,7 +339,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']
+        part: ['1/11', '2/11', '3/11', '4/11', '5/11', '6/11', '7/11', '8/11', '9/11', '10/11', '11/11']
     # Each part says so when all of its steps have passed; `mac` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
@@ -352,6 +352,7 @@ jobs:
       part_8: ${{ steps.passed.outputs.part_8 }}
       part_9: ${{ steps.passed.outputs.part_9 }}
       part_10: ${{ steps.passed.outputs.part_10 }}
+      part_11: ${{ steps.passed.outputs.part_11 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -362,21 +363,21 @@ jobs:
         uses: ./.github/actions/setup
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test --package daemon --part "$PART"
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/10' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/11' }}
         run: pnpm test:area isolation-long
       # Its two tests compile the same package, so the second finds what the first has built.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/10' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/11' }}
         env:
           XINU_SWIFT_SCRATCH: ${{ runner.temp }}/composition
         run: pnpm test:area composition-long
       # How fast a large workbook is read, in the real sandbox. Its limits count on this Mac.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '3/10' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '3/11' }}
         run: pnpm test:area documents-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '4/10' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '4/11' }}
         run: pnpm evals --suite composition
       # The tasks that need the owner's shell run here alone.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '5/10' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '5/11' }}
         run: pnpm evals --suite tasks
       - id: passed
         run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
@@ -406,7 +407,7 @@ jobs:
             ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }} ${{ needs.daemon.outputs.part_3 }}
             ${{ needs.daemon.outputs.part_4 }} ${{ needs.daemon.outputs.part_5 }} ${{ needs.daemon.outputs.part_6 }}
             ${{ needs.daemon.outputs.part_7 }} ${{ needs.daemon.outputs.part_8 }} ${{ needs.daemon.outputs.part_9 }}
-            ${{ needs.daemon.outputs.part_10 }}
+            ${{ needs.daemon.outputs.part_10 }} ${{ needs.daemon.outputs.part_11 }}
         run: |
           echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
           # GitHub takes a skipped check for one that passed. This one runs always, for a draft under a name that proves nothing.
@@ -427,7 +428,7 @@ jobs:
             echo "::error::the shared packages have not passed on the Mac and on the phone: $SHARED"
             exit 1
           fi
-          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/10 2/10 3/10 4/10 5/10 6/10 7/10 8/10 9/10 10/10' ]; then
+          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/11 2/11 3/11 4/11 5/11 6/11 7/11 8/11 9/11 10/11 11/11' ]; then
             echo "::error::not every part of the daemon's tests has passed: $DAEMON"
             exit 1
           fi

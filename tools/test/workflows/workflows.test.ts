@@ -299,7 +299,7 @@ const rulesOf = (file: string, source: string): string[] =>
   checkWorkflow(`.github/workflows/${file}`, source).map((f) => f.rule);
 
 /** What `mac` wants to hear of the daemon's tests before it is green. */
-const DAEMON_PARTS = '1/10 2/10 3/10 4/10 5/10 6/10 7/10 8/10 9/10 10/10';
+const DAEMON_PARTS = '1/11 2/11 3/11 4/11 5/11 6/11 7/11 8/11 9/11 10/11 11/11';
 
 test('workflows.table: what is allowed passes', () => {
   for (const [name, file, parts] of good) assert.deepEqual(rulesOf(file, flow(parts)), [], name);
@@ -643,12 +643,13 @@ test(
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const many of [13, 14]) {
-      const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
-      assert.equal(passed('yes', parts), true, `all ${String(many)}`);
-      assert.equal(passed('', parts), false, 'static is red');
-      parts.forEach((part, i) => assert.equal(passed('yes', parts.with(i, '')), false, `${part} is red`));
-    }
+    const partsIn = (many: number): string[] =>
+      Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
+    const parts = partsIn(14);
+    assert.equal(passed('yes', parts), true, 'all of them');
+    assert.equal(passed('', parts), false, 'static is red');
+    parts.forEach((part, i) => assert.equal(passed('yes', parts.with(i, '')), false, `${part} is red`));
+    assert.equal(passed('yes', partsIn(13)), false, 'another division');
     assert.equal(passed('yes', []), false, 'no part at all');
   },
 );
@@ -1019,26 +1020,22 @@ timeout() {
 );
 
 test(
-  'workflows.parts: every test file is in one part, and what the desk joins takes the most machines',
+  'workflows.parts: every test file is in one part, and each part ends well before its limit',
   { skip: NO_LANE_FILE },
   () => {
-    const partsOf = (file: string): unknown =>
+    const partsOf = (file: string): string[] =>
       (
         parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
-          jobs: { test: { strategy: { matrix: { part: unknown } } } };
+          jobs: { test: { strategy: { matrix: { part: string[] } } } };
         }
       ).jobs.test.strategy.matrix.part;
-    const [, desk = '', others = ''] =
-      /^\$\{\{ fromJSON\(startsWith\(github\.ref, 'refs\/heads\/lane\/desk-'\) && '([^']+)' \|\| '([^']+)'\) \}\}$/.exec(
-        String(partsOf('lane.yml')),
-      ) ?? [];
-    const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
+    const lists = ['lane.yml', 'ci.yml'].map(partsOf);
     assert.deepEqual(
       lists.map((list) => list.length),
-      [14, 13],
+      [14, 14],
     );
     const files = selectTests(ROOT, {});
-    for (const list of [...lists, partsOf('ci.yml') as string[]]) {
+    for (const list of lists) {
       const parts = list.map((part) => partOf(files, part));
       assert.deepEqual(parts.flat().sort(), files, list.join(' '));
       // On Dec 28 slow machines did 180 seconds of the files in a minute, three at once. Keep the original 16-minute test budget,

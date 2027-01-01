@@ -109,7 +109,7 @@ jobs:
       - id: passed
         run: echo 'passed=yes' >> "$GITHUB_OUTPUT"
 
-  # What several finished lanes are joined in is waited for by all of them, so it takes more machines.
+  # The same parts as in `ci`: with one less each came nearer to its limit than the tests of these files allow (Jan 1).
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -117,10 +117,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: >-
-          ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
-          && '["1/14", "2/14", "3/14", "4/14", "5/14", "6/14", "7/14", "8/14", "9/14", "10/14", "11/14", "12/14", "13/14", "14/14"]'
-          || '["1/13", "2/13", "3/13", "4/13", "5/13", "6/13", "7/13", "8/13", "9/13", "10/13", "11/13", "12/13", "13/13"]') }}
+        part:
+          [
+            '1/14',
+            '2/14',
+            '3/14',
+            '4/14',
+            '5/14',
+            '6/14',
+            '7/14',
+            '8/14',
+            '9/14',
+            '10/14',
+            '11/14',
+            '12/14',
+            '13/14',
+            '14/14',
+          ]
     # Each part says so when its tests have passed; `linux` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
@@ -199,7 +212,7 @@ jobs:
           echo "static: $STATIC; test: $tests"
           [ "$STATIC" = yes ] || { echo '::error::static has not passed; no Mac is asked'; exit 1; }
           case "$tests" in
-            '1/13 2/13 3/13 4/13 5/13 6/13 7/13 8/13 9/13 10/13 11/13 12/13 13/13' | '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
+            '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::not every part of the tests has passed: $tests; no Mac is asked"; exit 1 ;;
           esac
 
