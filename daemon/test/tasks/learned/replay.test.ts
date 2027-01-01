@@ -32,6 +32,8 @@ const STEPS: LearnedStep[] = [
 ];
 const NAMES = ['Where to', 'From day', 'Search'];
 const ROWS = ['list', '  listitem', '    text: Total 241 EUR'];
+/** The tab of somebody who is not signed in. */
+const GUEST = { id: 't1', as: 'public' } as OpenTab;
 type Fields = Record<string, string>;
 
 interface Page {
@@ -108,7 +110,7 @@ function goes({ at = SITE, results = at, ...o }: Page) {
     replay(
       { origin: SITE, steps: o.steps ?? STEPS },
       {
-        ...{ browser: browser as unknown as Browser, tab: { id: 't1' } as OpenTab, label: 'Farefinch' },
+        ...{ browser: browser as unknown as Browser, tab: GUEST, label: 'Farefinch' },
         inputs: [
           { name: 'place', value: 'Lisbon' },
           { name: 'dates', value: '2027-03-12 to 2027-03-19' },
@@ -235,52 +237,56 @@ test('learned.live_fields: what a page puts into a field while the pointer comes
   assert.deepEqual(same.did, NAMES);
 });
 
+/** What code does by itself at the place, whose steps are known, with the page that is played here. */
+function alone(page: Page, { isVoid, tab = GUEST }: { isVoid: boolean; tab?: OpenTab }) {
+  const x = goes(page);
+  const kept: Way[] = [];
+  const known = {
+    ...{ v: 1, version: 1, provedAt: '2027-01-10T08:00:00.000Z' },
+    ...{ origin: SITE, steps: STEPS },
+  } as const;
+  const steps = {
+    ...{ proved: () => known, usable: () => known, mayLearn: () => true, isVoid: () => isVoid },
+    keep: (_: unknown, __: AtSite, way: Way) => void kept.push(way),
+  } as unknown as SiteSteps;
+  const inputs = [
+    { name: 'place', value: 'Lisbon' },
+    { name: 'dates', value: '2027-03-12 to 2027-03-19' },
+  ];
+  const at = { row: { runId: 'run_1', inputs }, task: {} };
+  const none = { prepare: () => ({ all: () => [], get: () => undefined }) };
+  const work = <T>(fn: (t: unknown) => T): T => fn(none);
+  const failed: unknown[] = [];
+  const code = new ByCode({
+    ...{ clock: new FakeClock(), store: () => ({ readTx: work, tx: work }), blobs: () => ({}) },
+    ...{ browser: () => x.browser, desk: { at: () => at }, steps },
+    ...{ wait: () => Promise.resolve(), capture: () => Promise.resolve(undefined), offers: () => [] },
+    whole: () => Promise.resolve({ lines: linesOf(ROWS.join('\n')), url: `${SITE}/results`, frames: [] }),
+    failed: (_: string, e: unknown) => void failed.push(e),
+  } as unknown as ByCodeParts);
+  const trace = [
+    ...traceOf(STEPS),
+    { did: 'read', kind: 'Flights', row: { role: 'listitem' }, cells: { total: { label: 'Total' } } },
+  ];
+  const source = { id: 'farefinch', label: 'Farefinch', origin: SITE };
+  const w = { runId: 'run_1', source, trace, used: [] } as unknown as Work;
+  const { signal } = new AbortController();
+  const ctx = { runId: 'run_1', signal, stopping: signal } as unknown as ToolContext;
+  return {
+    ...{ did: x.did, visited: x.visited, kept },
+    take: () => code.take(w, { ...at, source } as unknown as AtSite, tab, ctx, false),
+    async prove(): Promise<void> {
+      await code.prove(w, tab, ctx);
+      assert.deepEqual(failed, []);
+    },
+  };
+}
+
 test('learned.void: the same steps are proved again on the live page once they have led nowhere, and not before', async () => {
   const proves = async (isVoid: boolean, page: Page = {}) => {
-    const x = goes(page);
-    const kept: Way[] = [];
-    const known = {
-      v: 1,
-      version: 1,
-      provedAt: '2027-01-10T08:00:00.000Z',
-      origin: SITE,
-      steps: STEPS,
-    } as const;
-    const steps = {
-      ...{ proved: () => known, mayLearn: () => true, isVoid: () => isVoid },
-      keep: (_: unknown, __: AtSite, way: Way) => void kept.push(way),
-    } as unknown as SiteSteps;
-    const inputs = [
-      { name: 'place', value: 'Lisbon' },
-      { name: 'dates', value: '2027-03-12 to 2027-03-19' },
-    ];
-    const none = { prepare: () => ({ all: () => [], get: () => undefined }) };
-    const work = <T>(fn: (t: unknown) => T): T => fn(none);
-    const failed: unknown[] = [];
-    const code = new ByCode({
-      ...{ clock: new FakeClock(), store: () => ({ readTx: work, tx: work }), blobs: () => ({}) },
-      ...{
-        browser: () => x.browser,
-        desk: { at: () => ({ row: { runId: 'run_1', inputs }, task: {} }) },
-        steps,
-      },
-      ...{ wait: () => Promise.resolve(), capture: () => Promise.resolve(undefined), offers: () => [] },
-      whole: () => Promise.resolve({ lines: linesOf(ROWS.join('\n')), url: `${SITE}/results`, frames: [] }),
-      failed: (_: string, e: unknown) => void failed.push(e),
-    } as unknown as ByCodeParts);
-    const trace = [
-      ...traceOf(STEPS),
-      { did: 'read', kind: 'Flights', row: { role: 'listitem' }, cells: { total: { label: 'Total' } } },
-    ];
-    const source = { id: 'farefinch', label: 'Farefinch', origin: SITE };
-    const signal = new AbortController().signal;
-    await code.prove(
-      { runId: 'run_1', source, trace, used: [] } as unknown as Work,
-      { id: 't1' } as OpenTab,
-      { runId: 'run_1', signal, stopping: signal } as unknown as ToolContext,
-    );
-    assert.deepEqual(failed, []);
-    return { kept, did: x.did };
+    const x = alone(page, { isVoid });
+    await x.prove();
+    return { kept: x.kept, did: x.did };
   };
   assert.deepEqual(await proves(false), { kept: [], did: [] }, 'what holds is not proved once more');
   const again = await proves(true);
@@ -288,4 +294,13 @@ test('learned.void: the same steps are proved again on the live page once they h
   assert.deepEqual(again.kept, [{ origin: SITE, steps: STEPS }]);
   const gone = await proves(true, { leads: (n) => (n === 'Search' ? { form: WWW } : {}) });
   assert.deepEqual(gone.kept, [], 'steps that lead elsewhere were kept');
+});
+
+test('learned.guest_only: where somebody is signed in code neither goes a way nor proves one, and a model looks', async () => {
+  const tab = { id: 't1', as: { account: 'acc_1' } } as OpenTab;
+  const x = alone({}, { isVoid: true, tab });
+  assert.equal(await x.take().catch(() => 'it has tried'), null);
+  assert.deepEqual([x.visited, x.did], [[], []], 'the page was touched');
+  await x.prove();
+  assert.deepEqual([x.visited, x.did, x.kept], [[], [], []], 'the page was touched');
 });

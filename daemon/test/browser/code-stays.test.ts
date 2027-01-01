@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import type { Page } from 'playwright-core';
+import type { BrowserContext, Page } from 'playwright-core';
+import { NO_SHARED, contextWithoutWorkers, hasNoWorkers } from '../../src/browser/chrome/no-workers.ts';
 import type { BrowserAct } from '../../src/browser/classify.ts';
 import { CodeSites } from '../../src/browser/code-sites.ts';
 import { browserModule } from '../../src/browser/module.ts';
@@ -26,18 +27,39 @@ const SITE = 'https://shop.example.com';
 const OTHER = 'https://other.example';
 const CODE = 'QUILL-4471-ZX';
 
+interface Place {
+  /** A context like the one where somebody is signed in, in which a worker of the site can begin. */
+  isOpen?: true;
+  /** The workers of the site that are there. */
+  there?: object[];
+  /** What this Chrome does not know. */
+  fails?: string;
+}
+/** Where a page stands: nothing that several pages share can begin there, unless the test says otherwise. */
+async function placeOf(cdp: object, { isOpen, there = [] }: Place = {}): Promise<BrowserContext> {
+  const made = {
+    ...{ newCDPSession: () => Promise.resolve(cdp), addInitScript: () => Promise.resolve() },
+    serviceWorkers: () => there,
+  } as unknown as BrowserContext;
+  return isOpen === true
+    ? made
+    : await contextWithoutWorkers({ newContext: () => Promise.resolve(made) }, {});
+}
+
 /** The guard of a page whose Chrome only writes down what it is told. */
-async function guarded(why: (url: URL) => string | null = () => null) {
+async function guarded(why: (url: URL) => string | null = () => null, place: Place = {}) {
   const sent: { method: string; params: Record<string, unknown> }[] = [];
   const hears = new Map<string, (e: unknown) => void>();
   const cdp = {
     on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
     send: (method: string, params: Record<string, unknown> = {}) => {
       sent.push({ method, params });
+      if (method === place.fails) return Promise.reject(new Error('it is not known here'));
       return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
     },
   };
-  const page = { context: () => ({ newCDPSession: () => Promise.resolve(cdp) }), on: () => undefined };
+  const context = await placeOf(cdp, place);
+  const page = { context: () => context, on: () => undefined };
   const guard = await Guard.on(page as unknown as Page, { why });
   /** What becomes of something that is about to leave the page, or of an answer that has come. */
   const pauses = (url: string, more: Record<string, unknown> = {}) => {
@@ -121,6 +143,67 @@ test('code-stays: each later document of the page is told so before its scripts 
   );
 });
 
+const SHUTS = ['keepTo', 'keepWithin'] as const;
+
+test('code-stays: a place without workers of a site is made as one, and no other place counts as one', async () => {
+  const [made, scripts]: [object[], unknown[]] = [[], []];
+  const context = {
+    addInitScript: (script: unknown) => Promise.resolve(void scripts.push(script)),
+    serviceWorkers: () => [],
+  } as unknown as BrowserContext;
+  const browser = {
+    newContext: (o?: object) => {
+      made.push(o ?? {});
+      return Promise.resolve(context);
+    },
+  };
+  assert.equal(hasNoWorkers(context), false, 'nobody has said so yet');
+  assert.equal(await contextWithoutWorkers(browser, { acceptDownloads: true }), context);
+  assert.deepEqual([made, scripts], [[{ acceptDownloads: true, serviceWorkers: 'block' }], [NO_SHARED]]);
+  assert.equal(hasNoWorkers(context), true);
+
+  // One in which the script could not be put is closed and counts as nothing.
+  let isClosed = false;
+  const half = {
+    addInitScript: () => Promise.reject(new Error('it is gone')),
+    close: () => Promise.resolve(void (isClosed = true)),
+    serviceWorkers: () => [],
+  } as unknown as BrowserContext;
+  await assert.rejects(contextWithoutWorkers({ newContext: () => Promise.resolve(half) }, {}), /it is gone/);
+  assert.deepEqual([isClosed, hasNoWorkers(half)], [true, false]);
+});
+
+test('code-stays: where a worker of the site can begin, or one is there, no page is kept, so no code comes and no way is gone', async () => {
+  const PLACES: [string, Place][] = [
+    ['one can begin', { isOpen: true }],
+    ['one is there', { there: [{}] }],
+  ];
+  for (const [what, place] of PLACES)
+    for (const shuts of SHUTS) {
+      const x = await guarded(undefined, place);
+      x.sent.length = 0;
+      await assert.rejects(x.guard[shuts](SITE), codeIs('policy_blocked'), `${shuts}: ${what}`);
+      assert.deepEqual([x.sent, x.guard.bound], [[], null], `${shuts}: ${what}`);
+    }
+});
+
+test('code-stays: Chrome is told to ask no worker of the site for a page that is kept, and one that cannot is not enough', async () => {
+  const bypass = 'Network.setBypassServiceWorker';
+  for (const shuts of SHUTS) {
+    const x = await guarded();
+    x.sent.length = 0;
+    await x.guard[shuts](SITE);
+    assert.deepEqual(
+      x.sent.map((s) => s.method),
+      ['Network.enable', bypass, 'Fetch.enable'],
+      shuts,
+    );
+    assert.deepEqual(x.sent[1]?.params, { bypass: true });
+    const old = await guarded(undefined, { fails: bypass });
+    await assert.rejects(old.guard[shuts](SITE), /it is not known here/, shuts);
+  }
+});
+
 /** A page with these parts beside itself, each by the origin that it says it has. */
 async function parted(...parts: string[]) {
   const did: string[] = [];
@@ -150,8 +233,9 @@ async function parted(...parts: string[]) {
       return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
     },
   };
+  const context = await placeOf(cdp);
   const page = {
-    context: () => ({ newCDPSession: () => Promise.resolve(cdp) }),
+    context: () => context,
     on: (name: string, does: (e: unknown) => void) => void hears.set(name, does),
     ...{ url: () => `${SITE}/`, mainFrame: () => main, frames: () => [main, ...parts.map(partOf)] },
     ...{ workers: () => [...workers], close: () => Promise.resolve(void did.push('closed')) },
@@ -567,6 +651,16 @@ test('learned.within: while code goes a learned way the tab opens no other origi
   const goes = (): Promise<void> => Promise.resolve(void d.log.push('goes'));
   await assert.rejects(d.browser.within(d.o, SITE, goes));
   assert.deepEqual(d.log, [shut, 'let out']);
+  await d.w.end();
+});
+
+test('learned.within: where somebody is signed in code goes no learned way, and the page is not touched', async (t) => {
+  const d = await lab(t);
+  const own = { ...d.o, as: { account: 'acc_1' } };
+  let isGone = false;
+  const goes = (): Promise<void> => Promise.resolve(void (isGone = true));
+  await assert.rejects(d.browser.within(own, SITE, goes), codeIs('policy_blocked'));
+  assert.deepEqual([isGone, d.log, own.within], [false, [], null]);
   await d.w.end();
 });
 

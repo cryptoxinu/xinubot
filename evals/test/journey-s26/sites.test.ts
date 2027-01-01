@@ -116,8 +116,15 @@ test(
     d.later(60_000);
     const hits = new Map(TRAVEL_HOSTS.map((h) => [h, d.hitsAt(h).length]));
     const next = await d.asks(
-      // Code has learned both ways, so the bot only says where to look.
-      ...[thread, 'And a day earlier?', takesUp(), opens(LARKWING, SIGNS_IN), opens('Farefinch')],
+      // Where nobody signs in code has learned the way, so the bot only says where to look. At the other place it searches.
+      ...[
+        thread,
+        'And a day earlier?',
+        takesUp(),
+        opens(LARKWING, SIGNS_IN),
+        ...awards(),
+        opens('Farefinch'),
+      ],
       ...[...CARS.map((x) => opens(x)), compares(), says('The cheapest fare is 251 EUR a day earlier.')],
     );
     assert.equal(next.state, 'succeeded', d.heard.at(-1)?.slice(-3000));

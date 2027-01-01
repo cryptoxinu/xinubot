@@ -506,7 +506,7 @@ export class Browser implements BrowserService {
   }
   async #identify(o: OpenTab, site: Site, page: PageView): Promise<void> {
     try {
-      await this.#asks(o, site, page);
+      await this.sites.identify(site, page);
     } catch (e) {
       // Of somebody else's session nothing is left to be read.
       if (!(e instanceof XinuError && e.code === 'challenge')) {
@@ -514,21 +514,6 @@ export class Browser implements BrowserService {
         o.address = '';
       }
       throw e;
-    }
-  }
-  /** Who is signed in can be told at another address of the site. What code has filled in is gone before that is opened. */
-  async #asks(o: OpenTab, site: Site, page: PageView): Promise<void> {
-    const { within } = o;
-    const isAsked = site.identity !== null && !this.sites.isKnown(site);
-    if (within === null || !isAsked) return this.sites.identify(site, page);
-    await page.page.goto('about:blank');
-    await page.letOut();
-    o.within = null;
-    try {
-      await this.sites.identify(site, page);
-    } finally {
-      // `#go` shuts the page again before it opens anything.
-      o.within = within;
     }
   }
   /** Opens an address in the page, with whatever has to be known before (rules 24, 25 and 40). */
@@ -555,8 +540,7 @@ export class Browser implements BrowserService {
     } catch (e) {
       // It leads away from the site of the account, as it does when the session is over.
       const isAway = e instanceof XinuError && e.code === 'policy_blocked' && e.details?.['address'] !== url;
-      // A learned way that leads elsewhere is only another way than before.
-      if (site === null || isSigningIn || !isAway || o.within !== null) throw e;
+      if (site === null || isSigningIn || !isAway) throw e;
       this.sites.signedOut(site.account);
       throw new XinuError(
         'needs_sign_in',
@@ -572,9 +556,11 @@ export class Browser implements BrowserService {
 
   /**
    * Until `work` is over this tab reaches `origin` alone: its page goes nowhere else, whoever leads it, and nothing that a
-   * script of it sends does. `work` does not begin where that cannot be had.
+   * script of it sends does. `work` does not begin where that cannot be had, nor where somebody is signed in: what a site
+   * keeps at work beside its pages is not stopped there, since those pages may need it.
    */
   async within<T>(o: OpenTab, origin: string, work: () => Promise<T>): Promise<T> {
+    if (o.as !== 'public') throw new XinuError('policy_blocked', NO_WAY_SIGNED_IN);
     o.within = origin;
     try {
       await this.#in(o, (page) => page.keepWithin(origin));
@@ -1360,6 +1346,7 @@ export class Browser implements BrowserService {
   }
 }
 const NO_PICTURE = 'no picture is made of it: read the page with `snapshot`';
+const NO_WAY_SIGNED_IN = 'somebody is signed in here, so code goes no learned way';
 const NOT_THE_WAY = 'it is another site than the one at which this way was proved';
 /** What only looks, or moves the page, sends nothing that stands in it. */
 const MOVES: ReadonlySet<BrowserAct['kind']> = new Set(['scroll', 'hover']);

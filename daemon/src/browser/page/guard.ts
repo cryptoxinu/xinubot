@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from 'playwright-core';
 import { XinuError } from '../../errors.ts';
+import { hasNoWorkers } from '../chrome/no-workers.ts';
 
 export interface GuardRules {
   /** Why this address may not be the address of the tab; null when it may. */
@@ -27,6 +28,8 @@ export const STAYS_THERE =
 /** Of any other tab that shares cookies and storage with that one. */
 export const BESIDE_CODE =
   'a code of the owner stands in another tab at this site, so a page of it opens here only by its address';
+/** Of a tab whose site may keep something at work beside its pages, as it does where somebody is signed in. */
+const HAS_WORKERS = 'this tab cannot be kept to one site, so nothing is filled in here by code';
 const UNSAID: ReadonlySet<string> = new Set([HOLDS_SECRET, STAYS_THERE, BESIDE_CODE]);
 /** What a document may do that reaches one origin alone. What it has inside itself goes on as before. */
 export const policyFor = (origin: string): string =>
@@ -178,20 +181,31 @@ export class Guard {
       .catch(() => cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }))
       .catch(() => undefined);
   }
+  /** All of it or nothing: what sends from beside the page would not be asked here where it goes. */
+  #requireKeepable(origin: string): void {
+    if (this.#only !== null && this.#only !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    if (!hasNoWorkers(this.#page.context())) throw new XinuError('policy_blocked', HAS_WORKERS);
+  }
+  async #shut(): Promise<void> {
+    // None can begin in this context. Were one there all the same, no request of the page would go through it.
+    await this.#cdp?.send('Network.enable');
+    await this.#cdp?.send('Network.setBypassServiceWorker', { bypass: true });
+    await this.#watch();
+  }
   /**
    * From now on, and for as long as the page is there, nothing leaves it but to this very origin: no document, no picture,
    * no script, no redirect. Neither `hold` nor `letGo` changes that.
    */
   async keepTo(origin: string): Promise<void> {
-    if (this.#only !== null && this.#only !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    this.#requireKeepable(origin);
     this.#only = origin;
-    await this.#watch();
+    await this.#shut();
   }
   /** The same until `letOut`, for a page that code fills in by itself. */
   async keepWithin(origin: string): Promise<void> {
-    if (this.#only !== null && this.#only !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    this.#requireKeepable(origin);
     this.#within = origin;
-    await this.#watch();
+    await this.#shut();
   }
   /** Where a code was typed the page stays kept to its origin all the same. */
   async letOut(): Promise<void> {

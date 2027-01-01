@@ -66,7 +66,10 @@ export type Taken =
 const spentIn = (r: Reader, runId: string): number =>
   Number(r.prepare('SELECT spent_micro FROM runs WHERE id = ?').get([runId])?.['spent_micro'] ?? 0);
 
-/** What code does at a place without a model: it goes the way that was learned, and proves a new one (R-381). */
+/**
+ * What code does at a place without a model: it goes the way that was learned, and proves a new one (R-381). Both only as
+ * a guest: where the owner is signed in the browser keeps no page to one origin, so a model looks there each time.
+ */
 export class ByCode {
   readonly #p: ByCodeParts;
 
@@ -76,6 +79,7 @@ export class ByCode {
 
   /** Null: there is nothing that code may do there by itself. `isAtFront`: its page was opened just now. */
   async take(w: Work, at: AtSite, tab: OpenTab, ctx: ToolContext, isAtFront: boolean): Promise<Taken | null> {
+    if (tab.as !== 'public') return null;
     const { store, steps, browser } = this.#p;
     const learned = store().readTx((r) => steps.usable(r, at));
     if (w.isTaken === true) return null;
@@ -158,7 +162,7 @@ export class ByCode {
   async prove(w: Work, tab: OpenTab, ctx: ToolContext): Promise<void> {
     const { store, steps, browser, clock, desk, failed } = this.#p;
     const way = w.trace === null ? null : stepsOf(w.trace);
-    if (way === null) return;
+    if (way === null || tab.as !== 'public') return;
     // Where the results stood. A way that begins at another origin than it ends at is none that code goes.
     const origin = URL.parse(browser().tabs.view(tab).url)?.origin ?? '';
     if (siteKey(origin) !== siteKey(w.source.origin)) return;

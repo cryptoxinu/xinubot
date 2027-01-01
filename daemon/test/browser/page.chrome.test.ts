@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import type { BrowserContext } from 'playwright-core';
 import type { Chrome } from '../../src/browser/chrome/chrome.ts';
 import type { BrowserAct } from '../../src/browser/classify.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
@@ -22,17 +23,21 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     body?: string,
     why?: (u: URL) => string | null,
     isPublic = true,
+    context: BrowserContext = chrome.profile,
   ): Promise<Tab> {
     if (body !== undefined) x.web.set(path, { body });
-    const t = await Tab.on(await chrome.profile.newPage(), {
+    const t = await Tab.on(await context.newPage(), {
       ...{ clock: systemClock, isPublic, rules: { why: why ?? (() => null) }, siteRule: () => null },
       isOfAds: () => false,
       isPlanned: (_, text) => planned.has(text),
-      reopenWay: () => chrome.reopenWay(chrome.profile),
+      reopenWay: () => chrome.reopenWay(context),
     });
     await t.open(at(path));
     return t;
   }
+  /** In the empty context of a run, the only place in which a page is kept to one site. */
+  const guestTab = async (path: string, body: string): Promise<Tab> =>
+    tab(path, body, undefined, true, await chrome.publicFor('run_1'));
   const refOf = (t: Tab, role: string, name: string): string => {
     const [one, ...more] = t.locate({ role, name });
     assert.ok(one !== undefined && more.length === 0, `${role} ${name}: ${more.length + 1}`);
@@ -639,7 +644,7 @@ describe('a page in Chrome', { skip: noChrome }, () => {
   test('code-stays: a script that hears each letter gets none of them to another site, in no way that a page has', async () => {
     const [own, other] = [`https://${HOST}`, 'https://www.example.org'];
     x.web.set('www.example.org/part', { body: '<title>Part</title><p>Part of another site</p>' });
-    const t = await tab(
+    const t = await guestTab(
       '/leaky',
       `<title>Rates</title><form action="/found"><label>Company code <input name=c></label><button>Search</button></form>
       <iframe src="${other}/part"></iframe><iframe srcdoc="<p>Own part</p>"></iframe>
@@ -677,11 +682,30 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.equal(x.web.hits('www.example.org/leak'), 0);
   });
 
+  test('code-stays: no worker that pages share begins where a page can be kept, and where one can no page is kept', async () => {
+    x.web.set('/worker.js', { type: 'text/javascript', body: 'addEventListener("fetch", () => undefined);' });
+    const begins = `(async () => {
+      const at = { scope: '/shares' };
+      await ServiceWorkerContainer.prototype.register.call(navigator.serviceWorker, '/worker.js', at);
+      await navigator.serviceWorker.register('/worker.js', at);
+      return [(await navigator.serviceWorker.getRegistrations()).length, typeof SharedWorker];
+    })()`;
+    const guest = await guestTab('/shares', '<title>Shares</title><p>Rates</p>');
+    assert.deepEqual(await guest.page.evaluate(begins), [0, 'undefined']);
+    await guest.keepTo(`https://${HOST}`);
+    const own = await tab('/shares');
+    assert.deepEqual(await own.page.evaluate(begins), [1, 'function']);
+    await assert.rejects(own.keepTo(`https://${HOST}`), codeIs('policy_blocked'));
+    await own.page.evaluate(
+      'navigator.serviceWorker.getRegistrations().then((all) => Promise.all(all.map((r) => r.unregister())))',
+    );
+  });
+
   test('learned.within: a script of the page reaches no other site while code fills it in, and the next page does again', async () => {
     const [own, other] = [`https://${HOST}`, 'https://www.example.org'];
     const sends = `fetch('${other}/way', { mode: 'no-cors' }).catch(() => 0)`;
     x.web.set('www.example.org/way', { body: 'taken' });
-    const t = await tab(
+    const t = await guestTab(
       '/way',
       `<label>Where to <input oninput="${sends}; navigator.sendBeacon('${other}/way', 'x')"></label>`,
     );

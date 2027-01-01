@@ -42,20 +42,22 @@ const changesOf = (d: TravelDay, host: TravelHost): string[] =>
     )
     .map((x) => String(x['actor']));
 
+const CARS = ['Rondo', 'Kestrel', 'Wayline'];
+
 test(
   'third-run-free: once each place was read, the task by its name with other days asks no model at all',
   { skip: noChrome },
   async (t) => {
-    const d = await travelDay(t);
-    const SIGNS_IN = { signIn: true };
+    const d = await travelDay(t, {
+      sites: (all) => {
+        delete all[LARKWING].signIn;
+      },
+    });
     const first = await d.asks(
-      ...[await d.thread(), ASKS, takesUp(), opens(LARKWING, SIGNS_IN), ...fares()],
-      ...['Rondo', 'Kestrel', 'Wayline'].flatMap(cars),
-      ...[opens(LARKWING, SIGNS_IN), ...awards(), compares(), says('All five are compared.')],
+      ...[await d.thread(), ASKS, takesUp(), opens(LARKWING, { signIn: false }), ...awards(), ...fares()],
+      ...[...CARS.flatMap(cars), compares(), says('All five are compared.')],
     );
-    assert.equal(first.state, 'needs_owner', d.heard.at(-1)?.slice(-3000));
-    await d.signsIn();
-    assert.equal(await d.settled(first.run, 'needs_owner'), 'succeeded', d.heard.at(-1)?.slice(-3000));
+    assert.equal(first.state, 'succeeded', d.heard.at(-1)?.slice(-3000));
     for (const host of TRAVEL_HOSTS) {
       const json =
         fileOf(d, host) ?? assert.fail(`nothing learned at ${host}: ${d.lines.slice(-8).join('')}`);
@@ -81,7 +83,7 @@ test(
     for (const part of ['241 EUR', '42,000 points', '40 EUR under Wayline'])
       assert.ok(text.includes(part), text);
     assert.equal(d.rows('SELECT id FROM task_offers WHERE run_id = ?', next.run).length, 10);
-    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in'").length, 1, 'nobody signs in twice');
+    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in'").length, 0, 'nobody was to sign in');
 
     // Anything more than the name and the values is for a model.
     await d.asks(
@@ -90,6 +92,31 @@ test(
       says('Which row?'),
     );
     assert.ok(d.heard.length > heard);
+  },
+);
+
+test(
+  'learned.guest_only: where the owner signs in a model searches each time, and no way is kept there',
+  { skip: noChrome },
+  async (t) => {
+    const d = await travelDay(t);
+    const SIGNS_IN = { signIn: true };
+    const first = await d.asks(
+      ...[await d.thread(), ASKS, takesUp(), opens(LARKWING, SIGNS_IN), ...fares(), ...CARS.flatMap(cars)],
+      ...[opens(LARKWING, SIGNS_IN), ...awards(), compares(), says('All five are compared.')],
+    );
+    assert.equal(first.state, 'needs_owner', d.heard.at(-1)?.slice(-3000));
+    await d.signsIn();
+    assert.equal(await d.settled(first.run, 'needs_owner'), 'succeeded', d.heard.at(-1)?.slice(-3000));
+    assert.notEqual(fileOf(d, FAREFINCH), null, 'the other places are learned all the same');
+    assert.deepEqual([fileOf(d, LARKWING), results(d, LARKWING).length], [null, 1]);
+
+    const second = await d.asks(
+      ...[await d.thread(), ASKS, takesUp(), opens(LARKWING, SIGNS_IN), ...awards()],
+      ...[compares(), says('Compared.')],
+    );
+    assert.equal(second.state, 'succeeded', d.heard.at(-1)?.slice(-3000));
+    assert.deepEqual([fileOf(d, LARKWING), results(d, LARKWING).length], [null, 2]);
   },
 );
 

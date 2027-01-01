@@ -10,6 +10,7 @@ import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/e
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
 import { GONE_MS, ProfileFolder, START_MS, occupied } from './folder.ts';
 import { ChromeGroup } from './group.ts';
+import { contextWithoutWorkers } from './no-workers.ts';
 import { type BrowserSystem, type Proc, faultsIn, pinExecutable } from './system.ts';
 
 const PRIME_MS = 15_000;
@@ -242,7 +243,8 @@ export class Chrome {
 
   /**
    * The pages of a run on public sites: no cookie of the profile, and none of another run (rule 38). Those of a device at
-   * home have a way out of their own that leads there alone, so no page of the web is ever beside them (R-732).
+   * home have a way out of their own that leads there alone, so no page of the web is ever beside them (R-732). Nothing
+   * in them outlives its page, so what a guard allows a page is all that leaves.
    */
   publicFor(runId: string, home?: HomeDevice): Promise<BrowserContext> {
     const key = home === undefined ? runId : `${runId} ${home.host} ${home.address}:${home.port}`;
@@ -263,7 +265,7 @@ export class Chrome {
     });
     let context: BrowserContext | null = null;
     try {
-      const made = browser.newContext({
+      const made = contextWithoutWorkers(browser, {
         ...{ proxy: { server: `http://${credential.host}:${credential.port}` } },
         ...{ acceptDownloads: true, viewport: null, permissions: [] },
       });
