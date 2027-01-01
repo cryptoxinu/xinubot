@@ -56,7 +56,10 @@ public actor OwnersCopy {
       key.fingerprint == said.fingerprint
     else { throw HelperFailure(.approvalMismatch, "signed for a copy under another key") }
     guard set.at <= parts.clock.now() else {
-      throw HelperFailure(.conflict, "the clock of this Mac is behind the copy")
+      // It was set back after the copy was opened. The daemon and the app know this reason from there.
+      throw HelperFailure(
+        .conflict, "the clock of this Mac is behind the copy",
+        details: ["reason": .string("clock_wrong")])
     }
     guard let folder = parts.files.copy(of: p.session) else {
       throw HelperFailure(.invalidArgument, "this names no session")

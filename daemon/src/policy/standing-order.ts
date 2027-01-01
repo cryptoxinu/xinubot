@@ -2,6 +2,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { IN_FORCE } from '../unlock/ordered-work.ts';
 import { LOCK } from '../unlock/open.ts';
@@ -89,15 +90,21 @@ export function giveStanding(
   return writeOrders(t, routine, [...kept, ...named], key, message, now);
 }
 
-/** The sheet the owner signed lists the acts of the whole version, including any kept from the earlier version. */
+/**
+ * The sheet the owner signed lists the acts of the whole version, including any kept from the earlier version. `message`:
+ * the one that ordered it. A sheet has none, and then it is left out. One that is given and names nothing is refused
+ * before any right ends.
+ */
 export function giveSignedStanding(
   t: Tx,
   routine: Routine,
-  { acts, key, message = '' }: { acts: readonly StandingAct[]; key: string | undefined; message?: string },
+  { acts, key, message }: { acts: readonly StandingAct[]; key: string | undefined; message?: string },
   now: number,
 ): void {
+  if (message?.trim() === '')
+    throw new XinuError('invalid_argument', 'an order names the message it came by');
   endStanding(t, routine, now);
-  if (key !== undefined) writeOrders(t, routine, acts, key, message, now);
+  if (key !== undefined) writeOrders(t, routine, acts, key, message ?? '', now);
 }
 
 // The subject was for the reader. The words about it are different each time.
