@@ -196,6 +196,14 @@ async function doesMore(w: World): Promise<void> {
       const signed = { proposalId: proposal.id, diffDigest: sha256Hex(proposal.diff), confirmReplace: false };
       const authority = phone.own({ kind: 'proposal', ...signed }) as unknown as JsonObject;
       await phone.change('POST', `/proposals/${proposal.id}/resolve`, { decision: 'accept', authority });
+      const { link } = (await phone.call('GET', `/bots/${proposal.target.slice('bots/'.length)}/share`)) as {
+        link?: string;
+      };
+      assert.ok(typeof link === 'string');
+      await phone.call('POST', '/shared-bots/preview', { text: link });
+      const copy = { text: link, name: 'Larder', spaces: ['personal'] };
+      const added = (await phone.change('POST', '/shared-bots', copy)) as unknown as NewBotAnswer;
+      await phone.change('POST', `/proposals/${added.proposal.id}/resolve`, { decision: 'reject' });
     },
     async talk() {
       const thread = await w.thread();

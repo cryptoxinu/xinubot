@@ -45,6 +45,8 @@ export interface PromptSources {
     house: string;
     meeting: string;
     ways: string;
+    /** What the accounts of the models have left, when one of them is near its end (R-148). */
+    accounts?: string;
     labels: Labels;
   }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */

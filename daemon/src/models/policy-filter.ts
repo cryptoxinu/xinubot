@@ -4,6 +4,7 @@ import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import { type Covering, type Uncovered, everyModelIn } from './every-model.ts';
 import { type Profile, type Profiles, onThisMachine } from './profiles.ts';
+import { ONE_PLAN_ALONE } from './switch-policy.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
 
 const YEAR_MS = 365 * 24 * 60 * 60_000;
@@ -153,6 +154,7 @@ export class PolicyFilter {
   readonly #isHealthOn: (r: Reader) => boolean;
   readonly #isPaidFor: PaidFor;
   readonly #isLocalOffered: () => boolean;
+  readonly #isSecondPlan: (p: Profile) => boolean;
 
   constructor(
     store: () => Store,
@@ -166,6 +168,8 @@ export class PolicyFilter {
     isLocalOffered: () => boolean = () => true,
     /** Whether the owner's signature for the numbers from Apple Health counts now. Without it no model gets one. */
     isHealthOn: (r: Reader) => boolean = () => false,
+    /** One plan too many at a company that allows one. No signature and no choice opens it (R-714). */
+    isSecondPlan: (p: Profile) => boolean = () => false,
   ) {
     this.#store = store;
     this.#profiles = profiles;
@@ -174,6 +178,7 @@ export class PolicyFilter {
     this.#isLocalOffered = isLocalOffered;
     this.#vendorHere = vendorHere;
     this.#isHealthOn = isHealthOn;
+    this.#isSecondPlan = isSecondPlan;
   }
 
   /**
@@ -193,6 +198,7 @@ export class PolicyFilter {
   /** One reason or null for each entry. An entry without a profile is asked about the one that it means. */
   #refusals(chain: readonly ModelRef[], p: ContextPolicy): (string | null)[] {
     const profiles = chain.map((ref) => this.#profiles.find(ref));
+    const second = profiles.map((found) => found !== null && this.#isSecondPlan(found));
     return this.#store().readTx((r) => {
       const entries = readEntries(r);
       const isClosed = p.health && !this.#isHealthOn(r);
@@ -201,6 +207,7 @@ export class PolicyFilter {
         const { provider, model } = ref;
         // Before any entry is read: no signature, promise, mode or access opens another way (R-642).
         if (isClosed || (p.health && !isOwnModel(found, model))) return NO_CLOUD;
+        if (second[i] === true) return ONE_PLAN_ALONE;
         if (this.#isHere(found) && !this.#isLocalOffered())
           return `${provider} runs on this computer, which is another person's`;
         if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);

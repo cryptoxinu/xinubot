@@ -3,12 +3,13 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { UsageReport } from '../engine/types.ts';
 import { ALL, type Scope, UNATTENDED, costBy, ofAutomation, ofBot, shownTo, spent } from '../engine/usage.ts';
 import { daysUpTo, periodsNow } from '../engine/periods.ts';
-import { dayStart } from '../engine/zone.ts';
+import { dayStart, ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
 import { visibleInHealth } from '../runtime/antigravity-plan/open.ts';
 import type { Host } from '../host.ts';
+import { accountWords } from '../model-control/account-pool.ts';
 import { type Row, THREAD_OF_PROPOSAL, cardRecord, cardWaits } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { textOf } from './rows.ts';
@@ -23,7 +24,7 @@ import { type Held, type Read, type SourceContext, registerViewSource } from './
 export function registerStateSources(host: Host): void {
   registerViewSource('usage', {
     fields: {
-      show: { enum: ['days', 'bots', 'providers', 'limits'] },
+      show: { enum: ['days', 'bots', 'providers', 'limits', 'accounts'] },
       days: { type: 'integer', minimum: 1, maximum: MOST_DAYS },
     },
     // No tool reads these rows. A run that was given a list of tools therefore cannot read them through a view.
@@ -127,6 +128,7 @@ function usageRows(r: Reader, q: JsonObject, c: SourceContext): Omit<Read, 'labe
   const seen = shownTo(device);
   const here: Scope = { where: `r.space = ? AND ${seen.where}`, params: [space, ...seen.params] };
   if (q['show'] === 'limits') return limitRows(r, here, device, c);
+  if (q['show'] === 'accounts') return accountRows(r, here, c);
   const named = naming(r, host);
   const spentIn = (from: number, to: number): Spent[] =>
     costBy(r, 'r.bot AS bot, u.provider AS provider', { ...here, period: { name: '', from, to } }).map(
@@ -258,6 +260,33 @@ function limitRows(r: Reader, here: Scope, device: string, c: SourceContext): Om
   return {
     ...{ rows, fields: ['limit', 'ceiling', 'spent', 'held', 'left', 'reached'] },
     as: { title: 'limit', at: 'reached', end: 'left', endNote: 'ceiling' },
+  };
+}
+
+/** What the accounts of the models that this space may use have left, by the name that the owner gave each (R-148). */
+function accountRows(r: Reader, here: Scope, { host, space, now }: SourceContext): Omit<Read, 'labels'> {
+  const all = host.optional('accountPool')?.accounts(r, { space, seen: here }) ?? [];
+  const zone = ownerZone(r);
+  const wall = (at: number | undefined): string | null =>
+    at === undefined
+      ? null
+      : Temporal.Instant.fromEpochMilliseconds(at)
+          .toZonedDateTimeISO(zone)
+          .toPlainDateTime()
+          .toString({ smallestUnit: 'minute' });
+  const rows = all.map((a): Held => ({
+    id: idOf('account', a.id),
+    values: {
+      ...{ account: a.label, company: a.company, status: a.status, says: accountWords(a, now, zone) },
+      ...{ left: a.leftPct ?? null, used: a.role === undefined ? null : a.role === 'active' },
+      ...{ resets: wall(a.resetsAt ?? a.cooldownUntil), ends: wall(a.authExpiresAt) },
+      ...{ requests: a.used.requests, cost: dollars(a.used.costMicro) },
+    },
+  }));
+  return {
+    rows,
+    fields: ['account', 'company', 'status', 'says', 'left', 'used', 'resets', 'ends', 'requests', 'cost'],
+    as: { title: 'account', detail: 'says', at: 'resets', end: 'status' },
   };
 }
 

@@ -205,6 +205,8 @@ export async function wholeDaemon(
     vault?: FakeVault;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: MoreSignIn[];
+    /** One more model that `fake` names in its list. What is not in the list counts as retired. */
+    alsoLists?: string;
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     /** The services that the build knows, in the place of its own list. */
@@ -307,7 +309,12 @@ export async function wholeDaemon(
       ...{ ...main, provider: s.slug, model, capabilities: s.capabilities ?? ['cache' as const] },
     })),
   );
-  const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
+  const ofFake = [
+    'main',
+    ...(o.background === true ? [BACKGROUND] : []),
+    ...(o.alsoLists === undefined ? [] : [o.alsoLists]),
+  ];
+  const own = ofFake.map((model) => ({
     ...{ ...main, provider: 'fake', model },
     capabilities:
       (model === 'main' ? o.sees : o.backgroundSees) === true

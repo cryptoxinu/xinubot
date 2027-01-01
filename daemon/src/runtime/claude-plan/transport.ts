@@ -185,6 +185,8 @@ export interface SdkResultMessage {
   modelUsage?: Record<string, SdkModelUsage>;
   total_cost_usd?: number;
   result?: string;
+  /** When the stored login is expected to end, as an ISO 8601 time. Absent when no date is known. */
+  credential_expires_at?: string;
 }
 /** Emitted when the session meets a rate or plan limit (SDKRateLimitEvent, docs read 2026-12-23). */
 export interface SdkRateLimitEvent {

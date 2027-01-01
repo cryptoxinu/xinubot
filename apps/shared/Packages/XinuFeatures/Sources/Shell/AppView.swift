@@ -78,7 +78,9 @@ public struct AppView: View {
         Task { await meetings?.wipe() }
       }
       .onOpenURL { url in
-        if url.isFileURL {
+        if let shared = AppLink.opening(file: url) {
+          client.destination = shared
+        } else if url.isFileURL {
           takesFile?(url)
         } else if let invited = Invitation(url) {
           invitation = invited
@@ -495,6 +497,7 @@ struct WorkspaceView: View {
       rooms.open(id)
     case .computer(let id): jump = .surface(ComputerSurface.route(id))
     case .call(let id): jump = .surface(CallSurface.route(id))
+    case .sharedBot(let source): jump = .addShared(source)
     }
   }
 }

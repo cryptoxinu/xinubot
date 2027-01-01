@@ -32,6 +32,7 @@ export const FIELDS: { readonly [K in Part]: readonly Field<K>[] } = {
     'house',
     'meeting',
     'ways',
+    'accounts',
     'labels',
   ],
   opening: ['text', 'labels', 'throughTseq'],

@@ -29,8 +29,27 @@
     /// The one wish that waits.
     public internal(set) var waiting: ProposalRecord?
     fileprivate var bot: BotRecord?
+    /// What every link to a shared bot holds here, and how large a file of the owner's own bot is for a link.
+    public var shared = FakeBots.airfare
+    public var fitsNoLink = false
 
     public init() {}
+
+    /// A bot as a friend of the owner would share it.
+    public static let airfare = SharedBot(
+      name: "Airfare Searcher", role: "Finds good fares and says when to book",
+      look: BotLook(shape: "drop", colour: "sky"),
+      instructions: "Look for fares on the days that I name. Say what each one leaves out.",
+      model: "anthropic/claude-opus-5-6",
+      starters: ["Find a weekend in Lisbon in May", "Watch the fare to Oslo"],
+      tools: ["browser", "reminders"],
+      skills: [SharedBotSkill(name: "compare-fares", text: "Compare the price with one bag.")],
+      routines: [
+        SharedBotRoutine(
+          name: "Weekly fares", when: "Each Monday at 08:00", prompt: "Look at the watched fares.")
+      ])
+    /// The link of it. Its signs hold nothing, as no daemon is there to read them.
+    public static let link = "xinu://share/bot/AXNoYXJlZC1ib3Q"
 
     private static func starter(
       _ slug: Slug, _ role: String, _ look: String, _ space: Slug? = nil
@@ -120,6 +139,48 @@
                 oneLine: "A new bot: \(wish.name)"))))
       }
       return try json(NewBotAnswer(slug: slug, proposal: new))
+    }
+
+    /// What goes to somebody else. The names of what stays are those of the daemon.
+    func share(_ slug: Slug) throws -> Data {
+      guard let bot = bots.first(where: { $0.slug == slug }) else { throw refusal(.notFound) }
+      var out = newBots.shared
+      out.name = bot.name
+      // Its picture stays here. A bot without a look of its own goes with the one that is there.
+      if let look = bot.look { out.look = BotLook(shape: look.shape, colour: look.colour) }
+      return try json(
+        BotShareAnswer(
+          bot: out, link: newBots.fitsNoLink ? nil : FakeBots.link, file: "{}\n",
+          fileName: "\(bot.name).xinubot", leftOut: ["Its memory", "1 private link"]))
+    }
+
+    private func read(shared text: String) throws -> SharedBot {
+      guard text.contains(FakeBots.link) || text.hasPrefix("{") else {
+        throw refusal(
+          .invalidArgument, ["field": .string("text"), "reason": .string("no_link")])
+      }
+      return newBots.shared
+    }
+
+    func preview(shared asked: SharedBotPreviewRequest) throws -> Data {
+      try json(
+        SharedBotPreviewAnswer(
+          bot: read(shared: asked.text),
+          warnings: ["Somebody else wrote this bot. Read what it is told before you add it."]))
+    }
+
+    /// The same change as for a bot of the owner's own. Without a name of the owner's a taken one gets a number.
+    func add(shared asked: SharedBotAddRequest) throws -> Data {
+      let bot = try read(shared: asked.text)
+      let taken = Set(bots.map { $0.name.lowercased() })
+      let free =
+        taken.contains(bot.name.lowercased())
+        ? (2...).lazy.map { "\(bot.name) \($0)" }.first { !taken.contains($0.lowercased()) } : nil
+      return try wish(
+        NewBotRequest(
+          clientOpId: asked.clientOpId, name: asked.name ?? free ?? bot.name,
+          job: bot.instructions,
+          look: NewBotLook(shape: bot.look.shape, colour: bot.look.colour), spaces: asked.spaces))
     }
 
     /// The yes or the no of the owner to the one that waits.

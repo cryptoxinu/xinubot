@@ -11,8 +11,10 @@ final class SignInsModel {
   @ObservationIgnored let host: any PickerHost
   private(set) var answer: ModelDoorsAnswer?
   private(set) var problem: String?
+  private(set) var isBusy = false
 
   init(host: any PickerHost) { self.host = host }
+  var isLive: Bool { host.link.isLive }
 
   func load() async {
     do {
@@ -23,6 +25,55 @@ final class SignInsModel {
 
   func signIn(_ id: AccountId?) -> ModelSignIn? { answer?.signIns.first { $0.id == id } }
   func door(_ id: String?) -> ModelDoor? { answer?.doors.first { $0.id == id } }
+
+  // MARK: Several accounts
+
+  func signIns(of group: ModelAccountGroup) -> [ModelSignIn] {
+    group.accounts.compactMap { signIn($0) }
+  }
+
+  /// The owner can put this one first at its company.
+  func mayUse(_ signIn: ModelSignIn) -> Bool {
+    let group = answer?.accounts?.groups.first { $0.accounts.contains(signIn.id) }
+    return group?.maySwitch == true && signIn.account?.role == .backup && signIn.answers
+      && signIn.mayBeUsed
+  }
+
+  /// Those that are in no group, as nobody has finished them.
+  var loose: [ModelSignIn] {
+    guard let answer, let accounts = answer.accounts else { return [] }
+    let known = Set(accounts.groups.flatMap(\.accounts))
+    return answer.signIns.filter { !known.contains($0.id) }
+  }
+
+  /// The one that the owner can go on with, while the active one rests and nothing moves by itself.
+  func next(in group: ModelAccountGroup) -> ModelSignIn? {
+    guard answer?.accounts?.switching == .manual, group.maySwitch else { return nil }
+    let all = signIns(of: group)
+    guard let active = all.first(where: { $0.account?.role == .active }), !active.answers else {
+      return nil
+    }
+    return all.first { mayUse($0) }
+  }
+
+  func choose(_ switching: AccountSwitching) async {
+    guard answer?.accounts?.switching != switching else { return }
+    await bound(["switching": .string(switching.rawValue)])
+  }
+
+  /// Its company is asked there first from now on.
+  func use(_ account: AccountId) async { await bound(["firstAccount": .string(account)]) }
+
+  private func bound(_ change: JSONObject) async {
+    guard !isBusy else { return }
+    isBusy = true
+    defer { isBusy = false }
+    do {
+      _ = try await host.now(
+        Mutation(kind: .other, route: "POST /models/automatic", body: change))
+      await load()
+    } catch is CancellationError {} catch { problem = Words.problem(error) }
+  }
 
   /// What an act of a sign-in answered, before the next look.
   func take(_ signIn: ModelSignIn) {
@@ -48,6 +99,8 @@ final class SignInFlow {
     /// What the owner has read at the company, and for which spaces it is.
     case allow
     case removal
+    /// Another name for it.
+    case name
     /// The Mac has the key and keeps it aside.
     case aside
   }
@@ -187,6 +240,11 @@ final class SignInFlow {
   }
   func close() { isDone = true }
 
+  /// There is an account at this company already, so a name tells the two apart.
+  var isAnother: Bool {
+    model.answer?.accounts?.groups.contains { $0.door != nil && $0.door == doorId } == true
+  }
+
   private func typed() {
     problem = nil
     forgetting?.cancel()
@@ -215,7 +273,9 @@ final class SignInFlow {
     guard let door, canOpen else { return }
     await work {
       var body: JSONObject = [:]
-      if door.asks.contains(.name) { body["label"] = .string(self.name.trimmed) }
+      if door.asks.contains(.name) || !self.name.trimmed.isEmpty {
+        body["label"] = .string(self.name.trimmed)
+      }
       if door.asks.contains(.address), self.address.trimmed != door.address {
         body["address"] = .string(self.address.trimmed)
       }
@@ -282,7 +342,8 @@ final class SignInFlow {
     }
   }
 
-  private func act(_ act: String, _ more: JSONObject = [:]) async throws {
+  /// `isSame`: nothing of the sign-in itself changes, so nothing new is asked about it.
+  private func act(_ act: String, _ more: JSONObject = [:], isSame: Bool = false) async throws {
     guard let id else { return }
     // Another account may come in, and what was picked and not signed was picked for the one before.
     if act == "start" { signed = nil }
@@ -293,7 +354,69 @@ final class SignInFlow {
     ).read(ModelSignInAnswer.self)
     model.take(answer.signIn)
     // A good code can be answered with a sign-in that works, and then nothing waits that would be looked at again.
-    if answer.signIn.state == .works { goOn() } else { page = .start }
+    if answer.signIn.state == .works, !isSame { goOn() } else { page = .start }
+  }
+
+  // MARK: One of several
+
+  func beginRename() {
+    name = signIn?.label ?? ""
+    show(.name)
+  }
+  var canRename: Bool { isLive && !isBusy && !name.trimmed.isEmpty }
+  func rename() async {
+    guard canRename else { return }
+    let isTaken = model.answer?.signIns.contains {
+      $0.id != id && $0.label.lowercased() == name.trimmed.lowercased()
+    }
+    guard isTaken != true else {
+      problem = "Another sign-in has this name already."
+      return
+    }
+    await work { try await self.act("rename", ["label": .string(self.name.trimmed)], isSame: true) }
+  }
+
+  func use() async {
+    guard let id else { return }
+    await work {
+      _ = try await self.host.now(
+        Mutation(
+          kind: .other, route: "POST /models/automatic", body: ["firstAccount": .string(id)]))
+      await self.model.load()
+    }
+  }
+
+  func pause() async {
+    guard let id else { return }
+    await work {
+      _ = try await self.host.now(Mutation(kind: .other, route: "POST /accounts/\(id)/pause"))
+      await self.model.load()
+    }
+  }
+
+  /// A pause ends with a signature alone. Its sheet comes when this one is gone.
+  func resume() async {
+    guard let id else { return }
+    await work {
+      guard self.host.canApprove else { throw WorkspaceError.cannotApprove }
+      let item: JSONValue = .object([
+        "kind": .string("thing_setting"), "key": .string("connection.\(id).paused"),
+        "value": .bool(false),
+      ])
+      let pending = try await self.host.now(
+        Mutation(kind: .other, route: "POST /policy/pending", body: ["items": .array([item])])
+      ).read(PolicyPendingAnswer.self)
+      await self.model.load()
+      guard pending.inForce != true else { return }
+      self.after = .sign(
+        .owner(
+          .policy(
+            OwnerPolicy(
+              expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: pending.pendingId,
+              diffDigest: pending.diffDigest, policyVersion: pending.policyVersion,
+              automations: pending.automations))))
+      self.isDone = true
+    }
   }
 
   func browse() async {
@@ -412,6 +535,8 @@ final class SignInFlow {
 }
 
 extension ModelSignIn {
+  /// It would answer now.
+  var answers: Bool { account?.status == .available || account?.status == .nearLimit }
   /// All that the owner has to sign for it is signed. Of a plan that is also what was said of its account, which another
   /// account begins without.
   var mayBeUsed: Bool {

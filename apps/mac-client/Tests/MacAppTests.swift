@@ -115,7 +115,7 @@ import XinuPlatform
   #expect(Bundle.main.bundleIdentifier?.hasSuffix(".client") == true)
   #expect(info?["XinuRepository"] is String)
   let schemes = (info?["CFBundleURLTypes"] as? [[String: Any]])?.first?["CFBundleURLSchemes"]
-  #expect(schemes as? [String] == ["xinubot"])
+  #expect(schemes as? [String] == ["xinubot", "xinu"])
 }
 
 /// Xinu Host is looked for by the name that its builder gave it, beside that of this app.

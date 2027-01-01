@@ -35,7 +35,8 @@ import { claudeDoor, signedInAs } from './door.ts';
 import { planHolds } from './holds.ts';
 import { Installer, guardedFetch } from './installer.ts';
 import { FORBIDDEN_ENV, programEnv } from './lockdown.ts';
-import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
+import { noteEnd, noteRoom, timeIn, usedPctIn } from './known.ts';
+import { ClaudePlanRuntime, type RuntimeDeps, resetIn } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
 import { ClaudeSignIn } from './sign-in.ts';
 import { signedTrains } from './trains.ts';
@@ -234,6 +235,17 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           // fresh runtime) still lapses the plan-only billing, not only a swap within one run (LN-4).
           rememberAccount: (profile, account) =>
             h.store.tx((t) => rememberAccount(t, profile, account, h.clock.now())),
+          noteLimits: (profile, info) => {
+            const [now, usedPct] = [h.clock.now(), usedPctIn(info)];
+            const fullAgainAt = resetIn(info, now);
+            // Without its time of reset a number could stand for ever.
+            if (usedPct === null || fullAgainAt === undefined) return;
+            h.store.tx((t) => noteRoom(t, profile, { usedPct, fullAgainAt }, now));
+          },
+          noteSignInEnd: (profile, endsAt) => {
+            const at = timeIn(endsAt, h.clock.now());
+            if (at !== null) h.store.tx((t) => noteEnd(t, profile, at, h.clock.now()));
+          },
           isOtherAccount: (profile, account) => h.store.readTx((r) => isOtherAccount(r, profile, account)),
           // Until when a reached plan limit of this sign-in holds it back, read before each child start so a continued
           // run does not ask the held plan again but hands the turn to the owner's next model at once (LN-31).

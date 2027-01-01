@@ -1,19 +1,25 @@
-import type { ModelControl, ModelRef } from '../models/types.ts';
+import type { Choice, ModelControl, ModelRef } from '../models/types.ts';
 import { NONE } from '../tools/labels.ts';
 import { unique } from './context.ts';
 import { contextPolicy } from './provider-check.ts';
 
 type Control = Pick<ModelControl, 'profiles' | 'choices'> | null;
 
+/**
+ * Of the sign-ins of one provider the first that this space may use; with none, the first at all, so that its refusal is
+ * told. That one can be paused: what stands behind it is refused because it may be the same account (R-148), and without
+ * it nobody would see that. Undefined: all of them are paused.
+ */
+export const firstInUse = (all: readonly Choice[]): ModelRef | undefined => {
+  const inUse = all.filter((c) => c.skipped?.why !== 'paused');
+  return inUse.length === 0 ? undefined : (inUse.find((c) => c.skipped?.why !== 'policy') ?? all[0])?.ref;
+};
 /** Each with the sign-in that this space may use. */
 export const withSignIns = (control: Control, chain: readonly ModelRef[], space: string): ModelRef[] => {
   const policy = contextPolicy(NONE, space);
-  return chain.map((r) => {
-    if (r.profile !== undefined) return r;
-    const inUse = (control?.choices([r], policy) ?? []).filter((c) => c.skipped?.why !== 'paused');
-    // The first that this space may use; with none, the first at all, so that its refusal is told.
-    return (inUse.find((c) => c.skipped?.why !== 'policy') ?? inUse[0])?.ref ?? r;
-  });
+  return chain.map((r) =>
+    r.profile === undefined ? (firstInUse(control?.choices([r], policy) ?? []) ?? r) : r,
+  );
 };
 /**
  * What nobody waits for draws on the owner's plan only where a signed leave covers it (R-637, changing R-157). Every

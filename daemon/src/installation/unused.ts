@@ -59,7 +59,7 @@ const KEEPS_NOTHING: ReadonlySet<string> = new Set<RouteId>([
   ...(['PUT /link/choice', 'PUT /link/relay', 'POST /link/more'] as const),
   ...(['POST /update/start', 'POST /update/back', 'POST /update/again', 'DELETE /update/tonight'] as const),
   ...(['POST /host/restart/prepare', 'POST /host/readiness/{id}/leave'] as const),
-  'POST /runtime/install/{runtime}',
+  ...(['POST /runtime/install/{runtime}', 'POST /shared-bots/preview'] as const),
 ]);
 /** Of these two the name decides. The key of a provider stays on the computer through a restore. */
 const byName = (route: string, name: string): boolean =>

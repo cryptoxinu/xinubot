@@ -74,7 +74,7 @@ final class NewBotModel {
       let now: BotsAnswer = try await workspace.load("/bots")
       if now.bots.contains(where: { $0.slug == answer.slug }) {
         asked = nil
-        return await open(answer.slug, wish.spaces)
+        return await Self.place(of: answer.slug, in: wish.spaces, workspace)
       }
       // One that was answered elsewhere cannot be signed any more. The next try asks anew.
       if try await workspace.suggestion(answer.proposal.id) == nil { asked = nil }
@@ -89,7 +89,7 @@ final class NewBotModel {
   }
 
   /// The bot is there in any case. Without a talk its page is the way on.
-  private func open(_ bot: Slug, _ spaces: [Slug]) async -> Place {
+  static func place(of bot: Slug, in spaces: [Slug], _ workspace: Workspace) async -> Place {
     guard let space = spaces.first,
       let thread = try? await workspace.newThread(bot: bot, space: space)
     else { return .bot(bot) }

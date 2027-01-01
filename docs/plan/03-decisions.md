@@ -285,6 +285,10 @@ Phase-1 native-lane provider, distinct from L32's ACP runtime lane. Automatic sw
 logins** is refused (it edges onto the AUP bar on bypassing limits); a plan→plan move is a one-tap owner card (R-147,
 R-148).
 
+**Amended 2026-12-31 (R-148).** The owner has a setting for that: `Manual`, as above, which stands until they choose the
+other one, or `Automatic`, by which Xinu Bot goes on with another plan login of the same vendor at a limit and comes back
+when it is full again. What the vendors' terms say stands beside it. Never for Google's plan (R-714).
+
 **Amended 2026-12-25 (R-565).** OpenAI's own unmodified Codex, signed in by the owner with their ChatGPT plan, is the
 second such engine, under the same fixed limits. The daemon never reads, copies or refreshes its login; the program does
 that in its own folder. "Sign in with ChatGPT", which OpenAI recommends to new applications, is not built; it could

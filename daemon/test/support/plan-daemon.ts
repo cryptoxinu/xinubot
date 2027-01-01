@@ -24,6 +24,7 @@ import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type {
+  SdkAccount,
   SdkInitMessage,
   SdkInitResult,
   SdkMessage,
@@ -143,10 +144,11 @@ export class ProbeSession implements SubscriptionSession {
     this.interrupts += 1;
     return Promise.resolve();
   }
-  // The probe signs in as one stable account across the run; a test of the login-swap lapse (LN-4) uses the fake
-  // transport, which can vary the account, not this whole-daemon probe.
+  // The probe signs in as one stable account across the run, or one for each folder (`whoAt`); a test of the login-swap
+  // lapse (LN-4) uses the fake transport, which can vary the account, not this whole-daemon probe.
   initializationResult(): Promise<SdkInitResult> {
-    return Promise.resolve({ account: { email: 'owner@example.test', organization: 'Acme' } });
+    if (this.#probe.hangsAt(this.opts)) return new Promise(() => undefined);
+    return Promise.resolve({ account: this.#probe.whoAt(this.opts) });
   }
   close(): Promise<void> {
     this.closed = true;
@@ -162,6 +164,10 @@ export class PlanProbe implements SubscriptionTransport {
   lastOptions: TransportOptions | null = null;
   readonly #steps: Step[];
   readonly initFor: (o: TransportOptions) => SdkInitMessage | null;
+  /** Who is signed in where this child looks. */
+  whoAt: (o: TransportOptions) => SdkAccount = () => ({ email: 'owner@example.test', organization: 'Acme' });
+  /** Whether this child is started and never says that it is there. */
+  hangsAt: (o: TransportOptions) => boolean = () => false;
   #i = 0;
 
   constructor(

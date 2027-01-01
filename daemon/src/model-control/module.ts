@@ -1,19 +1,22 @@
 import { onBotRemoved } from '../bots/ends.ts';
 import { registerConnectionSource } from '../connections/registry.ts';
 import type { Run, RunContext } from '../engine/types.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { isHosted } from '../installation/payer.ts';
 import { idMaker } from '../ids.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { planDoors } from '../models/plan-door.ts';
-import type { ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
+import type { ContextPolicy, ModelControl, ModelRef, PlanRuntime, Skipped } from '../models/types.ts';
+import { promptPart } from '../prompt/parts.ts';
 import { PlanLeaves } from '../runtime/plan-leaves.ts';
 import { planLanes } from '../runtime/runtimes.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import type { AnsweredBy } from '../store/messages.ts';
+import { NONE } from '../tools/labels.ts';
+import { AccountPool } from './account-pool.ts';
 import { answeredBy, shownName } from './automatic-words.ts';
 import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
@@ -26,7 +29,7 @@ import { Resolver } from './resolver.ts';
 import { type OtherMaker, otherMaker } from './other-maker.ts';
 import { mountPickerRoutes } from './picker-routes.ts';
 import { mountProgramRoutes } from './program-routes.ts';
-import { mountRoutes } from './routes.ts';
+import { HOME_SPACE, mountRoutes } from './routes.ts';
 import { signInSource } from './sign-in-source.ts';
 import { SignIns } from './sign-ins.ts';
 import { type Answered, noteStandIn } from './stand-in.ts';
@@ -87,7 +90,16 @@ export function modelControlModule(): DaemonModule {
       const planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
       const leaveCovers = (r: Reader, run: { id: string; attended: boolean }): boolean =>
         planLeaves.look(r, run);
-      const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts, leaveCovers });
+      const isPlanOnly = (runtime: PlanRuntime, id: string): boolean =>
+        planLanes.get(runtime)?.billingSafe(id) ?? false;
+      const pool: AccountPool = new AccountPool({
+        ...{ clock, control: maybeControl, facts, isPlanOnly },
+        inUse: (r) => resolver.resolve(r, 'talk', { space: HOME_SPACE }).now?.profile,
+      });
+      h.provide('accountPool', pool);
+      const resolver: Resolver = new Resolver({
+        ...{ clock, places, roster, control: maybeControl, facts, leaveCovers, pool },
+      });
       const changes = new Changes({
         clock,
         newId: idMaker(clock),
@@ -132,8 +144,9 @@ export function modelControlModule(): DaemonModule {
         ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
         connections: () => h.port('connections'),
         audit: () => h.optional('audit'),
-        isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        isPlanOnly,
         isHosted: () => isHosted(h),
+        pool,
       });
       h.provide('keyDoor', signIns.openFor);
       mountPickerRoutes({
@@ -142,12 +155,35 @@ export function modelControlModule(): DaemonModule {
         store: () => h.store,
         log: () => h.log,
         plansKnown,
+        modelsBack: (t) => h.optional('signals')?.modelsBack(t),
       });
+      // The list of dates gives the one notice before a sign-in ends.
+      h.extend('dates', (dates) =>
+        dates.register('model-accounts', () =>
+          h.store
+            .readTx((r) => pool.ends(r))
+            .map(({ name, at }) => ({
+              ...{ kind: 'model_account', name: `Sign-in of ${name}`, at },
+              action: 'Open your models and sign in to it again.',
+            })),
+        ),
+      );
+      promptPart(
+        'volatile',
+        ({ runId }) => {
+          const text = h.store.readTx((r) => {
+            const run = findRun(r, runId);
+            return run === null ? '' : pool.news(r, run.space);
+          });
+          return Promise.resolve({ accounts: text, labels: NONE });
+        },
+        ['accounts'],
+      );
       mountLeaveRoutes({
         ...{ clock, control, facts: need, resolver, planLeaves, plansKnown },
         labels: () => h.port('labels'),
         automations: () => h.optional('automations'),
-        isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
+        isPlanOnly,
         wake,
       });
       mountProgramRoutes({ plansKnown, audit: () => h.optional('audit') });

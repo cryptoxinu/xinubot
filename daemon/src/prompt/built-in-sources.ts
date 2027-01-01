@@ -238,6 +238,7 @@ const EMPTY: Readonly<Record<string, unknown>> = {
     house: '',
     meeting: '',
     ways: '',
+    accounts: '',
     text: '',
     labels: NONE,
     throughTseq: -1,
