@@ -23,7 +23,10 @@ const act = (
   part: PartId,
   ability: 'power' | 'level' | 'white' | 'lock',
   value: string | number,
-) => r.ask('act', { part, ability, value, deadlineMs: 3_000 });
+  deadlineMs = 3_000,
+) => r.ask('act', { part, ability, value, deadlineMs });
+/** For a test that is about what is told and not about how fast: a busy computer takes seconds for one of many acts. */
+const UNHURRIED_MS = 30_000;
 const fault = (why: string) => (e: unknown) => (e as { why?: string }).why === why;
 
 test('house.matter.conformance: a lamp is added, told, set, read and removed', async (t) => {
@@ -269,7 +272,7 @@ test('house.matter.conformance: quick taps on slow lamps are not taken back by a
     );
   const takenBack: string[] = [];
   const tap = async (part: PartId, value: 'on' | 'off', ms: number): Promise<void> => {
-    assert.equal((await act(r, part, 'power', value)).result, 'confirmed');
+    assert.equal((await act(r, part, 'power', value, UNHURRIED_MS)).result, 'confirmed');
     const before = told(part).length;
     // The time of a finger between two taps. In it a lamp can say what the tap before had made of it.
     await new Promise((resolve) => setTimeout(resolve, ms));

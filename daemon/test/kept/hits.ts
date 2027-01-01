@@ -14,6 +14,18 @@ export interface Hit {
   columns: string[];
 }
 
+/** The temporary folder that a Mac gives to one account. Its two names say whose it is, so a rule for private things hits it. */
+const OF_ACCOUNT = /\/var\/folders\/\w\w\/\w{20,}/g;
+
+/**
+ * A text of an installation that was made here, without the name of the account in `temp`, the temporary folder of this
+ * run by its real path. The folders of the owner lie in there, and the daemon writes down where they are. A release is made
+ * on Linux, whose temporary folder names nobody. A page of the database can end within the name, so a piece of it goes too;
+ * the folder of any other account stays, and is a hit.
+ */
+export const withoutTemp = (text: string, temp: string): string =>
+  text.replace(OF_ACCOUNT, (folder) => (temp.includes(folder) ? '/tmp' : folder));
+
 /** The same hits that `scanKeep` counts in these texts, which names no word of a finding. */
 export function hitsIn(texts: readonly { path: string; text: string }[], db: DatabaseSync): Hit[] {
   return texts.flatMap(({ path, text }) =>
