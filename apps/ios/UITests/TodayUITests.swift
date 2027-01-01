@@ -54,8 +54,8 @@ final class TodayUITests: DemoCase {
   func testTheHoursOfTheOwnersDay() {
     start("scene.day")
     tap("roster.you")
-    goDown(to: "you.day_hours")
-    tap("you.day_hours")
+    see("you")
+    reach("you.day_hours")
     see("day_hours.morning")
     see("day_hours.evening")
     picture("day-hours")

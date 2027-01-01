@@ -71,8 +71,7 @@ final class GrantSheetUITests: DemoCase {
   func testWhatCountsLaterSaysSo() {
     start("empty", trouble: "counts-later", ["XINU_OPEN": "sign.rules"])
     let button = see("signing.approve")
-    if !button.isEnabled { tap("signing.scroll") }
-    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience))
+    readsToTheEnd(button)
     button.tap()
     XCTAssertEqual(see("signing.note").label, "This counts as soon as Xinu Host answers.")
     XCTAssertFalse(element("signing.approve").exists)

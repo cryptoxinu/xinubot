@@ -82,7 +82,8 @@ class DemoCase: XCTestCase {
     item.tap()
   }
 
-  /// Further down on a long page, where nothing is made before it comes near.
+  /// Further down on a long page, where nothing is made before it comes near. “You” is a sheet without a way back, so
+  /// there it is `reach`.
   func goDown(to id: String, _ line: UInt = #line) {
     // The page itself is there first, or the first look would be at an empty one.
     see("header.back", line)

@@ -3,10 +3,11 @@ import XCTest
 /// Start, stop, cancel and send by name and by one touch each, as VoiceOver and Voice Control use them, with the usual
 /// and with the largest letters.
 final class TalkAccessibilityTests: DemoCase {
+  /// In a talk without cards: the draft in the talk of Post has a “Send” of its own.
   private func talk(_ letters: [String]) {
     app.launchArguments = letters
-    start("talks", ["XINU_HEARS": "The boat at noon"])
-    open("post")
+    start("talks", ["XINU_HEARS": "The boat at noon", "XINU_OPEN": "scout"])
+    see("composer.text")
   }
 
   /// What a person says to Voice Control is what stands here, and there is one such thing.
