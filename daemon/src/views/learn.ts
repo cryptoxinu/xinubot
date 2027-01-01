@@ -1,4 +1,5 @@
 import type { Block, JsonObject, Labels, MessageBlock, View } from '@xinu/proto';
+import { FOR_ONE_ELSE } from '../engine/unheard.ts';
 import type { Tx } from '../store/index.ts';
 import type { Example } from './help.ts';
 import { isWorked, omit } from './rows.ts';
@@ -7,7 +8,8 @@ import { shortened } from './words.ts';
 
 /**
  * What a bot learns from what the owner keeps (R-419): the view as an example, with the wish it came from. No model is
- * asked. Nothing that was read outside, and nothing of a conversation that is private to one device, becomes one.
+ * asked. Nothing that was read outside, nothing of a conversation that is private to one device, and nothing that was for
+ * one model alone which never answered (R-736), becomes one.
  */
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -30,6 +32,7 @@ export function learnFrom(t: Tx, view: StoredView, now: number): void {
     .prepare(
       `SELECT m.id, m.blocks FROM cards c JOIN threads h ON h.id = c.thread_id JOIN messages m ON m.run_id = c.run_id
        WHERE c.id = ? AND h.private_to IS NULL AND m.role = 'owner' AND m.source = 'owner'
+         AND NOT ${FOR_ONE_ELSE}
        ORDER BY m.n LIMIT 1`,
     )
     .get([view.cardId]);

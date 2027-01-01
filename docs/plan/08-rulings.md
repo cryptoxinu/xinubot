@@ -12278,8 +12278,11 @@ card tests the private reader before replacing it and reminds its operator a wee
    time right before each request leaves, of the model that is then to answer and after all that had to be awaited: the
    first one, the next one of the same turn, a second try, and what is asked beside the answer. For a plan that is right
    before its program gets the words, and again after each tool: what the tool found is kept, the program gets none of
-   it and is stopped. A bot that is asked with `consult_bot`, by a handoff or
-   as a guest answers as itself, with its own agent.
+   it and is stopped. The model is looked at by the agent of the bot that does the work and, for a part, also by that of
+   the bot that gave it, each as it stands at that moment. Whom the owner chose or named for the very message goes past
+   the first of the two. The same holds for a model that looks at pictures for a plan: one that the bot may not ask any
+   more by the time that they are ready gets none, and the plan looks itself or is told that nobody has. A bot that is
+   asked with `consult_bot`, by a handoff or as a guest answers as itself, with its own agent.
 2. **For one message the owner may name another.** "Use opus for this" counts for that message alone. An agent that is
    named and is not connected, not allowed in the space, paused or signed out is not swapped for another: the owner reads
    why, and nothing is asked. A paused model of exactly the name or the version that was said counts before one that is
@@ -12292,12 +12295,17 @@ card tests the private reader before replacing it and reminds its operator a wee
    later: the run writes down which of its messages were for one model alone (`runs.named`), so that it holds also when
    the sign-in is gone. Until that model has answered them, or has turned them down, they are left out of the history
    of the talk, a fork, what memory reads and keeps, the search of earlier talks and what skills learn from, also when
-   the step that held them was stored before it was refused. Who reads what the owner ordered and who takes the second
-   look (R-591) are given such words of earlier messages neither. The words of the very work that is looked at are shown
-   to them, whoever does it. Afterwards they are a part of the talk like all else. An order that is sent once more
+   the step that held them was stored before it was refused. No tool gives another model anything of them either: not a
+   value of a task or a skill, the words of a call or a document, an entry of the wiki, a picture, a file at hand or one
+   that is handed on. The same holds for these while such a message still waits for its run. Who reads what the owner
+   ordered and who takes the second look (R-591) are given such words of earlier messages neither. The words of the very
+   work that is looked at are shown to them, whoever does it. Afterwards they are a part of the talk like all else. An order that is sent once more
    without a new message goes to the one that was named for it, also when that one had answered a part of it, and to the
-   very model that was asked the first time. When it cannot be had by then, or its name leads nowhere or to another one,
-   the owner reads so and nobody is asked. Only one thing gives the order to another: the owner's tap on that other model, after the named one has turned the order down (R-547).
+   very model that was asked the first time. That holds also when a sign-in or a company was named: the task picks no
+   other model of it for a second try. When that model cannot be had by then, or its name leads nowhere or to another
+   one, the owner reads so and nobody is asked. Only one thing gives the order to another: the owner's tap on that other
+   model, after the named one has turned the order down (R-547). To leave the talk to Automatic, or to take its choice
+   away, is no such tap.
    A name says which model and not which account (R-148): the account that the owner has put first is asked first, and
    another one of the same company goes on with the same model only where they let it take over. What code has learned to
    do by itself it does not do for an order that names somebody.
@@ -12326,4 +12334,4 @@ card tests the private reader before replacing it and reminds its operator a wee
    value of `model`. The same signs in a comment, a name or any other text of the file are looked at as all else is.
 
 *Tests:* `kept.*`, `named.*`, `look.named`, `capture.named`, `efficient.*`, `bounded.*`, `legs.children`, `legs.named`,
-`compaction.named`, `owner_later`, `limits.children`, `home.settings`, `cli.agent`.
+`compaction.named`, `pictures.kept`, `owner_later`, `limits.children`, `home.settings`, `cli.agent`.

@@ -16,9 +16,10 @@ import { closest, isOwnWord, matches, names, partsOf } from './words.ts';
 
 /**
  * Whom the owner named for one message (R-736): a model, or an agent of whose models the task picks one. `refused`: the
- * sentence that stands in the place of an answer, as that one cannot be had here and nobody else is asked for it.
+ * sentence that stands in the place of an answer, as that one cannot be had here and nobody else is asked for it. `of`: the
+ * agent that was named, when the model is the one that its order went to before.
  */
-export type Named = { ref: ModelRef } | { within: Within } | { refused: string };
+export type Named = { ref: ModelRef; of?: Within } | { within: Within } | { refused: string };
 
 /** What people call a company and its plan beside its own words. */
 const ALSO_CALLED: Readonly<Record<string, readonly string[]>> = { openai: ['chatgpt'] };
@@ -85,16 +86,41 @@ export function whoIsNamed(
 
 /**
  * An order that is sent once more goes to the very model that it went to before: one that the same name leads to by now,
- * as that one is gone or a newer one has come, was not asked for it.
+ * as that one is gone or a newer one has come, was not asked for it. Of an agent that was named the task does not pick
+ * anew either: who it would pick now has not been given these words, and only a tap of the owner gives them to another.
  */
 export function asBefore(
   found: Named | null,
-  o: { name: string; before: Pick<ModelRef, 'provider' | 'model'>; known: readonly KnownKind[] },
+  o: {
+    name: string;
+    before: Pick<ModelRef, 'provider' | 'model'>;
+    known: readonly KnownKind[];
+    /** What those sign-ins offer that are paused. */
+    paused: readonly KnownKind[];
+  },
 ): Named | null {
-  const { name, before, known } = o;
+  const { name, before, known, paused } = o;
   const isIt = ({ provider, model }: ModelRef): boolean =>
     provider === before.provider && model === before.model;
-  if (found === null || !('ref' in found) || isIt(found.ref)) return found;
+  if (found === null || 'refused' in found) return found;
+  if ('within' in found) {
+    const { within } = found;
+    const isOfIt = ({ ref, vendor }: KnownKind): boolean =>
+      within.only === undefined ? vendor.id === within.vendor : ref.profile === within.only.profile;
+    const own = known.filter(isOfIt);
+    // Of a company each account with that very model is as good. A sign-in that was named is that one alone.
+    const same =
+      own.find((k) => isIt(k.ref)) ??
+      (within.only === undefined ? own.find((k) => k.ref.model === before.model) : undefined);
+    if (same !== undefined) return { ref: same.ref, of: within };
+    const rests = paused.some((k) => isOfIt(k) && isIt(k.ref));
+    // What else went out with this order was for nobody of that agent.
+    if (!rests && [...known, ...paused].some((k) => isIt(k.ref))) return found;
+    return {
+      refused: namedWords(modelName(before.model), rests ? REASONS.paused : 'is not there any more'),
+    };
+  }
+  if (isIt(found.ref)) return found;
   // What else went out with this order was none of its name.
   if (!names({ name, by: 'form' }, before.model)) return found;
   const same = known.find((k) => isIt(k.ref));

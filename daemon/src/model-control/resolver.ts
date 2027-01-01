@@ -155,7 +155,13 @@ export class Resolver {
     const all: Layer[] = [
       ...(chosen === null ? at(from, messageId) : [{ from, role, choice: chosen }]),
       ...(named !== null && 'ref' in named
-        ? [{ from, role, choice: { refs: [named.ref], mode: 'fixed' as const }, isNamed: true as const }]
+        ? [
+            {
+              ...{ from, role, isNamed: true as const },
+              choice: { refs: [named.ref], mode: 'fixed' as const },
+              ...(named.of === undefined ? {} : { within: named.of }),
+            },
+          ]
         : []),
       ...at('thread', threadId),
       ...at('bot', bot),
@@ -191,6 +197,42 @@ export class Resolver {
   mayAsk(r: Reader, bot: string | undefined, ref: ModelRef): boolean {
     const { only, elsewhere } = this.routing(r, bot);
     return only === undefined || elsewhere === true || isWithin(only, ref);
+  }
+
+  /**
+   * The same of a run that is at work, asked each time that something leaves for it: the bot can have been given another
+   * agent since its models were found (R-736). Whom the owner chose or named for the very messages that it answers goes past
+   * the agent of the bot, and nobody else does. `answers`: those messages, where whoever asks has picked them already.
+   */
+  mayWork(
+    r: Reader,
+    { id, bot, threadId, space }: Pick<Run, 'id' | 'bot' | 'threadId' | 'space'>,
+    ref: ModelRef,
+    answers?: readonly string[],
+  ): boolean {
+    if (this.mayAsk(r, bot, ref)) return true;
+    const ids = answers ?? this.#workOf(r, { runId: id, bot, threadId, space })?.ids ?? [];
+    const chosen = this.#o.places.ofMessages(r, ids, 'talk');
+    if (chosen !== null)
+      return chosen.mode !== 'automatic' && chosen.refs.some((one) => this.#isLike(one, ref));
+    const own = ids.flatMap((one) => ownVoiceOf(r, one));
+    const named = this.#named(r, space, { own, hasPicture: false });
+    if (named === null || 'refused' in named) return false;
+    if ('ref' in named) return this.#isLike(named.ref, ref);
+    const vendor = this.#vendorOf(ref);
+    return vendor !== undefined && isOf(named.within, { ref, vendor });
+  }
+  #vendorOf(ref: ModelRef): string | undefined {
+    return this.#o
+      .facts()
+      ?.all()
+      .find((k) => sameRef(k.ref, ref))?.vendor.id;
+  }
+  /** The same model, through whichever account of its company: a tap and a name say the model (R-148). */
+  #isLike(one: ModelRef, ref: ModelRef): boolean {
+    if (speaksFor(one, ref)) return true;
+    const vendor = this.#vendorOf(one);
+    return one.model === ref.model && vendor !== undefined && vendor === this.#vendorOf(ref);
   }
 
   #setUp(r: Reader, role: Role, { bot, space }: Where): Layer[] {
@@ -243,7 +285,8 @@ export class Resolver {
     const { model: name } = askOf(own);
     if (name === undefined || control === null || facts === null) return null;
     const found = whoIsNamed(r, { clock, control, facts, space, hasPicture }, name);
-    return before === undefined ? found : asBefore(found, { name, before, known: facts.all() });
+    if (before === undefined) return found;
+    return asBefore(found, { name, before, known: facts.all(), paused: facts.all({ isPaused: true }) });
   }
   /** Whether the owner said of this message who is to answer it, so that it is for nobody who is at work already. */
   isForOne(r: Reader, messageId: string, space: string): boolean {

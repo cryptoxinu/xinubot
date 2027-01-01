@@ -9,6 +9,7 @@ import { Unread } from '../documents/parser-process.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { plainName } from '../file-jobs/folder.ts';
+import { openTo, workOf } from '../memory/pass/own-messages.ts';
 import type { Store } from '../store/index.ts';
 import type { FileParts } from '../tools/files/parts.ts';
 import { NONE } from '../tools/labels.ts';
@@ -211,22 +212,31 @@ const TYPES: Partial<Record<FieldDef['type'], FieldType>> = {
 function messageWith(
   r: Reader,
   { messageId, quote }: { messageId?: string; quote: string },
-  { threadId, space }: ToolContext,
+  ctx: ToolContext,
 ): { id: string; words: string; isAgain: boolean } {
-  const all = ownMessages(r, threadId, space).filter((m) => holds(m.words, quote));
+  const all = ownMessages(r, ctx).filter((m) => holds(m.words, quote));
   const one = all.find((m) => messageId === undefined || m.id === messageId);
   return one === undefined
     ? wrong('the owner has not written this in this conversation. Quote their own words, or ask them')
     : { ...one, isAgain: all.length > 1 };
 }
-/** What the owner has typed or spoken in this conversation, the newest first. */
-export const ownMessages = (r: Reader, threadId: string, space: string): { id: string; words: string }[] =>
-  r
+/**
+ * What the owner has typed or spoken in this conversation, the newest first, but for what was for one model alone that
+ * never answered (R-736).
+ */
+export function ownMessages(
+  r: Reader,
+  { threadId, space, runId }: Pick<ToolContext, 'threadId' | 'space' | 'runId'>,
+): { id: string; words: string }[] {
+  const ids = r
     .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC")
     .all([threadId])
-    .map((m) => String(m['id']))
-    .filter((id) => saidOn(r, id, space) !== null)
+    .map((m) => String(m['id']));
+  const open = openTo(r, workOf(r, runId), ids);
+  return ids
+    .filter((id) => open.has(id) && saidOn(r, id, space) !== null)
     .map((id) => ({ id, words: wordsOf(r, id) }));
+}
 
 export const squeezed = (text: string): string => withoutUnseen(text).replaceAll(/\s+/g, ' ').trim();
 /** Whether what stands around a quote belongs to its first or last word or number. */

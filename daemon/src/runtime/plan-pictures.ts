@@ -68,6 +68,8 @@ export interface ReadForPlan {
  * - The model of the plan sees pictures: only whom the owner chose for them looks before it. What they did not see is left
  *   for the plan.
  * - It sees none: whoever can looks for it. When nobody can, the note says why and who could, and the owner is told.
+ *
+ * The bot can be given another agent while the pictures are made ready. Whom it may not ask by then looks at none (R-736).
  */
 export async function readForPlan(
   p: { pictures: Pictures; look: PictureReader['look'] },
@@ -82,10 +84,12 @@ export async function readForPlan(
     sees: boolean;
     /** The owner named the model of the plan for this answer, so nobody looks for it. */
     isAlone: boolean;
+    /** Why a model may not be asked for this bot any more. */
+    astray: ((ref: ModelRef) => string | null) | undefined;
     signal: AbortSignal;
   },
 ): Promise<ReadForPlan> {
-  const { ctx, sessionId, place, entries, policy, answering, sees, isAlone, signal } = o;
+  const { ctx, sessionId, place, entries, policy, answering, sees, isAlone, astray, signal } = o;
   const { pictures } = p;
   const all = picturesIn(entries);
   const told = new Set(sees ? [] : all.map(({ blob }) => blob));
@@ -97,12 +101,15 @@ export async function readForPlan(
   const passed = chosen?.passed ?? null;
   if (blobs.length === 0 || signal.aborted) return { passed, told };
   const nobody = { none: 'no_model' as const };
-  const chain = chosen?.chain ?? (isAlone ? nobody : await pictures.seeing(policy, at));
+  const found = chosen?.chain ?? (isAlone ? nobody : await pictures.seeing(policy, at));
+  const open = 'none' in found ? found : found.filter((ref) => (astray?.(ref) ?? null) === null);
+  // For a plan that sees them itself nobody has to. Else its note says that nobody has.
+  const chain = !sees && !('none' in open) && open.length === 0 ? nobody : open;
   if ('none' in chain) for (const blob of blobs) pictures.described(blob, place, { state: chain.none });
   else if (chain.length > 0)
     // Whoever was chosen was meant to, and the note of a picture says who looked for a model that sees none.
     await p.look(pictures, {
-      ...{ ctx, sessionId, place, blobs, entries, chain },
+      ...{ ctx, sessionId, place, blobs, entries, chain, astray },
       answered: () => undefined,
     });
   return { passed, told };

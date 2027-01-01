@@ -2,7 +2,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { type Day, dayIn } from '../../memory/dates.ts';
 import { standingOf } from '../../memory/now.ts';
-import { theirMessages } from '../../memory/pass/own-messages.ts';
+import { theirMessages, workOf } from '../../memory/pass/own-messages.ts';
 import { plain } from '../../memory/tombstones.ts';
 import type { Fact } from '../../memory/types.ts';
 import type { Labels } from '@xinu/proto';
@@ -35,7 +35,7 @@ interface Words {
 }
 /**
  * The owner's own words of this run, and then of the thread from the newest back. What a device said that is not known to be
- * theirs is none of them (R-541).
+ * theirs is none of them (R-541), and neither is what they said for one model alone that never answered (R-736).
  */
 function wordsOf(
   r: Reader,
@@ -43,7 +43,7 @@ function wordsOf(
   runId: string,
 ): { now: Words[]; before: Words[]; today: Day | null } {
   const zone = ownerZone(r);
-  const rows = theirMessages(r, { thread: threadId }, { most: 20, visibleOnly: true })
+  const rows = theirMessages(r, { thread: threadId }, { most: 20, visibleOnly: true, work: workOf(r, runId) })
     .reverse()
     .map((m) => ({
       mine: m.runId === null || m.runId === runId,

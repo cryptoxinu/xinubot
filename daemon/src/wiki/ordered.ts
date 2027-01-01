@@ -3,6 +3,7 @@ import { SPACE_NAMES } from '../bots/names.ts';
 import { readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
+import { openTo, workOf } from '../memory/pass/own-messages.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { isFromOwner } from '../policy/steps.ts';
 import { saidIn } from '../runtime/history.ts';
@@ -97,11 +98,11 @@ export function ordered(p: OrderedParts, t: Tx, at: At, order: WikiOrder): JsonO
 function add(
   p: OrderedParts,
   t: Tx,
-  { space, threadId }: At,
+  { space, threadId, runId }: At,
   order: Extract<WikiOrder, { do: 'add' }>,
   pages: string[],
 ): JsonObject[] {
-  const said = ownMessages(t, threadId);
+  const said = ownMessages(t, threadId, runId);
   const newest = said[0] ?? refuse('not_found', 'the owner has written nothing here');
   const where: Where = { pages, message: newest.id };
   if (order.what === 'address') {
@@ -148,9 +149,12 @@ function add(
   });
 }
 
-/** What the owner wrote in this talk on a device that is theirs, the newest first. */
-const ownMessages = (r: Reader, threadId: string): OwnMessage[] =>
-  r
+/**
+ * What the owner wrote in this talk on a device that is theirs, the newest first. What was for one model alone that never
+ * answered is not this run's to put anywhere (R-736).
+ */
+function ownMessages(r: Reader, threadId: string, runId: string): OwnMessage[] {
+  const found = r
     .prepare(
       `SELECT id, n, created_at, blocks FROM messages WHERE thread_id = ? AND role = 'owner' AND source = 'owner'
          AND device_id IN (SELECT id FROM devices WHERE ${IN_HAND}) AND id NOT IN (${HIDDEN})
@@ -161,6 +165,13 @@ const ownMessages = (r: Reader, threadId: string): OwnMessage[] =>
       ...{ id: String(m['id']), n: Number(m['n']), at: Number(m['created_at']) },
       blocks: JSON.parse(String(m['blocks'])) as MessageBlock[],
     }));
+  const open = openTo(
+    r,
+    workOf(r, runId),
+    found.map((m) => m.id),
+  );
+  return found.filter((m) => open.has(m.id));
+}
 
 /** By its id, or by a name of it that no other page has. */
 function pageCalled({ own }: Pick<OrderedParts, 'own'>, r: Reader, space: string, given: string): Page {

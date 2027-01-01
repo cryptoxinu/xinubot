@@ -46,17 +46,30 @@ export interface Picked {
 const NOBODY: Picked = { chain: [], wanted: [] };
 const ASTRAY =
   'This is a part of the work of a bot that is kept to one agent, and this bot does not work with only that one any more. Nobody was asked. Ask for it again, or keep both bots to the same agent under Models.';
+const GIVEN_ANOTHER =
+  'This bot was given another agent while it was at work on this, so the one that it had was asked nothing more. Send it again, and its new one answers.';
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
 
 /**
- * Whether a part of the work of a bot that is kept to one agent would now be done by another one, as the owner can have
- * changed either of the two bots since the part was begun (R-736). `refs`: those that are about to be asked, which were
- * chosen a while ago or anew since. Null: nothing stands against it; else what the owner is told.
+ * Whether the work of a bot that is kept to one agent would now be done by another one, as the owner can have changed the
+ * bot since its work was begun, and for a part of the work of another bot that one too (R-736). `refs`: those that are about
+ * to be asked, which were chosen a while ago or anew since. `answers`: the messages that they were chosen for, where that
+ * is known. Null: nothing stands against it; else what the owner is told.
  */
 export function astray(
   p: { store: () => Store; roster?: () => Roster | null; choice: () => ModelChoice | null },
-  { link, parentId, bot }: Run,
+  run: Run,
   refs: readonly ModelRef[] = [],
+  answers?: readonly string[],
+): string | null {
+  const isOwn = (ref: ModelRef): boolean => p.choice()?.mayWork(run, ref, answers) ?? true;
+  return partAstray(p, run, refs) ?? (refs.length === 0 || refs.some(isOwn) ? null : GIVEN_ANOTHER);
+}
+/** The same by the agent of the bot that gave the part. */
+function partAstray(
+  p: Parameters<typeof astray>[0],
+  { link, parentId, bot }: Run,
+  refs: readonly ModelRef[],
 ): string | null {
   const roster = p.roster?.() ?? null;
   if (link !== 'spawn' || parentId === undefined || roster === null) return null;

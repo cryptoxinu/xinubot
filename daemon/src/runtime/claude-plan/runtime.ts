@@ -2387,6 +2387,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         ...{ ctx, sessionId: this.#here().spec.sessionId, place: placeOf(ctx), entries: asked, signal },
         ...{ answering, sees: this.#deps.sees(answering), isAlone: this.#here().spec.isAlone === true },
         policy: contextPolicy(unionLabels(labels, labelsOf(asked)), ctx.run.space),
+        astray: this.#astray,
       },
     );
   }

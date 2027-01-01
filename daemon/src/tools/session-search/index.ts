@@ -4,6 +4,7 @@ import { Strangers } from '../../engine/in-question.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import { endOf, startOf } from '../../memory/dates.ts';
+import { openTo, workOf } from '../../memory/pass/own-messages.ts';
 import { textOf } from '../../memory/pass/turns.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
 import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
@@ -119,7 +120,13 @@ export function sessionSearch(o: SessionSearchParts): Tool {
           const score = (there?.score ?? 0) + 1 / (RANK + n + 1);
           best.set(hit.runId, { ...(there ?? hit), score });
         }
+      const open = openTo(
+        r,
+        workOf(r, ctx.runId),
+        [...best.values()].map((h) => h.id),
+      );
       const hits = [...best.values()]
+        .filter((h) => open.has(h.id))
         .sort((x, y) => y.score - x.score)
         .flatMap((h) => {
           const m = r.prepare('SELECT * FROM messages WHERE id = ?').get([h.id]);
@@ -158,8 +165,16 @@ export function sessionSearch(o: SessionSearchParts): Tool {
         ...earlier.flatMap((m, n) => [m, ...later.slice(n, n + 1)]),
         ...later.slice(earlier.length),
       ];
+      const open = openTo(
+        r,
+        workOf(r, ctx.runId),
+        near.map((m) => String(m['id'])),
+      );
+      if (!open.has(String(one['id'])))
+        throw new XinuError('not_found', 'no such message', { field: 'messageId' });
       let left = MOST_TOKENS * 3;
       const shown = near.flatMap((m) => {
+        if (!open.has(String(m['id']))) return [];
         const words = cutTo(saidIn(m), left);
         left -= Buffer.byteLength(words);
         return words === '' ? [] : [{ m, words }];

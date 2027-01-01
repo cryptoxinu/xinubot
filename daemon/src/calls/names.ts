@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import { type Reader, readRun } from '../engine/rows.ts';
+import { openTo } from '../memory/pass/own-messages.ts';
 import { ownParts } from '../policy/named-sites.ts';
 
 const MOST_MESSAGES = 200;
@@ -34,18 +35,28 @@ export function namesBusiness(text: string, business: string): boolean {
   return name.length > 0 && ` ${said.join(' ')} `.includes(` ${name.join(' ')} `);
 }
 
-/** What the owner's own devices have said in the thread of this run and in the one of its task, the newest first. */
+/**
+ * What the owner's own devices have said in the thread of this run and in the one of its task, the newest first. What they
+ * said there for one model alone that never answered is not for the one that calls (R-736).
+ */
 function ownWordsIn(r: Reader, runId: string): { at: number; text: string }[] {
   const run = readRun(r, runId);
   const threads = [run.threadId, readRun(r, run.rootId).threadId];
-  const messages = r
+  const rows = r
     .prepare(
-      `SELECT m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
          AND d.is_owners = 1
        ORDER BY m.n DESC LIMIT ?`,
     )
-    .all([...threads, MOST_MESSAGES])
+    .all([...threads, MOST_MESSAGES]);
+  const open = openTo(
+    r,
+    [runId, run.rootId],
+    rows.map((m) => String(m['id'])),
+  );
+  const messages = rows
+    .filter((m) => open.has(String(m['id'])))
     .map((m) => ({
       at: Number(m['created_at']),
       text: (JSON.parse(String(m['blocks'])) as MessageBlock[]).flatMap(ownParts).join(' ').trim(),

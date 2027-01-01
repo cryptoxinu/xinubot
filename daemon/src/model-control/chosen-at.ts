@@ -4,7 +4,7 @@ import type { Run } from '../engine/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { declinesOf } from '../runtime/declined.ts';
 import type { Resolver } from './resolver.ts';
-import { type From, type Role, SCOPES, type Where } from './types.ts';
+import { type From, type Role, SCOPES, type Selection, type Where } from './types.ts';
 
 /**
  * When the owner last chose the model that this run begins with, wherever that stands: what they choose after a refusal
@@ -36,7 +36,8 @@ export function chosenAt(
 
 /**
  * Whether the owner has chosen a model for this talk since the order that this run takes up again was turned down. That tap
- * counts more than who was named for the order, and nothing else does (R-547, R-736).
+ * counts more than who was named for the order, and nothing else does (R-547, R-736): to leave the talk to Automatic, or to
+ * take a choice away, names nobody who is to have those words.
  */
 export function isGivenToAnother(r: Reader, { rootId, threadId }: Pick<Run, 'rootId' | 'threadId'>): boolean {
   const declines = r
@@ -45,11 +46,15 @@ export function isGivenToAnother(r: Reader, { rootId, threadId }: Pick<Run, 'roo
     .flatMap(({ id }) => declinesOf(r, String(id)).map((d) => d.at));
   const chosen = r
     .prepare(
-      `SELECT max(updated_at) AS at FROM model_changes
-       WHERE state = 'applied' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk'`,
+      `SELECT asked, updated_at FROM model_changes
+       WHERE state = 'applied' AND scope_kind = 'thread' AND scope_id = ? AND role = 'talk'
+       ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
     )
-    .get([threadId])?.['at'];
-  return declines.length > 0 && Number(chosen ?? 0) >= Math.max(...declines);
+    .get([threadId]);
+  if (chosen === undefined || declines.length === 0) return false;
+  const { choice } = JSON.parse(String(chosen['asked'])) as { choice: Selection | null };
+  const isOne = choice !== null && choice.mode !== 'automatic' && choice.refs.length > 0;
+  return isOne && Number(chosen['updated_at']) >= Math.max(...declines);
 }
 
 /**

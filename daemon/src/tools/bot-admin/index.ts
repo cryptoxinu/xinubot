@@ -9,6 +9,7 @@ import {
   withTalk,
 } from '../../bots/designer/draft.ts';
 import { MOST_OLD, type OldText, carried, oldTextsIn, piecesOf } from '../../bots/designer/old-texts.ts';
+import { openTo, workOf } from '../../memory/pass/own-messages.ts';
 import { HIDDEN } from '../../memory/tombstones.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
@@ -561,17 +562,24 @@ export function botAdmin(o: BotAdminParts): Tool {
 
   /**
    * The bots of another program, out of what the owner has pasted or attached last: a draft of each, with its own words. It
-   * makes none. Each is shown on a card and signed like any other draft.
+   * makes none. Each is shown on a card and signed like any other draft. What they sent with the name of a model that never
+   * answered was for that one alone (R-736).
    */
   async function bringOver(ctx: ToolContext): Promise<ToolResult> {
     const pieces = o.store().readTx((r) => {
       const rows = r
         .prepare(
-          `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id AND d.is_owners = 1
+          `SELECT m.id, m.blocks FROM messages m JOIN devices d ON d.id = m.device_id AND d.is_owners = 1
            WHERE m.thread_id = ? AND m.role = 'owner' AND m.id NOT IN (${HIDDEN}) ORDER BY m.n DESC LIMIT 20`,
         )
         .all([ctx.threadId]);
-      const each = rows.map((m) => piecesOf(JSON.parse(String(m['blocks'])) as MessageBlock[]));
+      const open = openTo(
+        r,
+        workOf(r, ctx.runId),
+        rows.map((m) => String(m['id'])),
+      );
+      const own = rows.filter((m) => open.has(String(m['id'])));
+      const each = own.map((m) => piecesOf(JSON.parse(String(m['blocks'])) as MessageBlock[]));
       return each.find((x) => x.length > 0) ?? [];
     });
     const texts: OldText[] = [];

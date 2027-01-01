@@ -26,6 +26,7 @@ export function choosesMain(h: Pick<Host, 'provide'>, isNamed: () => boolean): v
     ...{
       resolve,
       mayAsk: () => true,
+      mayWork: () => true,
       isKept: () => false,
       isForOne: () => false,
       isNamed: () => false,

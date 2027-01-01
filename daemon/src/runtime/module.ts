@@ -99,8 +99,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       h.provide('pickModels', pickModels);
       const resolveModels = modelResolver(pickModels);
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
-      const isAstray = (run: Run, refs: readonly ModelRef[]): string | null =>
-        astray({ store, choice, roster: () => h.optional('roster') }, run, refs);
+      const isAstray = (run: Run, refs: readonly ModelRef[], answers?: readonly string[]): string | null =>
+        astray({ store, choice, roster: () => h.optional('roster') }, run, refs, answers);
       const common = {
         astray: isAstray,
         noteOf,

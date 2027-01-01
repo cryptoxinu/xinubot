@@ -128,8 +128,11 @@ export interface WorkerParts extends OpeningParts {
   allHeld?: (run: Run) => { message: string; at?: number } | null;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
-  /** Why these models may not do this part of the work of a bot that is kept to one agent. Null: nothing is in the way. */
-  astray?: (run: Run, refs: readonly ModelRef[]) => string | null;
+  /**
+   * Why these models may not do this work, or a part of it, for a bot that is kept to one agent. `answers`: the messages
+   * that they were chosen for. Null: nothing is in the way.
+   */
+  astray?: (run: Run, refs: readonly ModelRef[], answers?: readonly string[]) => string | null;
 }
 /** What a conversation is loaded for. */
 interface Loading {
@@ -481,13 +484,14 @@ export class Worker implements RunWorker {
         const volatile = there ? [] : await this.#volatile(run, input);
         // The last look before anything leaves: whom the plans gave can be another one than whom the run was given, and
         // either of the two bots can have changed since (R-736).
-        const astray = this.#p.astray?.(run, chain) ?? null;
+        const answers = o.talk.answers?.ids;
+        const astray = this.#p.astray?.(run, chain, answers) ?? null;
         if (astray !== null) throw new XinuError('provider_not_allowed', astray, { bot: run.bot });
         const turn = runtime.send({
           ...{ runId: run.id, volatile, input, attended: run.attended, run: ctx },
           look: () => reader.look(),
           take: (t) => reader.take(t),
-          astray: (ref) => this.#p.astray?.(run, [ref]) ?? null,
+          astray: (ref) => this.#p.astray?.(run, [ref], answers) ?? null,
         });
         // The same of this turn alone: a limit after either cannot be cleanly restarted. A turn before it has ended and is
         // in the history, so a message that came meanwhile still goes to the next model.

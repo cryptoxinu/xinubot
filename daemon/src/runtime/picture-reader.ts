@@ -53,6 +53,8 @@ export class PictureReader {
       /** The conversation, for the question and the labels. */
       entries: readonly Entry[];
       chain: ModelRef[];
+      /** Why one of them may not be asked any more, looked at as each request leaves (R-736). */
+      astray: ((ref: ModelRef) => string | null) | undefined;
       answered: (a: WhoAnswered) => void;
     },
   ): Promise<void> {
@@ -76,7 +78,7 @@ export class PictureReader {
       });
       const answer = await quietly(
         ask(this.#p, {
-          ...{ ctx, chain, signal: ctx.signal },
+          ...{ ctx, chain, astray: o.astray, signal: ctx.signal },
           keep: () => ({
             step: aside(o.sessionId, 'picture'),
             entries: [userEntry(...parts, questionIn(o.entries))],

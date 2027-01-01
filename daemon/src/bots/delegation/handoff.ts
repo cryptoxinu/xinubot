@@ -2,7 +2,7 @@ import type { JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { intentOrNone } from '../../engine/intent.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
-import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
+import { THEIR_MESSAGE, openTo } from '../../memory/pass/own-messages.ts';
 import { XinuError } from '../../errors.ts';
 import { messageParts } from '../../runtime/input.ts';
 import { labelsOfParts } from '../../runtime/history.ts';
@@ -224,7 +224,8 @@ function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
        ORDER BY m.n DESC LIMIT 1`,
     )
     .get([run.threadId, named, run.id]);
-  if (row === undefined)
+  // What was for one model alone that never answered is handed to nobody (R-736).
+  if (row === undefined || !openTo(r, [run.id, run.rootId], [String(row['id'])]).has(String(row['id'])))
     throw new XinuError('not_found', 'the owner has written no such message here', {
       field: 'forwardMessageId',
     });

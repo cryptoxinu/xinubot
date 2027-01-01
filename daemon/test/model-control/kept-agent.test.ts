@@ -348,6 +348,47 @@ async function meanwhile(
   return d.rows('SELECT state FROM runs WHERE thread_id = ? ORDER BY rowid', id).map((r) => r['state']);
 }
 
+const LOOKS: Turn['events'] = [
+  { tool_call: { name: 'tool_search', args: { op: 'search', query: 'boats' } } },
+  { stop: 'tool_calls' },
+];
+for (const [what, only, goesOn] of [
+  ['another agent', PLAIN, false],
+  ['the agent that it has', { profile: ITS_OTHER }, true],
+] as const)
+  test(`kept.own: a bot that is given ${what} while it is at work ${goesOn ? 'goes on' : 'asks the one that it had nothing more'}`, async (t) => {
+    const clock = new FakeClock();
+    const turns = [slowly('main', ...LOOKS), ...(goesOn ? [by('main')] : [])];
+    const d = await threeModels(t, turns, { modelClock: clock });
+    const { runId } = await d.phone.send(await d.thread(), 'Where should we eat in Rome?');
+    await until('the first is asked', () => asked(d).length === 1);
+    await keep(d, 'primary', { only });
+    await clock.advance(1_000);
+    assert.equal(await d.settled(runId as string), goesOn ? 'succeeded' : 'failed', why(d));
+    assert.deepEqual(asked(d), goesOn ? ['main', 'main'] : ['main']);
+    if (!goesOn) {
+      assert.match(lastWords(d), /given another agent while it was at work/);
+      assert.equal(
+        d.rows('SELECT state_reason AS reason FROM runs WHERE id = ?', runId as string)[0]?.['reason'],
+        'provider_not_allowed',
+      );
+    }
+    d.script.check();
+  });
+
+test('kept.own: whom the owner named for a message answers all of it, also when the bot is given an agent meanwhile', async (t) => {
+  const clock = new FakeClock();
+  const turns = [slowly('grand-1', ...LOOKS), by('grand-1')];
+  const d = await threeModels(t, turns, { modelClock: clock });
+  const { runId } = await d.phone.send(await d.thread(), `Use grand 1 for this: ${BOAT}`);
+  await until('the one that was named is asked', () => asked(d).length === 1);
+  await keep(d, 'primary', { only: { profile: ITS_OTHER } });
+  await clock.advance(1_000);
+  assert.equal(await d.settled(runId as string), 'succeeded', why(d));
+  assert.deepEqual(asked(d), ['grand-1', 'grand-1']);
+  d.script.check();
+});
+
 for (const [whose, only, named, own] of [
   ['of the space', null, 'grand-1', 'main'],
   ['that the bot is kept to', PLAIN, 'main', 'plain-1'],

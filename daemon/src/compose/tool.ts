@@ -242,7 +242,7 @@ export function documentTool(p: ComposeParts): Tool {
     }
     const said = p
       .store()
-      .readTx((r) => ownMessages(r, ctx.threadId, ctx.space).map((m) => m.words))
+      .readTx((r) => ownMessages(r, ctx).map((m) => m.words))
       .join('\n');
     const wanted = {
       ...{ kind: doc.kind, printed: printed(tree, doc.template?.body ?? null) },

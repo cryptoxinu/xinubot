@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { asBefore } from '../../src/model-control/named.ts';
+import type { KnownKind } from '../../src/models/facts.ts';
 import { registerCodeWork } from '../../src/runtime/code-work.ts';
 import { entriesFromRows } from '../../src/runtime/input.ts';
 import { SEEN } from '../../src/tools/session-search/index.ts';
@@ -15,7 +17,8 @@ import {
 } from '../support/scripted-provider/script.ts';
 import { accountId } from '../support/sign-in.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { ITS_ID, threeModels } from '../support/three-models.ts';
+import { ITS_ID, price, threeModels } from '../support/three-models.ts';
+import { fixed, main } from '../support/two-models.ts';
 import { BACKGROUND, type WholeDaemon } from '../support/whole-daemon.ts';
 
 // What the owner says with the name of who is to answer it, when that one could not be had (R-736): no other model is given
@@ -314,9 +317,9 @@ test('named.again: one that the named model turned down goes to another only whe
   await says(d, id, NAMED, 'failed');
   const card = cardOf(d, id, 'model_picker');
   const { options } = JSON.parse(card.body) as { options: { ref: JsonObject }[] };
-  const main = options.find((o) => o.ref['model'] === 'main');
-  assert.ok(main, card.body);
-  await d.phone.answer(card.id, { action: 'set', ref: main.ref });
+  const other = options.find((o) => o.ref['model'] === 'main');
+  assert.ok(other, card.body);
+  await d.phone.answer(card.id, { action: 'set', ref: other.ref });
   assert.equal(await d.settled(lastRun(d, id)), 'succeeded', d.script.faults.join('\n'));
   assert.equal(talked(d).at(-1), 'main');
   assert.match(
@@ -325,6 +328,87 @@ test('named.again: one that the named model turned down goes to another only whe
   );
   d.script.check();
 });
+
+const AGENT = `Use another key for this: ${BOAT}`;
+test('named.again: an order for an agent goes to the very model that it went to before, whatever the task would pick by then', async (t) => {
+  const d = await threeModels(t, [cut('plain-1'), by('plain-1'), by('grand-1')]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, AGENT, 'failed');
+  // By its price the one that got the order is the strong one of the three from now on, and the other the middle one.
+  price(d, 'plain-1', 10, 29);
+  assert.equal(await tapsAgain(d, id), 'succeeded', d.script.faults.join('\n'));
+  assert.deepEqual(talked(d), ['plain-1', 'plain-1']);
+  // Said anew, the same words are for whom the task picks now.
+  await says(d, await d.thread(), AGENT, 'succeeded');
+  assert.deepEqual(talked(d), ['plain-1', 'plain-1', 'grand-1']);
+  d.script.check();
+});
+
+test('named.again: when the agent is paused before its order is sent once more, the owner is told and nobody is asked', async (t) => {
+  const d = await threeModels(t, [cut('plain-1')]);
+  d.script.script.answer = nothingToKeep;
+  const id = await d.thread();
+  await says(d, id, AGENT, 'failed');
+  pause(d);
+  assert.equal(await tapsAgain(d, id), 'failed');
+  assert.match(lastWords(d), /You asked for Plain 1, which is paused\. Nobody else was asked/);
+  assert.deepEqual(talked(d), ['plain-1']);
+  d.script.check();
+});
+
+test('named.again: of an agent that was named only the model that had the order is asked again, or nobody', () => {
+  const kind = (profile: string, model: string, vendor = 'acme'): KnownKind =>
+    ({ ref: { provider: profile, model, profile }, vendor: { id: vendor } }) as unknown as KnownKind;
+  const [one, sister] = [kind('a', 'x-1'), kind('a', 'x-2')];
+  const [twin, foreign] = [kind('b', 'x-1'), kind('c', 'y-1', 'other')];
+  const company = { within: { vendor: 'acme' } };
+  const signIn = { within: { only: { profile: 'a' } } };
+  const again = (found: typeof company | typeof signIn, known: KnownKind[], paused: KnownKind[] = []) =>
+    asBefore(found, { name: 'acme', before: one.ref, known, paused });
+  for (const found of [company, signIn]) {
+    assert.deepEqual(again(found, [sister, twin, one]), { ref: one.ref, of: found.within });
+    // Only its sister is left: that one has not been given these words.
+    assert.match(JSON.stringify(again(found, [sister])), /refused.*X 1.*is not there any more/);
+    assert.match(JSON.stringify(again(found, [sister], [one])), /refused.*X 1.*is paused/);
+  }
+  // A company has the same model at another account of it. A sign-in that was named is that one alone.
+  assert.deepEqual(again(company, [sister, twin]), { ref: twin.ref, of: company.within });
+  assert.match(JSON.stringify(again(signIn, [sister, twin])), /refused/);
+  // What was asked beside the order, of somebody else, says nothing of whom it went to.
+  const beside = { name: 'acme', before: foreign.ref, known: [one, foreign], paused: [] };
+  assert.deepEqual(asBefore(company, beside), company);
+});
+
+const AUTOMATIC: JsonObject = { refs: [], mode: 'automatic' };
+for (const [what, choices, next] of [
+  ['is left to Automatic', [AUTOMATIC], 'grand-1'],
+  ['has a model chosen and is left to Automatic again', [fixed(main), AUTOMATIC], 'grand-1'],
+  ['has no choice of its own any more', [fixed(main), null], 'grand-1'],
+  ['has a model chosen', [fixed(main)], 'main'],
+] as const)
+  test(`named.again: after the named model has turned an order down and the talk ${what}, it goes to ${next}`, async (t) => {
+    const d = await threeModels(t, [no('grand-1'), next === 'main' ? by('main') : no('grand-1')]);
+    d.script.script.answer = nothingToKeep;
+    const id = await d.thread();
+    await says(d, id, NAMED, 'failed');
+    for (const choice of choices) {
+      d.later(10);
+      await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+    }
+    const taken = d.store.tx((tx) => d.host.port('signals').takeUp(tx, lastRun(d, id)));
+    assert.ok('runId' in taken);
+    d.host.port('engine').notify(id);
+    const ended = await d.settled(taken.runId);
+    assert.equal(ended === 'succeeded', next === 'main', d.script.faults.join('\n'));
+    const asked = talked(d);
+    if (next === 'main') assert.deepEqual(asked, ['grand-1', 'main']);
+    else
+      assert.ok(
+        asked.every((model) => model === 'grand-1'),
+        asked.join(),
+      );
+  });
 
 test('named.code: work that code has learned to do is not done by it for somebody else who was named', async (t) => {
   const offered: string[] = [];

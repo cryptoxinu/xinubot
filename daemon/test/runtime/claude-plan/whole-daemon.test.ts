@@ -578,6 +578,56 @@ test('BR8-36: when the model chosen for pictures cannot look the plan does, and 
   assert.match(told[0] ?? '', /^main answers here, because second /);
 });
 
+const WHILE_PICTURES: [string, (d: PlanDaemon, change: () => Promise<unknown>) => void][] = [
+  [
+    'while the pictures are made ready',
+    (d, change) => {
+      // Who looks at them is chosen by then.
+      const pictures = d.host.port('pictures');
+      const admit = pictures.admit.bind(pictures);
+      pictures.admit = async (...of) => {
+        const ready = await admit(...of);
+        await change();
+        return ready;
+      };
+    },
+  ],
+  [
+    'as the request is about to leave',
+    (d, change) => {
+      const client = d.host.port('modelClient');
+      const stream = client.stream.bind(client);
+      client.stream = async function* (request, signal) {
+        await change();
+        yield* stream(request, signal);
+      };
+    },
+  ],
+];
+for (const [when, prepare] of WHILE_PICTURES)
+  for (const isKept of [true, false])
+    test(`pictures.kept: ${isKept ? 'a bot that is given its own agent' : 'when nothing is changed'} ${when}, ${isKept ? 'shows its pictures to no other model' : 'the one that was chosen for pictures looks'}`, async (t) => {
+      const d = await withChosenEyes(t, isKept ? [] : [says('other', 'A green door.')]);
+      const profile = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
+      let changes = 0;
+      prepare(d, async () => {
+        if (changes++ > 0 || !isKept) return;
+        await d.phone.change('POST', '/models/agent', { bot: 'primary', only: { profile } });
+      });
+      const picture = d.eyes.picture();
+      const runId = await sendsPicture(d, picture);
+      assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+      assert.ok(changes > 0, 'it was changed after somebody was chosen to look');
+      const [looked, shown] = [d.script.seen.map(imagesIn), shownTo(d)];
+      const one = [copied(picture.blob)];
+      assert.deepEqual(
+        [looked, shown],
+        isKept ? [[], one] : [[one], []],
+        'the plan, or the one that was chosen',
+      );
+      d.script.check();
+    });
+
 test('pictures.blind_plan: a plan whose model sees nothing gets the words of one that does, and no picture', async (t) => {
   const eyes = new Eyes();
   const signIns = [{ ...SECOND, capabilities: SEES }];

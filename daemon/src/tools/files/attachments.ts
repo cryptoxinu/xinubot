@@ -3,6 +3,7 @@ import type { AttachmentBlock, MessageBlock } from '@xinu/proto';
 import { type Workspace, safeName } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
 import { isAlone, isOfOtherPick, signedFiles } from '../../find/signed.ts';
+import { openTo, workOf } from '../../memory/pass/own-messages.ts';
 import { linkedInput } from '../../runtime/linked-input.ts';
 import { TALK } from '../../store/forks.ts';
 import { type KnownFile, knownFile } from '../../store/file-records.ts';
@@ -109,7 +110,7 @@ export function withheldDocuments(
  * Puts the attachments of the messages that the runs of this thread have taken in where the tools find them, with those of
  * the talk that it goes on from, the files that the owner has chosen on a card of a search (L47), and for a guest those that
  * it was called with (1182). Without the owner there, only what was chosen for this very run, and what a sheet that they
- * have signed names by its digest.
+ * have signed names by its digest. What came with the name of a model that never answered is not put there (R-736).
  */
 export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
@@ -119,12 +120,16 @@ export async function placeAttachments(
   const { rows, lent, chosen } = o.store().readTx((r) => ({
     lent: linkedInput()?.files(r, run.runId) ?? [],
     chosen: chosenFor(r, run),
-    rows: r
-      .prepare(
-        `${TALK} SELECT m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
+    rows: openRows(
+      r,
+      run.runId,
+      r
+        .prepare(
+          `${TALK} SELECT m.id, m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
          WHERE m.run_id IS NOT NULL AND m.blocks LIKE '%"attachment"%' ORDER BY m.n DESC LIMIT ${MOST}`,
-      )
-      .all([run.threadId]),
+        )
+        .all([run.threadId]),
+    ),
   }));
   const files = [...lent, ...rows.flatMap((m) => JSON.parse(String(m['blocks'])) as MessageBlock[])]
     .filter((b) => b.type === 'attachment')
@@ -139,6 +144,19 @@ export async function placeAttachments(
         if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
       });
 }
+
+const openRows = <T extends Record<string, unknown>>(
+  r: Pick<Tx, 'prepare'>,
+  runId: string,
+  rows: readonly T[],
+): T[] => {
+  const open = openTo(
+    r,
+    workOf(r, runId),
+    rows.map((m) => String(m['id'])),
+  );
+  return rows.filter((m) => open.has(String(m['id'])));
+};
 
 /** The files of a search that this run may have, each under the name by which the conversation knows it. */
 function chosenFor(

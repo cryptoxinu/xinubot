@@ -39,7 +39,7 @@ export interface AnswerParts {
   contexts: Contexts;
   /** L48: counts the pictures of each request that goes out. */
   pictures?: () => Pick<Pictures, 'sent'> | null;
-  /** Why these models may not do this part of the work of a bot that is kept to one agent. Null: nothing is in the way. */
+  /** Why these models may not do this work for a bot that is kept to one agent. Null: nothing is in the way. */
   astray?: (run: Run, refs: readonly ModelRef[]) => string | null;
 }
 
@@ -56,6 +56,8 @@ export interface Question {
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
   /** How an answer may turn the order down. Then it is held, until the caller has said what it is. */
   holds?: (output: Entry | null, reason: EndReason) => DeclinedBy | null;
+  /** Asked as each request leaves, in the place of `AnswerParts.astray`, by whoever has been given such a look itself. */
+  astray?: ((ref: ModelRef) => string | null) | undefined;
   signal: AbortSignal;
 }
 
@@ -192,9 +194,9 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   if (refusal !== null) return failed(body('provider_not_allowed', refusal));
 
   const gate = gateOf(ctx, stepId);
-  // Either of the two bots can be given another agent while a tool runs or a picture is read, so each request is looked
-  // at when it leaves: the next one of the same turn, a second try, and what is asked beside the answer too.
-  gate.astray = (ref) => p.astray?.(run, [ref]) ?? null;
+  // A bot, and the one that gave it a part, can be given another agent while a tool runs or a picture is read, so each
+  // request is looked at when it leaves: the next one of the same turn, a second try, and what is asked beside the answer.
+  gate.astray = q.astray ?? ((ref) => p.astray?.(run, [ref]) ?? null);
   const pieces = new Pieces();
   const curtain = q.holds === undefined ? null : new Curtain();
   let size: StoredStep['size'];

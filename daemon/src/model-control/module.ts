@@ -60,6 +60,8 @@ export interface ModelChoice {
   otherMaker(r: Reader, where: Where, o: { first: ModelRef; wanted: number }): OtherMaker;
   /** Whether the bot may ask this model at all: one that is kept to an agent asks no other (R-736). */
   mayAsk(bot: string, ref: ModelRef): boolean;
+  /** The same of a run at work, which may also ask whom the owner chose or named for what it `answers`. */
+  mayWork(run: Run, ref: ModelRef, answers?: readonly string[]): boolean;
   /** Whether the owner said of this message who is to answer it, by a tap or by name (R-736). */
   isForOne(r: Reader, messageId: string, space: string): boolean;
   /** The same of a name alone. Nobody else is given such a message before that one has answered it. */
@@ -145,6 +147,7 @@ export function modelControlModule(): DaemonModule {
         otherMaker: (r, where, o) =>
           otherMaker(r, { clock, control: maybeControl, facts, leaveCovers }, where, o),
         mayAsk: (bot, ref) => h.store.readTx((r: Reader) => resolver.mayAsk(r, bot, ref)),
+        mayWork: (run, ref, answers) => h.store.readTx((r: Reader) => resolver.mayWork(r, run, ref, answers)),
         isForOne: (r, messageId, space) => resolver.isForOne(r, messageId, space),
         isNamed: (r, messageId, space) => resolver.isNamed(r, messageId, space),
         isKept: (bot) => h.store.readTx((r: Reader) => resolver.isKept(r, bot)),

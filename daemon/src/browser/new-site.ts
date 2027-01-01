@@ -93,8 +93,8 @@ export const doorTo = (r: Reader, q: NewSite): Door => find(r, q).door;
 export function loginToEnd(r: Reader, q: NewSite): SiteChoice {
   const { mine, order } = find(r, q);
   if (mine.length === 0) return null;
-  const { rootId, threadId } = readRun(r, q.runId);
-  return oneOf(r, mine, { order, rootId, threadId });
+  const { id, rootId, threadId } = readRun(r, q.runId);
+  return oneOf(r, mine, { order, rootId, threadId, work: [id, rootId] });
 }
 
 /**
@@ -115,7 +115,9 @@ export function chooseSite(t: Tx, q: NewSite, add: (t: Tx, namedTo: string[]) =>
     if (door === 'new') return { account: add(t, [bot]) };
     const asked = q.another === true ? numberOf(t, order.at(-1)) : null;
     const made = asked === null ? undefined : mine.filter((a) => a.afterMessage >= asked).at(-1);
-    return made === undefined ? oneOf(t, mine, { order, rootId, threadId }) : { account: made.account };
+    return made === undefined
+      ? oneOf(t, mine, { order, rootId, threadId, work: [q.runId, rootId] })
+      : { account: made.account };
   }
   // One that the owner added in Connections and that is nobody's yet, or that was this bot's until they ended it.
   const free = all.filter(
@@ -178,7 +180,12 @@ const textOf = (all: readonly OwnMessage[]): string => all.map((m) => m.text).jo
 function oneOf(
   r: Reader,
   mine: readonly Row[],
-  { order, rootId, threadId }: { order: readonly OwnMessage[]; rootId: string; threadId: string },
+  {
+    order,
+    rootId,
+    threadId,
+    work,
+  }: { order: readonly OwnMessage[]; rootId: string; threadId: string; work: readonly string[] },
 ): SiteChoice {
   const awake = mine.filter((a) => !a.isPaused);
   const open = awake.length > 0 ? awake : mine;
@@ -188,7 +195,8 @@ function oneOf(
   if (inOrder.length === 0) {
     const used = usedBy(r, rootId, open);
     if (used.length === 1) return { account: used[0]?.account ?? '' };
-    for (const { text } of theirMessages(r, { talk: threadId }, { most: MOST_MESSAGES }).reverse()) {
+    const before = theirMessages(r, { talk: threadId }, { most: MOST_MESSAGES, work }).reverse();
+    for (const { text } of before) {
       const named = labelsIn(text, mine);
       if (named.length === 1) return { account: named[0]?.account ?? '' };
       if (named.length > 1) break;

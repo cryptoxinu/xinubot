@@ -473,6 +473,7 @@ export class NativeRuntime implements AgentRuntime {
       else
         await this.#reader.look(pictures, {
           ...{ ctx: turn.ctx, sessionId: this.#here().session.id, place, blobs: before, entries: all, chain },
+          astray: turn.input.astray,
           answered: (a) => void turn.beside.push(a),
         });
       for (const blob of before) turn.shown.delete(blob);
@@ -655,7 +656,7 @@ export class NativeRuntime implements AgentRuntime {
     const { input, ctx } = turn;
     const { prefix, session, spec } = this.#here();
     return yield* ask(this.#p, {
-      ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal },
+      ...{ ctx, chain: o.chain, left: turn.broken, astray: input.astray, signal: ctx.signal },
       holds: (output, reason) => {
         const { done } = doneSince(this.#history, (c) => spec.tools.reads(c));
         return turnsDown(output, reason, { order: wishIn(this.#history), done });

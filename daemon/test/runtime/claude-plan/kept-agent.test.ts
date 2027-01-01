@@ -85,8 +85,10 @@ async function partOfAda(d: PlanDaemon, from: string, stepId: string): Promise<R
   return now();
 }
 
-/** Two plans, a second bot, and a run of the first bot whose parts it does. Both bots are kept to the first plan. */
-async function twoPlans(t: TestContext, steps: Step[]) {
+/** Whether the bot that gives the part is kept to the first plan as well, or to nothing. */
+const PARENTS = ['is kept to the same plan', 'is kept to nothing'] as const;
+/** Two plans, a second bot that is kept to the first of them, and a run of the first bot whose parts it does. */
+async function twoPlans(t: TestContext, steps: Step[], parent: (typeof PARENTS)[number] = PARENTS[0]) {
   const d = await planDaemon(t, steps, { force: false, signIns: [SECOND], native: MAKES_ADA });
   await d.host.need('bots');
   await madeAda(d);
@@ -95,7 +97,8 @@ async function twoPlans(t: TestContext, steps: Step[]) {
   const leaves = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
   for (const account of [mine, other]) leaves.grant({ account, work: 'all', turnsPerDay: 10 });
   const bothToMine = async (): Promise<void> => {
-    for (const bot of ['primary', 'ada']) await keep(d, { bot, only: { profile: mine } });
+    await keep(d, { bot: 'primary', only: parent === 'is kept to nothing' ? null : { profile: mine } });
+    await keep(d, { bot: 'ada', only: { profile: mine } });
   };
   await bothToMine();
   const root = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
@@ -142,64 +145,66 @@ test('kept.plan: a part goes to no other plan that its bot is given while its ta
   assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
 });
 
-test('kept.plan: a part is not sent when one of the two bots changes while the program starts', async (t) => {
-  const { d, root, changes, bothToMine } = await twoPlans(t, [answers('From the plan.')]);
-  let meanwhile: JsonObject | null = null;
-  const open = d.probe.open.bind(d.probe);
-  d.probe.open = (options) => {
-    const session = open(options);
-    const starts = session.initializationResult.bind(session);
-    // The worker has looked by then, and nothing has been sent.
-    session.initializationResult = async () => {
-      const change = meanwhile;
-      meanwhile = null;
-      if (change !== null) await keep(d, change);
-      return starts();
+for (const parent of PARENTS)
+  test(`kept.plan: a part for a bot that ${parent} is not sent when one of the two bots changes while the program starts`, async (t) => {
+    const { d, root, changes, bothToMine } = await twoPlans(t, [answers('From the plan.')], parent);
+    let meanwhile: JsonObject | null = null;
+    const open = d.probe.open.bind(d.probe);
+    d.probe.open = (options) => {
+      const session = open(options);
+      const starts = session.initializationResult.bind(session);
+      // The worker has looked by then, and nothing has been sent.
+      session.initializationResult = async () => {
+        const change = meanwhile;
+        meanwhile = null;
+        if (change !== null) await keep(d, change);
+        return starts();
+      };
+      return session;
     };
-    return session;
-  };
-  const asked = d.script.seen.length;
-  for (const [n, [change, what]] of changes.entries()) {
-    const said = JSON.stringify(change);
-    await bothToMine();
-    const before = sent(d);
-    meanwhile = change;
-    const { state, reason } = await partOfAda(d, root, `stp_part_${n}`);
-    assert.equal(meanwhile, null, `${said}: it was changed while the program started`);
-    if (what === 'goes on') assert.deepEqual([state, sent(d)], ['succeeded', before + 1], said);
-    else assert.deepEqual([state, reason, sent(d)], ['failed', 'provider_not_allowed', before], said);
-  }
-  assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
-});
-
-test('kept.plan: what a tool finds goes to no plan that the work is not kept to any more', async (t) => {
-  let meanwhile: (() => Promise<unknown>) | null = null;
-  const given: string[] = [];
-  const looksUp: Step = async ({ mcpServers }) => {
-    const tools = mcpServers['xinu']?.tools ?? [];
-    const memory = tools.find((x) => x.name === 'memory');
-    assert.ok(memory, tools.map((x) => x.name).join());
-    await meanwhile?.();
-    given.push(JSON.stringify(await memory.handler({ op: 'search', query: 'rome' })));
-    return [say('I have looked.'), resultOk()];
-  };
-  const { d, root, changes, bothToMine } = await twoPlans(t, [answers('From the plan.'), looksUp]);
-  const asked = d.script.seen.length;
-  for (const [n, [change, what]] of changes.entries()) {
-    const said = JSON.stringify(change);
-    await bothToMine();
-    meanwhile = () => keep(d, change);
-    const { state, reason } = await partOfAda(d, root, `stp_part_${n}`);
-    const [last, stops] = [given.at(-1) ?? '', d.probe.sessions.at(-1)?.interrupts ?? 0];
-    if (what === 'goes on') {
-      assert.equal(state, 'succeeded', said);
-      assert.doesNotMatch(last, /provider_not_allowed/, said);
-    } else {
-      assert.deepEqual([state, reason], ['failed', 'provider_not_allowed'], said);
-      assert.match(last, /provider_not_allowed/, `${said}: the program gets nothing of it`);
-      assert.ok(stops > 0, `${said}: and it is stopped`);
+    const asked = d.script.seen.length;
+    for (const [n, [change, what]] of changes.entries()) {
+      const said = JSON.stringify(change);
+      await bothToMine();
+      const before = sent(d);
+      meanwhile = change;
+      const { state, reason } = await partOfAda(d, root, `stp_part_${n}`);
+      assert.equal(meanwhile, null, `${said}: it was changed while the program started`);
+      if (what === 'goes on') assert.deepEqual([state, sent(d)], ['succeeded', before + 1], said);
+      else assert.deepEqual([state, reason, sent(d)], ['failed', 'provider_not_allowed', before], said);
     }
-  }
-  assert.equal(given.length, changes.length);
-  assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
-});
+    assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
+  });
+
+for (const parent of PARENTS)
+  test(`kept.plan: what a tool finds for a bot that ${parent} goes to no plan that the work is not kept to any more`, async (t) => {
+    let meanwhile: (() => Promise<unknown>) | null = null;
+    const given: string[] = [];
+    const looksUp: Step = async ({ mcpServers }) => {
+      const tools = mcpServers['xinu']?.tools ?? [];
+      const memory = tools.find((x) => x.name === 'memory');
+      assert.ok(memory, tools.map((x) => x.name).join());
+      await meanwhile?.();
+      given.push(JSON.stringify(await memory.handler({ op: 'search', query: 'rome' })));
+      return [say('I have looked.'), resultOk()];
+    };
+    const { d, root, changes, bothToMine } = await twoPlans(t, [answers('From the plan.'), looksUp], parent);
+    const asked = d.script.seen.length;
+    for (const [n, [change, what]] of changes.entries()) {
+      const said = JSON.stringify(change);
+      await bothToMine();
+      meanwhile = () => keep(d, change);
+      const { state, reason } = await partOfAda(d, root, `stp_part_${n}`);
+      const [last, stops] = [given.at(-1) ?? '', d.probe.sessions.at(-1)?.interrupts ?? 0];
+      if (what === 'goes on') {
+        assert.equal(state, 'succeeded', said);
+        assert.doesNotMatch(last, /provider_not_allowed/, said);
+      } else {
+        assert.deepEqual([state, reason], ['failed', 'provider_not_allowed'], said);
+        assert.match(last, /provider_not_allowed/, `${said}: the program gets nothing of it`);
+        assert.ok(stops > 0, `${said}: and it is stopped`);
+      }
+    }
+    assert.equal(given.length, changes.length);
+    assert.equal(d.script.seen.length, asked, 'and nothing was paid by the request');
+  });

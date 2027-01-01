@@ -3,6 +3,7 @@ import { putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { DrawnPhoto } from '../pictures/desk.ts';
+import { openTo, workOf } from '../memory/pass/own-messages.ts';
 import { type OwnersRun, isFromCommandLine, ownersRun, signedFor } from '../policy/owners-run.ts';
 import type { Clock } from '../ports.ts';
 import { SWEEP_AGE_MS } from '../store/blobs.ts';
@@ -40,17 +41,30 @@ export interface SaidPictureParts {
   draw: (blob: string) => Promise<DrawnPhoto>;
 }
 
-/** The pictures of the newest message of the owner in this talk that has any, from the last day. */
-function sentPictures(r: Reader, threadId: string, now: number): string[] {
+/**
+ * The pictures of the newest message of the owner in this talk that has any, from the last day. What was for one model
+ * alone that never answered is not looked at (R-736).
+ */
+function sentPictures(
+  r: Reader,
+  { threadId, runId }: Pick<Wish, 'threadId' | 'runId'>,
+  now: number,
+): string[] {
   const rows = r
     .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND d.is_owners = 1 AND m.created_at > ?
          AND EXISTS (SELECT 1 FROM json_each(m.blocks) WHERE value ->> 'type' = 'attachment')
        ORDER BY m.n DESC LIMIT 20`,
     )
     .all([threadId, now - SWEEP_AGE_MS]);
+  const open = openTo(
+    r,
+    workOf(r, runId),
+    rows.map((m) => String(m['id'])),
+  );
   for (const row of rows) {
+    if (!open.has(String(row['id']))) continue;
     const found = (JSON.parse(String(row['blocks'])) as MessageBlock[]).flatMap((b) =>
       b.type === 'attachment' && isPictureFile(b.name, b.mediaType) && b.lost !== true ? [b.blob] : [],
     );
@@ -58,8 +72,9 @@ function sentPictures(r: Reader, threadId: string, now: number): string[] {
   }
   return [];
 }
-function chosen(r: Reader, threadId: string, which: number | undefined, now: number): string {
-  const all = sentPictures(r, threadId, now);
+function chosen(r: Reader, w: Pick<Wish, 'threadId' | 'runId' | 'which'>, now: number): string {
+  const { which } = w;
+  const all = sentPictures(r, w, now);
   if (all.length === 0) throw new XinuError('not_found', 'the owner has sent no picture in this chat today');
   if (all.length > 1 && which === undefined)
     throw new XinuError('invalid_argument', `there are ${all.length} pictures: say which one`, {
@@ -107,7 +122,7 @@ function sourceOf(r: Reader, o: SaidPictureParts, w: Wish, at: OwnersRun): Sourc
   if (w.isRemoval) return { ready: null };
   if (w.from === 'before') return { ready: pictureBefore(r, o.repo, fileOf(w)) };
   if (w.from === 'made') return { draw: madeHere(r, [w.threadId, at.threadId]) };
-  return { draw: chosen(r, at.threadId, w.which, o.clock.now()) };
+  return { draw: chosen(r, { ...w, threadId: at.threadId }, o.clock.now()) };
 }
 const fileOf = ({ bot }: Wish): string => `bots/${bot.slug}/BOT.yaml`;
 function lineOf({ bot, from }: Wish, isDrawnFace: boolean): string {
