@@ -54,6 +54,8 @@ export interface RowPlace {
   says?: string;
   /** What it says is a value of a few letters, and is looked for as it stands. */
   isValue?: true;
+  /** Rows that no word finds: a condition on `x`. They go only with what they belong to. */
+  unsought?: string;
   /** What a card shows of a row and calls it: expressions. Without them the first words in it, and its kind. */
   shows?: string;
   title?: string;
@@ -92,6 +94,11 @@ const TOLD_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} UNION ${ALSO})
 const ROWS = `(SELECT value FROM json_each(?1) UNION
   SELECT record_id FROM record_history WHERE 'rch:' || id IN ${REFS})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
+/** Whether a row of `cursors` is of a step of this system: `sys-a-b` is a step of `a`, and `sys-a-b-c` one of `a-b`. */
+export const isStepOf = (account: string, system: string): string => {
+  const start = `'aut:' || ${system}.bot || '/sys-' || ${system}.slug || '-`;
+  return `(${account} GLOB ${start}*' AND ${account} NOT GLOB ${start}*-*')`;
+};
 const own =
   (table: OwnTable) =>
   (t: Tx, keys: string[], tombstoneId: string): void =>
@@ -562,9 +569,19 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },
     ...{ key: "x.account_id || ':' || x.stream", at: 'x.created_at' },
-    // What the button of a card needs goes with the card.
+    // The labels of what a step of a system saved say whose it is, by the names of its sources. Without them that state would
+    // pass for nobody's.
+    unsought: "x.stream = 'state_labels'",
+    // What the button of a card needs goes with the card. No labels go without their state, and they go with it unless a book
+    // on paper still stands on them.
     goes: `SELECT 'cur:' || account_id || ':' || stream AS ref FROM cursors
-             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}`,
+             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}
+           UNION SELECT 'cur:' || account_id || ':state' FROM cursors
+             WHERE stream = 'state' AND 'cur:' || account_id || ':state_labels' IN ${REFS}
+           UNION SELECT 'cur:' || c.account_id || ':state_labels' FROM cursors c
+             WHERE c.stream = 'state_labels' AND 'cur:' || c.account_id || ':state' IN ${REFS}
+               AND NOT EXISTS (SELECT 1 FROM system_orders o WHERE ${isStepOf('c.account_id', 'o')})
+               AND NOT EXISTS (SELECT 1 FROM system_marks m WHERE ${isStepOf('c.account_id', 'm')})`,
     remove: "DELETE FROM cursors WHERE account_id || ':' || stream = :key",
   },
   {
@@ -612,7 +629,10 @@ export async function searchRows(
   for (let after = 0; ;) {
     const rows = read((r) =>
       r
-        .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE x.rowid > ? ORDER BY x.rowid LIMIT ${PAGE}`)
+        .prepare(
+          `SELECT ${selectOf(p)} FROM ${p.table} x WHERE x.rowid > ? AND NOT (${p.unsought ?? '0'})
+           ORDER BY x.rowid LIMIT ${PAGE}`,
+        )
         .all([after]),
     );
     for (const row of rows) {

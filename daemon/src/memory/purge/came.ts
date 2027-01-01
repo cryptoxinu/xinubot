@@ -4,7 +4,7 @@ import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { HEALTH } from '../../tools/labels.ts';
 import type { Reader } from '../types.ts';
-import { type Digest, type RowPlace, refsWhere } from './rows.ts';
+import { type Digest, type RowPlace, isStepOf, refsWhere } from './rows.ts';
 
 /**
  * What came from a source of the owner's, by its name: an account, or the numbers of Apple Health. A purge of the source
@@ -17,6 +17,15 @@ const isNamed = (labels: string): string =>
   WHERE substr(s.value, 1, length(a.value)) = a.value
     OR substr(s.value, 1, length(a.value) + ${String(OLD_SOURCE.length)}) = '${OLD_SOURCE}' || a.value)`;
 const NAMES = isNamed('x.labels');
+/**
+ * What the step of a system has saved has its labels in a row beside it (`state_labels`), and they only ever grow: a step that
+ * saved later, and was given this one's, names the source too. Its state goes with them, see the place of `cursors`. Nothing
+ * else that stands in a position is read, as not all of it is JSON.
+ */
+const keptFrom = (cursor: string): string =>
+  isNamed(`iif(${cursor}.stream = 'state_labels', ${cursor}.position -> '$.labels', '{}')`);
+/** The same labels are those of its book on paper, which would pass for nobody's without them. */
+const BOOK = `EXISTS (SELECT 1 FROM cursors k WHERE ${isStepOf('k.account_id', 'x')} AND ${keptFrom('k')})`;
 /** What the owner wrote down themselves stays theirs. */
 const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
 /** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
@@ -42,7 +51,8 @@ export const CAME: Readonly<Record<string, string>> = {
     AND NOT ${isNamed('h.labels')}))`,
   // What was said there of somebody's try.
   owner_attempts: `x.id IN (SELECT attempt_id FROM noted_tries WHERE account_id IN (SELECT value FROM json_each(?1)))`,
-  ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
+  ...{ telegram_messages: of('account_id'), contacts_sent: of('account_id') },
+  cursors: `(${of('account_id')} OR ${keptFrom('x')})`,
   ...{ contact_times: of('account_id'), extracted_items: of('account_id') },
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
@@ -65,6 +75,7 @@ export const CAME: Readonly<Record<string, string>> = {
   ...{ doc_versions: NAMES, documents: `x.id IN (SELECT x.doc_id FROM doc_versions x WHERE ${NAMES})` },
   // The code of a system can hold what its bot had read, and so can what its steps kept.
   ...{ systems: NAMES, system_versions: NAMES, system_runs: NAMES, system_pages: NAMES },
+  ...{ system_orders: BOOK, system_marks: BOOK },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   // So can the words that a bot had a picture made with.
