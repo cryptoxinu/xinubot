@@ -113,7 +113,7 @@ const SOURCES: ReadonlySet<string> = new Set(['facts', 'messages', 'actions', 'c
 /** So many sends of an unknown outcome are named on the card. */
 const SHOWN = 3;
 
-/** `deleteBy`: before that none of them goes. */
+/** Of every purge until now and not of one alone. `deleteBy`: when the first of them is due, and before that none goes. */
 type OlderSets = Pick<ReturnType<Backups['olderSets']>, 'count' | 'deleteBy'>;
 export interface PurgerParts {
   clock: Clock;
@@ -1317,7 +1317,9 @@ function said(
     older === null || match.keepOldSets === true
       ? []
       : [
-          `${count(older.count, 'older backup')} may still hold it. ${older.count === 1 ? 'It goes' : 'They go'} once a newer backup is made and checked, not before ${older.day}.`,
+          older.count === 1
+            ? `1 older backup waits to be deleted, for this purge or an earlier one, and may still hold it. It goes once a newer backup is made and checked, not before ${older.day}.`
+            : `In all, ${count(older.count, 'older backup')} wait to be deleted, for this purge or an earlier one, and may still hold it. They go once a newer backup is made and checked, the first of them not before ${older.day}.`,
         ];
   return [first, ...rest, ...maybe, ...open, ...sets, ...taken, copies].join(' ');
 }

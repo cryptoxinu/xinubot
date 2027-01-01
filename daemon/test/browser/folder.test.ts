@@ -52,9 +52,12 @@ function mac(t: TestContext) {
     },
     end(ps: readonly Proc[], _signal: string, may = () => true) {
       s.orders += 1;
-      if (may()) {
-        s.ended.push(...ps.map((p) => p.pid));
-        s.ps = s.ps.filter((p) => !ps.some((x) => x.pid === p.pid));
+      // As the Mac does it: who is there now, by all that names a process, and a word before each signal.
+      for (const p of [...s.ps]) {
+        if (!ps.some((x) => sameProcess(x, p))) continue;
+        if (!may()) break;
+        s.ended.push(p.pid);
+        s.ps = s.ps.filter((x) => x !== p);
       }
       return Promise.resolve();
     },
@@ -135,6 +138,22 @@ test('folder.group: what has lost its parent is still ours, and a number that so
   const again = g.clear();
   await clock.advance(1000);
   assert.deepEqual([await again, s.ended], ['other', [75]]);
+});
+
+test('folder.reused: a number that goes to somebody else between the look and the signal gets none', async (t) => {
+  const { clock, s, proc, system, folder } = mac(t);
+  const f = folder();
+  f.begins(never(), chrome, marker);
+  s.ps = [proc(71, process.pid), proc(72, 71, 71)];
+  const end = system.end.bind(system);
+  system.end = (...args) => {
+    // In the same second, so only the exact start tells them apart.
+    s.ps = s.ps.map((p) => (p.pid === 72 ? { ...p, ppid: 1, pgid: 72, startedMicros: 43 } : p));
+    return end(...args);
+  };
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended, s.ps.map((p) => p.pid)], ['other', [71], [72]]);
 });
 
 test('folder.birth: a helper that was seen before it had its own program stays ours, and is ended', async (t) => {

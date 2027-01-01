@@ -9,6 +9,7 @@ import { registerFacts, registerStoreAccess } from '../../src/policy/index.ts';
 import { hideInOrder } from '../../src/policy/standing-marks.ts';
 import {
   endStanding,
+  giveSignedStanding,
   giveStanding,
   hasStanding,
   isStanding,
@@ -19,7 +20,7 @@ import { LOCK } from '../../src/unlock/open.ts';
 import { type Call, mail, mcp, read, send } from '../fakes/fixture-tools.ts';
 import { OPEN, isRoutine, joins, takeOut } from '../support/joins.ts';
 import { BOTH, TAINTED, policyStart } from '../support/policy-start.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 
 // R-707: what the owner ordered has force to the end of its work, and a routine that they ordered does each time what they
 // ordered with it. The model reads the words; here it says what a test gives it.
@@ -659,4 +660,52 @@ test('policy.routine: money, a package, a site and another bot go by a routine o
   assert.equal((await p.act(w.ctx, visit('one'))).action?.state, 'confirmed');
   assert.equal((await p.judge(w.ctx, visit('two'))).answer, 'ask');
   await w.end();
+});
+
+test('policy.signed_routine: a sheet names no message, and one that is given and blank is refused before any right ends', async (t) => {
+  const { p } = await lab(t);
+  const routine = { bot: 'primary', automation: 'friday' };
+  const acts: StandingAct[] = [
+    { tool: 'fixture_send', operation: 'send', account: p.mail, people: ['mira@example.com'] },
+  ];
+  const key = p.tx((x) => {
+    x.prepare(
+      `INSERT INTO automations (bot, slug, own_id, file_sha, version, approved_version, approved_digest, enabled,
+         priority, provenance, unread_count, failure_count, budget_hits, holds, space, per_run_micro, per_day_micro,
+         created_at)
+       VALUES ('primary', 'friday', 'own-1', 'x', 1, 1, 'plan-1', 1, 'normal', 'user', 0, 0, 0, '[]', 'work', 0, 0, 0)`,
+    ).run();
+    const row = x.prepare("SELECT key_id FROM approval_keys WHERE state = 'active' LIMIT 1").get();
+    return String(row?.['key_id'] ?? assert.fail('there is no key'));
+  });
+  const gives = (message?: string) =>
+    p.tx((x) => {
+      const by = { acts, key, ...(message === undefined ? {} : { message }) };
+      giveSignedStanding(x, routine, by, p.clock.now());
+    });
+  const rights = () =>
+    p.read((r) => r.prepare('SELECT message_id, revoked_at FROM standing_orders ORDER BY rowid').all());
+
+  gives();
+  const before = rights();
+  assert.deepEqual(
+    p.read((r) => standingOf(r, routine)),
+    acts,
+  );
+  for (const message of ['', ' ', '\n\t']) {
+    // Caught inside, as a refusal after the old right has ended would be undone with its transaction and never be seen.
+    p.tx((x) => {
+      const by = { acts, key, message };
+      assert.throws(() => giveSignedStanding(x, routine, by, p.clock.now()), codeIs('invalid_argument'));
+    });
+    assert.deepEqual(rights(), before, JSON.stringify(message));
+  }
+  gives('msg_1');
+  assert.deepEqual(
+    rights().map((x) => [x['message_id'], x['revoked_at'] === null]),
+    [
+      ['', false],
+      ['msg_1', true],
+    ],
+  );
 });

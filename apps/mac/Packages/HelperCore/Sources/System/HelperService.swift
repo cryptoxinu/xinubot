@@ -357,6 +357,12 @@ final class HelperSession: Sendable {
         try parts.secrets.keepBackupKey(try KeyBundle(sent: value))
       } else if parts.installation.isHosted, by == nil, SecretName(name) == .incoming {
         try parts.secrets.keepIncomingKey(try KeyBundle(sent: value))
+      } else if parts.installation.isHosted, by != nil, SecretName(name) == .incoming {
+        // It waits nowhere, as only the copy that is open now can use it. On `conflict` the daemon tells the person to say
+        // first that this device is theirs; any other code would only tell them that the key was not stored.
+        throw HelperFailure(
+          .conflict, "the key of a copy is taken only from a device that is surely the owner's",
+          details: ["reason": .string("not_yours_yet")])
       } else if let by {
         try parts.secrets.putAside(name, value, by: by)
       } else {

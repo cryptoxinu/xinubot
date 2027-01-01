@@ -148,6 +148,43 @@ test('chrome.precise: an account, executable or microsecond change invalidates a
     assert.equal(sameProcess(p, { ...p, ...change }), false);
 });
 
+test('chrome.signal: right before it only the same process counts, and one that is gone keeps no other from its end', async (t) => {
+  const { endMatching, stillThere } = await import('../../src/browser/chrome/system.ts');
+  const uid = process.getuid?.() ?? -1;
+  const proc = (pid: number): Proc => ({
+    ...{ pid, ppid: 1, pgid: 9, uid, startedAt: 100, startedMicros: 12 },
+    ...{ executable: '/Chrome', command: 'Chrome' },
+  });
+  const [a, b, c, d, e] = [1, 2, 3, 4, 5].map((n) => proc(process.pid + n)) as [Proc, Proc, Proc, Proc, Proc];
+  const row = (p: Proc, o: Partial<Proc> = {}): unknown[] => {
+    const x = { ...p, ...o };
+    return [x.pid, x.pgid, x.ppid, x.uid, x.startedAt, x.startedMicros, x.executable];
+  };
+  const ps = [a, b, c, d, e];
+  const now = stillThere(ps, [
+    // With another parent and group it is still the same one.
+    row(a, { ppid: 7, pgid: 8 }),
+    null,
+    row(c, { startedMicros: 13 }),
+    row(d, { uid: uid + 1 }),
+    row(e),
+  ]);
+  assert.deepEqual(now, [{ ...a, ppid: 7, pgid: 8 }, e]);
+  assert.deepEqual(stillThere([a], [row(a, { executable: '/other' })]), []);
+
+  const given: number[] = [];
+  let code = '';
+  t.mock.method(process, 'kill', (pid: number) => {
+    given.push(pid);
+    if (pid === a.pid) throw Object.assign(new Error(code), { code });
+    return true;
+  });
+  for (code of ['ESRCH', 'EPERM']) endMatching(ps, now, 'SIGTERM', () => true);
+  assert.deepEqual(given.splice(0), [a.pid, e.pid, a.pid, e.pid]);
+  code = 'EINVAL';
+  assert.throws(() => endMatching(ps, now, 'SIGTERM', () => true), { code });
+});
+
 test('chrome.whole_table: a failed listing or a missing daemon never establishes absence', async () => {
   const { wholeTable } = await import('../../src/browser/chrome/system.ts');
   const row = '  101 1 101 S Thu Dec 24 09:15:03 2026 /daemon';

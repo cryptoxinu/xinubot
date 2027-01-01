@@ -109,11 +109,11 @@ test('purge.older_sets: the last card says how many older backups may hold it, a
   const cases: [() => ReturnType<Backups['olderSets']>, RegExp | null][] = [
     [
       () => ({ count: 3, deleteBy: day, waitsForNewSet: true }),
-      /3 older backups may still hold it\. They go once a newer backup is made and checked, not before 20 January\./,
+      /In all, 3 older backups wait to be deleted, for this purge or an earlier one, and may still hold it\. They go once a newer backup is made and checked, the first of them not before 20 January\./,
     ],
     [
       () => ({ count: 1, deleteBy: day, waitsForNewSet: false }),
-      /1 older backup may still hold it\. It goes once a newer backup is made and checked, not before 20 January\./,
+      /1 older backup waits to be deleted, for this purge or an earlier one, and may still hold it\. It goes once a newer backup is made and checked, not before 20 January\./,
     ],
     [() => ({ count: 0, deleteBy: null, waitsForNewSet: false }), null],
     // What nobody can tell keeps no purge from its end.

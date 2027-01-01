@@ -395,11 +395,26 @@ export const macBrowserSystem: BrowserSystem = {
       : '';
   },
   async end(ps, signal, may = () => true) {
-    const wanted = new Set(ps.map((p) => p.pid));
-    const now = await identified((await all()).filter((p) => wanted.has(p.pid)));
-    endMatching(ps, now, signal, may);
+    if (ps.length === 0) return;
+    // One answer of the kernel about all of them, and the signals right after it. Asking again for one that it does not
+    // know would let the others grow old meanwhile. Whoever ends them looks again anyway.
+    endMatching(ps, stillThere(ps, await kernelOf(ps.map((p) => p.pid))), signal, may);
   },
 };
+
+/**
+ * Those of them that the kernel knows as the same ones, with the parent and the group that they have by now. `rows`: what it
+ * says of each, in their order.
+ */
+export function stillThere(ps: readonly Proc[], rows: readonly unknown[]): Proc[] {
+  return ps.flatMap((p, i) => {
+    const row = rows[i];
+    if (!Array.isArray(row)) return [];
+    const [, pgid, ppid] = row as unknown[];
+    const now = confirmed({ ...p, pgid: Number(pgid), ppid: Number(ppid) }, row);
+    return now !== null && ps.some((x) => sameProcess(x, now)) ? [now] : [];
+  });
+}
 
 export function endMatching(
   ps: readonly Proc[],
@@ -413,7 +428,9 @@ export function endMatching(
     try {
       process.kill(p.pid, signal);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+      // It has ended since. Or its number is that of another account's process by now, which the Mac does not let us end.
+      // The others still get theirs, and one that is there all the same is found at the next look.
+      if (!['ESRCH', 'EPERM'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
     }
   }
 }
