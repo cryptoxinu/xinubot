@@ -379,6 +379,9 @@ jobs:
       # The tasks that need the owner's shell run here alone.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '5/11' }}
         run: pnpm evals --suite tasks
+      # The taught journeys that open Chrome on the Mac run here.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '6/11' }}
+        run: pnpm evals --suite taught
       - id: passed
         run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
 

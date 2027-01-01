@@ -158,7 +158,10 @@ test('stop.calls_leave: an account can be used until whoever needs it to stop is
     else await clock.advance(1);
     await stopped;
     assert.equal(signals[0]?.aborted, true);
-    assert.equal(await calls.run(['an account'], (signal) => Promise.resolve(signal.aborted)), true);
+    await assert.rejects(
+      calls.run(['an account'], () => assert.fail('must not run after leave')),
+      Ended,
+    );
     held.resolve();
     await use;
   }
