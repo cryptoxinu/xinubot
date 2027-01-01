@@ -421,7 +421,7 @@ function keep<T>(all: Map<string, T>, key: string, value: T): void {
 }
 
 /** This thread first, then the one whose run gave it its task. */
-function threadsAbove(r: Reader, threadId: string): string[] {
+export function threadsAbove(r: Reader, threadId: string): string[] {
   const all = [threadId];
   for (let level = 0; level < MAX_LEVELS; level++) {
     const above = r

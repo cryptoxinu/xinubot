@@ -153,6 +153,25 @@ private struct Story: Decodable {
         == ["POST /house/scenes", "PATCH /house/groups/\(id)", "DELETE /house/groups/\(id)"])
   }
 
+  /// Two houses may each have a scene of one name, so the one that was chosen goes along.
+  @Test func aSceneIsSavedForOneHouse() async throws {
+    let workspace = try await open()
+    let lake: DeviceId = "dev_01JZ0000000000000000000002"
+    await daemon.turn {
+      var lamp = $0.house!.view.parts.first { $0.kind == .light }!
+      lamp.id = "prt_01JZ0000000000000000000002"
+      lamp.home = lake
+      $0.house!.view.parts.append(lamp)
+    }
+    let own = try await workspace.saveScene("Evening")
+    let far = try await workspace.saveScene("Evening", in: lake)
+    #expect(own.group.id != far.group.id)
+    #expect(far.group.members.map(\.part) == ["prt_01JZ0000000000000000000002"])
+    #expect(!own.group.members.map(\.part).contains("prt_01JZ0000000000000000000002"))
+    #expect(
+      await daemon.house?.changes.map { $0.body["home"] } == [nil, .string(lake)])
+  }
+
   /// A tap goes with the time of the daemon and is asked for once. What the camera shows comes to who listens to this
   /// look, and with its end nothing follows.
   @Test func aLookAtACameraIsAskedForOnceAndEnds() async throws {

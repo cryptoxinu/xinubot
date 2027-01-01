@@ -52,6 +52,31 @@ test('github.tools: a notice permits only a prompt without tools, even in a grou
   assert.deepEqual(readAutomation(ordinary), ordinary);
 });
 
+test('forms.last: a rule that was counted ends in its trigger only where a reminder has it', () => {
+  const counted = (last: string): Trigger => ({ kind: 'cron', expr: '0 9 * * *', tz: 'owner', last });
+  const job = { runner: 'reminder', params: {} };
+  for (const last of ['2027-01-20', '2027-01-20T12:00']) {
+    const a = automation({ job, trigger: counted(last) });
+    assert.deepEqual(parseAutomation(automationText(a)), a);
+    const others: Partial<Automation>[] = [
+      { prompt, trigger: counted(last) },
+      { job: { ...job, runner: 'other' }, trigger: counted(last) },
+      { prompt, trigger: { kind: 'group', any: [page, counted(last)] } },
+    ];
+    for (const o of others)
+      assert.throws(() => readAutomation(automation(o)), /only a reminder/, JSON.stringify(o));
+  }
+  const from: Trigger = { kind: 'cron', expr: '0 9 * * *', tz: 'owner', first: '2027-01-20' };
+  assert.throws(() => readAutomation(automation({ prompt, trigger: from })), /only a reminder/);
+  assert.throws(() => readAutomation(automation({ job, trigger: { ...from, first: '2027-02-30' } })), {
+    code: 'invalid_argument',
+  });
+  for (const last of ['2027-02-30', '2027-01-20T25:00', 'soon'])
+    assert.throws(() => readAutomation(automation({ job, trigger: counted(last) })), {
+      code: 'invalid_argument',
+    });
+});
+
 test('forms.order: code first, then a check, then a model each time', () => {
   const once: Trigger = { kind: 'once', at: 1 };
   const table: [Form, Partial<Automation>][] = [

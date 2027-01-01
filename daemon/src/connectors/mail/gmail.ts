@@ -91,6 +91,12 @@ export const GMAIL: Provider = {
 };
 const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** What lies in the Trash can still have the label of the inbox. */
+function placeOf(labels: readonly string[], away: boolean): Standing['place'] {
+  if (away) return labels.includes('TRASH') ? 'bin' : 'elsewhere';
+  return labels.includes('INBOX') ? 'inbox' : 'archive';
+}
+
 export class Gmail implements MailBackend {
   readonly id = 'gmail';
   readonly #client: Pick<MailClient, 'json'>;
@@ -198,7 +204,7 @@ export class Gmail implements MailBackend {
     const { from, subject, threadId, draft, away, labels } = headOf(m);
     return {
       ...{ from, subject, threadId, draft },
-      place: away ? 'elsewhere' : labels.includes('INBOX') ? 'inbox' : 'archive',
+      place: placeOf(labels, away),
       ...(ids === null || labels.some((l) => OWN_LABEL.test(l) && !names.has(l))
         ? { labels: null }
         : { labels: labels.flatMap((l) => names.get(l) ?? []), labelIds: ids }),

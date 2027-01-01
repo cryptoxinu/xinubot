@@ -4,6 +4,7 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Budget } from '../../engine/types.ts';
 import type { AllowedChain, ModelClient, ModelRef } from '../../models/types.ts';
 import type { Logger } from '../../log.ts';
+import type { AskOnPlan } from '../../runtime/noticing.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import { INPUT_TYPES, type TaskJson } from '../schema/types.ts';
 import { askOnce } from './one-call.ts';
@@ -17,6 +18,7 @@ const MOST_WORDS = 12_000;
 const MOST_NAMES = 100;
 
 export interface WriterParts {
+  plan?: AskOnPlan | undefined;
   clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;

@@ -5,6 +5,7 @@ import XinuPlatform
 import XinuSecurity
 
 @testable import XinuMac
+@testable import XinuSpeech
 
 /// Where the store of this Mac lies, and the one key that opens it.
 @Suite struct MacVaultTests {
@@ -115,6 +116,32 @@ import XinuSecurity
     #expect(!FileManager.default.fileExists(atPath: folder.path))
     keys.isLocked.withLock { $0 = false }
     try vault().destroy()
+  }
+
+  /// What was heard in a meeting lies beside the store, sealed with a key of its own, and goes with it.
+  @Test @MainActor func aMeetingIsSealedAndGoesWithThePairing() throws {
+    let meeting = TakenMeeting(startedAt: .now, title: "Kitchen plans")
+    try vault().meetings().save(meeting)
+    let place = folder.appending(path: "Meetings")
+    let files = try #require(
+      FileManager.default.enumerator(at: place, includingPropertiesForKeys: nil)
+    ).compactMap { $0 as? URL }.filter { !$0.hasDirectoryPath }
+    #expect(files.count == 1)
+    let sealed = try Data(contentsOf: #require(files.first))
+    #expect(sealed.range(of: Data("Kitchen".utf8)) == nil)
+    let store = try #require(keys.kept.withLock { $0 })
+    #expect(throws: (any Error).self) {
+      try MeetingSeal(Data(repeating: 9, count: 32)).open(sealed)
+    }
+    #expect(try MeetingSeal(store).open(sealed).range(of: Data("Kitchen".utf8)) != nil)
+    #expect(try vault().meetings().all() == [meeting])
+    try vault().destroy()
+    #expect(!FileManager.default.fileExists(atPath: place.path))
+  }
+
+  @Test @MainActor func onAnOpenDiskAMeetingStaysInMemory() throws {
+    try vault(isEncrypted: false).meetings().save(TakenMeeting(startedAt: .now))
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
   }
 
   /// The disk is asked also before the folder is made.

@@ -25,6 +25,14 @@ export const houseRows: RowPlace[] = [
              WHERE id = :key`,
   },
   {
+    ...{ name: 'house_homes.name', table: 'house_homes', kind: KIND, ids: 'hhm:', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: "UPDATE house_homes SET name = 'Another house' WHERE id = :key" },
+  },
+  {
+    ...{ name: 'house_waiting.value', table: 'house_waiting', kind: KIND, ids: 'hwt:', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: 'DELETE FROM house_waiting WHERE id = :key' },
+  },
+  {
     ...{ name: 'house_rooms.name', table: 'house_rooms', kind: KIND, ids: 'rm_', key: 'x.id' },
     ...{ at: 'x.created_at', remove: each('DELETE FROM house_rooms WHERE id = ?', 'rooms') },
   },

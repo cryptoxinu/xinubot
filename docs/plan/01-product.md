@@ -928,11 +928,11 @@ X70 to X75 are Xinu Bot additions. Rows X81 to X89, the house, were added on 202
 | 39 | Dictation | Must | The phone keyboard already provides it | System dictation in the message field |
 | 40 | Voice memos | Should | On-device transcription arrives with push-to-talk | Lane L26: transcript follows the typed-text path |
 | 41 | Read a reply aloud | Should | On-device speech arrives with push-to-talk | Lane L26 |
-| 42 | Live voice chat | Later | Hands-free mode comes after push-to-talk; owner question 11 | None yet |
+| 42 | Live voice chat | Must | Built with R-679: one tap, speak freely, cut in at any moment | L26, L35b |
 | 43 | Phone calls made by a bot | Later, to businesses alone | One signature for each call; the program says what it is; nothing is recorded; a lawyer looks before the first real call | R-643, lane L97; after the voice lane |
 | 44 | Bot joins online meetings | Skip | Needs a meeting service | None |
-| 45 | Local meeting notes with consent | Later | Useful for fundraising after the core is stable | None yet |
-| 46 | Saved instructions per meeting | Later | Depends on row 45 | None yet |
+| 45 | Local meeting notes with consent | Must | Built with R-680: text on the Mac, notes with their places | L26, L35b |
+| 46 | Instructions for one meeting | Must | Said before it or in its talk while it goes on (R-680) | L35b |
 
 ### 4.4 Computer, browser and permissions
 

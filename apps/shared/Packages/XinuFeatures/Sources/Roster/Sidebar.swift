@@ -13,6 +13,7 @@ struct Sidebar: View {
   @State private var search = ""
   @FocusState private var isTyping: Bool
   @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
+  @Environment(\.meetingDesk) private var meetings
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -268,6 +269,7 @@ struct Sidebar: View {
   /// What concerns the whole app and no single bot.
   private var notes: some View {
     VStack(spacing: Space.tight) {
+      if let meetings { MeetingBar(desk: meetings) { desk.go(.thread($0)) } }
       KeyBanner(workspace: model.workspace)
       if let earlier = model.workspace.earlier { EarlierMacBanner(earlier: earlier) }
       LeftOverBanner(workspace: model.workspace) { desk.go(to: .leftOver) }

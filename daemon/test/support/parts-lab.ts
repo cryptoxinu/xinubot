@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { HealthComponent } from '@xinu/proto';
+import { ANTIGRAVITY } from '../../src/runtime/antigravity-plan/open.ts';
 import { OUT, PARTS } from '../../src/parts.ts';
 import { samePhone } from './same-phone.ts';
 import { HostMemory } from './host-memory.ts';
@@ -78,6 +79,14 @@ export function table(parts: readonly string[]): void {
     // It is switched off until somebody asks for it.
     const has = part === 'importer' ? { importer: true as const } : {};
     test(`parts.away: without ${part} the daemon starts, answers and says so, and all is back at the next good start`, async (t) => {
+      // Check a broken, enabled module here. The off case has its own whole-daemon test.
+      if (part === 'antigravity-plan') {
+        const was = ANTIGRAVITY.open;
+        t.after(() => {
+          ANTIGRAVITY.open = was;
+        });
+        ANTIGRAVITY.open = true;
+      }
       let d = await wholeDaemon(t, bot, has);
       const thread = await d.thread();
       assert.equal(await d.ask(thread, 'Are you there?'), 'succeeded');

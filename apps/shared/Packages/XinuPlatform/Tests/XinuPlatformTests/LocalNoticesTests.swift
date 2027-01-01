@@ -21,6 +21,17 @@ import UserNotifications
   #expect(LocalNotices.address(in: plain) == nil && plain.interruptionLevel == .active)
 }
 
+/// Nothing else has these words any more, so the notice holds them also where it does not show them.
+@Test func aNoticeHoldsAnAnswerThatNothingElseCouldKeep() {
+  let unsent = UnsentReply(id: UUID(), action: "say", text: "At noon")
+  let content = LocalNotices.content(
+    of: Notice(id: "thr_1", title: "", body: "Not sent", unsent: unsent))
+  #expect(LocalNotices.unsent(in: content) == unsent && !content.body.contains("noon"))
+  #expect(
+    LocalNotices.unsent(in: LocalNotices.content(of: Notice(id: "one", title: "", body: ""))) == nil
+  )
+}
+
 /// "Deny" on a notice names the action, and the notices of one talk stand together.
 @Test func aNoticeCarriesItsActionAndItsTalk() {
   let content = LocalNotices.content(

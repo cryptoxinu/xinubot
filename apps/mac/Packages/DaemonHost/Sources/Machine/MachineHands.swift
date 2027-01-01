@@ -123,7 +123,7 @@ extension VmAimed {
 }
 
 extension InsideSight {
-  fileprivate init(_ approved: VmSight) throws {
+  public init(_ approved: VmSight) throws {
     guard let app = approved.app, approved.picture == nil else { throw unknownAct }
     let fields = try approved.elements.map { e in
       let states = e.states.compactMap(InsideElement.State.init(rawValue:))

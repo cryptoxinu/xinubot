@@ -1,5 +1,8 @@
 import type { Json, JsonObject, Labels, VmElement, VmSight } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import { XinuError } from '../errors.ts';
+import type { Host } from '../host.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
 import { type OneCall, askOnce } from '../tasks/teach/one-call.ts';
 import type { WriterParts } from '../tasks/teach/writer.ts';
 import { headOf } from '../tools/cut.ts';
@@ -62,6 +65,21 @@ function around({ elements, app, window }: VmSight, element: VmElement | null): 
   return headOf([`${app?.name ?? ''}: ${window}`, ...words].join('\n'), MOST_AROUND);
 }
 const far = (a: VmElement, b: VmElement): number => Math.abs(a.y - b.y) + Math.abs(a.x - b.x) / 4;
+
+/** Both kinds of Mac send only the model copy of a picture to the reader. */
+export function hostPressReader(h: Host): ReadPress {
+  return pressReader(callParts(h, 'background'), async (blob) => {
+    const pictures = h.optional('pictures');
+    if (pictures === null) return undefined;
+    try {
+      return (await pictures.modelCopy(blob)).blob;
+    } catch (error) {
+      if (!(error instanceof XinuError)) throw error;
+      h.log.info('desk.unread_picture', { code: error.code });
+      return undefined;
+    }
+  });
+}
 
 type ModelPicture = (blob: string) => Promise<string | undefined>;
 

@@ -101,8 +101,8 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
       if (redirect === undefined) return answer(await all().openPage(idOf(q)));
       return answer(await all().start(idOf(q), { redirect, ...(use === undefined ? {} : { use }) }, by));
     },
-    present: (op, c) =>
-      op.accountId === undefined ? over() : answer(all().presentAny(op.accountId, c.deviceId)),
+    present: async (op, c) =>
+      op.accountId === undefined ? over() : answer(await all().presentAny(op.accountId, c.deviceId)),
   });
 }
 

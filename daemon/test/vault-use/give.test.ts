@@ -135,7 +135,7 @@ test('always.not_in_a_page: a field of a page is asked for each time, also where
   const isAlways = (field: string): boolean | undefined =>
     x.d.store.readTx((r) => {
       const place = { kind: 'service', origin: ORIGIN, field } as const;
-      return useOf(r, readRun(r, run), { item, field: 'key', place })?.isAlways;
+      return useOf(r, readRun(r, run), { item, fields: ['key'], place })?.isAlways;
     });
   assert.equal(isAlways(PAGE_FIELD), false);
   // A header or a field of a request can be called “page” too, and is still one of a request.

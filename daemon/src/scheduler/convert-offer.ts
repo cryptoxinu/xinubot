@@ -1,18 +1,27 @@
+import { accessCovers } from '../policy/access.ts';
+import { setMeta } from '../bots/home-log.ts';
+import { writeOrigin } from '../engine/origin.ts';
 import type { Json, Labels } from '@xinu/proto';
 import type { Proposal, Proposals, Taken } from '../bots/proposals.ts';
-import type { Reader } from '../engine/rows.ts';
+import { waitsFor } from '../engine/budget.ts';
+import { cancelledBy } from '../engine/fence.ts';
+import { type Reader, meta, runsWhere } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { ofAutomation, settled } from '../engine/usage.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { ToolRegistry } from '../tools/types.ts';
 import { type Automation, type AutomationId, fileOf, nameOf } from './automation.ts';
 import { dollars } from './cost-line.ts';
+import { hadItsDay } from './daily-cap.ts';
 import { threadFor } from './delivery.ts';
-import { formOf } from './forms.ts';
+import { formOf, isOfTask } from './forms.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
+import { judge } from './right.ts';
 import { type Stored, automationsWhere, findAutomation, patchStored, talkOf } from './rows.ts';
 import { MESSAGE, isRead } from './runs.ts';
+import { tappedOf } from './tag.ts';
 
 const DAY = 24 * 60 * 60_000;
 const LOOKED_AT = 10;
@@ -22,11 +31,12 @@ const COST_MS = 30 * DAY;
 /** An offer that has its answer is not made again before this. */
 const AWAY_MS = 30 * DAY;
 
-type Better = 'check' | 'code';
+type Better = 'check' | 'code' | 'system';
 interface Offer {
   convert: { bot: string; slug: string; to: Better };
 }
 export interface OfferParts extends Parts {
+  notify: (threadId: string) => void;
   proposals: () => Proposals;
   tools: () => Pick<ToolRegistry, 'all'>;
 }
@@ -38,7 +48,10 @@ export function offerCode(p: OfferParts, t: Tx): void {
     const a = inForce(p, t, s);
     if (a === null || a.brief === true || isAway(t, s, now)) continue;
     const to = betterForm(p, t, s, a);
-    if (to !== null) offer(p, t, s, a, to);
+    if (to === 'system' && a.task !== undefined && accessCovers(t, s.bot, 'system', 'try')) {
+      if ((s.offerAfter === null || now >= s.offerAfter) && mayTry(p, t, s, now))
+        trySystem(p, t, s, a, a.task.name);
+    } else if (to !== null) offer(p, t, s, a, to);
   }
 }
 
@@ -60,8 +73,14 @@ function isAway(t: Tx, s: Stored, now: number): boolean {
 }
 
 function betterForm(p: OfferParts, r: Reader, s: Stored, a: Automation): Better | null {
-  const form = formOf(a, s.bot, p.taskForm());
-  if (form === 'code' || a.prompt === undefined) return null;
+  if (s.holds.length > 0 || (a.prompt === undefined && !isOfTask(a))) return null;
+  try {
+    if (formOf(a, s.bot, p.taskForm()) === 'code') return null;
+  } catch (e) {
+    // One missing, expired or disabled task must not prevent offers for the others.
+    if (e instanceof XinuError) return null;
+    throw e;
+  }
   const runs = r
     .prepare(
       `SELECT run_id, state, ended_at FROM occurrences WHERE bot = ? AND automation = ? AND run_id IS NOT NULL
@@ -73,7 +92,8 @@ function betterForm(p: OfferParts, r: Reader, s: Stored, a: Automation): Better 
   if (last.length < LOOKED_AT || span < OVER_MS) return null;
   const calls = last.map((x) => callsOf(p, r, String(x['run_id'])));
   const [first] = calls;
-  if (first != null && calls.every((c) => c === first)) return 'code';
+  if (first != null && calls.every((c) => c === first)) return isOfTask(a) ? 'system' : 'code';
+  if (isOfTask(a)) return null;
   // A check stands before it already, and lets through what a model then finds nothing in.
   return last.filter((x) => x['state'] === 'nothing_to_do').length >= NOTHING_IN ? 'check' : null;
 }
@@ -94,6 +114,8 @@ function callsOf(p: OfferParts, r: Reader, runId: string): string | null {
 }
 
 const WHAT: Readonly<Record<Better, string>> = {
+  system:
+    'Its last ten runs made the same reads in order. I can build a system to do these checks without a model. Convert will test it and put it to work if the checks pass.',
   check:
     'Of its last ten runs, at least eight found nothing to do. A check in code can look first, so that a model runs only when there is something.',
   code: 'Its last ten runs made the same calls in the same order. This can run as code, without a model.',
@@ -129,6 +151,8 @@ export function lapseOffers(t: Tx, id: AutomationId, proposals: Proposals): void
 }
 
 const ASKS: Readonly<Record<Better, string>> = {
+  system:
+    'Build a system for the reads of this taught task. Test it with system.try. If it works, turn it on with system.propose.',
   check:
     'Put a check in code before its prompt, so that a model runs only when there is something to do. Try the check first.',
   code: 'Write its work as a script, with no model. Try the script first.',
@@ -154,4 +178,95 @@ export function convert(t: Tx, p: Proposal, deviceId: string): { taken: Taken; t
     ],
   });
   return { taken: {}, threadId };
+}
+
+/**
+ * A trial is work of the routine that nobody asked for. So it has the right to run that a firing of it has, and it begins
+ * only where a firing could: with money left for the day. One that may not begin now is looked at again the next time.
+ */
+function mayTry(p: OfferParts, t: Tx, s: Stored, now: number): boolean {
+  const j = judge(p, t, s);
+  if (!j.ok || hadItsDay(t, s, j.a, now)) return false;
+  return (
+    waitsFor(t, { bot: s.bot, slug: s.slug, mandateId: s.mandateId, priority: j.a.priority }, now) === null
+  );
+}
+/**
+ * Whether this run is a trial for a routine. It carries the name of the routine, for its money and for whatever stops the
+ * routine, and it is no firing: it has only the tools that it was given.
+ */
+export const isTrial = (run: Pick<Run, 'automation' | 'occurrenceId' | 'linkTools'>): boolean =>
+  run.automation !== undefined && run.occurrenceId === undefined && run.linkTools !== undefined;
+const trialKey = (runId: string): string => `trial_of:${runId}`;
+/**
+ * Whether a trial was begun for another version than the one in force, or for another routine of that name. Its tools are
+ * those of that version, and the owner may have taken one away since. One of which nobody noted the version is stale too.
+ */
+export const isStaleTrial = (r: Reader, run: Pick<Run, 'id'>, s: Stored): boolean =>
+  meta(r, trialKey(run.id)) !== tappedOf(s);
+/** Whether a trial may do nothing more: it is of another version, or the routine itself may not run now (rule 4). */
+export const isTrialOver = (p: Parts, r: Reader, run: Pick<Run, 'id'>, s: Stored | null): boolean =>
+  s === null || isStaleTrial(r, run, s) || !judge(p, r, s).ok;
+/** The trials at work or waiting that may do nothing more. One in the queue is asked for when its turn comes. */
+export const trialsOver = (p: Parts, r: Reader): string[] =>
+  runsWhere(
+    r,
+    `source = 'bot' AND state IN ('running', 'needs_owner') AND automation IS NOT NULL
+       AND occurrence_id IS NULL AND link_tools IS NOT NULL`,
+  ).flatMap((run) => {
+    if (!isTrial(run) || run.automation === undefined || cancelledBy(run) !== null) return [];
+    const s = findAutomation(r, { bot: run.bot, slug: run.automation });
+    return isTrialOver(p, r, run, s) ? [run.id] : [];
+  });
+
+/** Full access covers a trial. An unattended suggestion is no order to put it to work. */
+function trySystem(p: OfferParts, t: Tx, s: Stored, a: Automation, task: string): void {
+  const threadId = threadFor(p, t, s, a);
+  const runId = p.newId('run');
+  const now = p.clock.now();
+  const tools = [
+    'skill.load',
+    'system.try',
+    'send_card.text',
+    ...a.tools.flatMap((name) => {
+      const [tool = '', op] = name.split('.');
+      const operations =
+        p
+          .tools()
+          .all()
+          .find((x) => x.name === tool)?.operations ?? {};
+      return Object.keys(operations)
+        .filter((x) => (op === undefined || x === op) && operations[x]?.effect === 'read')
+        .map((x) => tool + '.' + x);
+    }),
+  ];
+  t.prepare(
+    `INSERT INTO runs (id,root_id,thread_id,bot,space,source,mode,attended,state,model,lane,budget_micro,
+       spent_micro,generation,automation,link_tools,created_at)
+     VALUES (:id,:id,:thread,:bot,:space,'bot','ask',0,'queued','','native',:budget,0,0,:slug,:tools,:at)`,
+  ).run({
+    id: runId,
+    thread: threadId,
+    bot: s.bot,
+    space: s.space,
+    budget: a.budget.perRunMicro,
+    slug: s.slug,
+    tools: JSON.stringify([...new Set(tools)]),
+    at: now,
+  });
+  writeOrigin(t, runId, 'proactive');
+  setMeta(t, trialKey(runId), tappedOf(s), now);
+  if (s.mandateId !== null) p.mandates().bind(t, { runId }, s.mandateId);
+  t.append({ type: 'run.state', threadId, payload: { runId, state: 'queued' } });
+  const text = `Load the taught task \`${task}\`. Build a system for its repeated reads and test it with system.try. Do not turn it on. Tell the owner in one line with send_card.text what worked or what stopped you.`;
+  t.putMessage({
+    threadId,
+    runId,
+    role: 'system',
+    source: 'bot',
+    origin: 'system',
+    blocks: [{ type: 'text', text }],
+  });
+  patchStored(t, s, { offerAfter: now + AWAY_MS });
+  queueMicrotask(() => p.notify(threadId));
 }

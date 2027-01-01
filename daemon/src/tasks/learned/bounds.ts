@@ -1,9 +1,10 @@
 import type { HomeChange, HomeView } from '../../bots/home-repo.ts';
 import { XinuError } from '../../errors.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { taskAt } from '../teach/files.ts';
+import { taskIn } from '../teach/files.ts';
 
-const OF_TASK = /^bots\/([^/]+)\/skills\/([^/]+)\/(?:task\.json|SKILL\.md)$/;
+/** Of one bot, or of all of them. */
+const OF_TASK = /^((?:bots\/[^/]+\/)?skills\/[^/]+)\/(?:task\.json|SKILL\.md)$/;
 
 /** What of a task is the owner's alone: their rules, where it looks and as whom, and which codes it may use there. */
 const ownersPart = ({ rules, sources, id }: TaskJson): string =>
@@ -31,10 +32,10 @@ export function requireInBounds(
   if (all.length === 0) return;
   const { before, after } = sides();
   for (const path of all) {
-    const [, bot = '', name = ''] = OF_TASK.exec(path) ?? [];
-    const was = taskAt(before, bot, name);
+    const [, folder = ''] = OF_TASK.exec(path) ?? [];
+    const was = taskIn(before, folder);
     if (was === null) continue;
-    const is = taskAt(after, bot, name);
+    const is = taskIn(after, folder);
     if (is !== null && ownersPart(is) === ownersPart(was) && !path.endsWith('/SKILL.md')) continue;
     throw new XinuError(
       'policy_blocked',

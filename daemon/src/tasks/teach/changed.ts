@@ -6,6 +6,7 @@ import { nameIn, theirs } from '../../vault/replaced.ts';
 import type { Kind } from '../../vault/kinds.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { type Wish, bare, short } from './asks.ts';
+import { available } from '../pick/available.ts';
 import { taskOf } from './files.ts';
 import { type Named, forAllIn, othersIn } from './keepers.ts';
 import type { LastChange } from './last.ts';
@@ -96,7 +97,10 @@ export function changedBy(home: HomeRepo, r: Reader, w: AtAll, x: LastChange): C
     };
   }
   const { before, after } = home.sides(r, version);
-  const [was, is] = [taskOf(before, w.bot, id), taskOf(after, w.bot, id)];
+  const [was, is] = [
+    taskOf(available(r, home, before), w.bot, id),
+    taskOf(available(r, home, after), w.bot, id),
+  ];
   const parts = apart(partsOf(is), partsOf(was));
   const isWhole = was === null || is === null;
   const called = is?.title ?? was?.title ?? title;

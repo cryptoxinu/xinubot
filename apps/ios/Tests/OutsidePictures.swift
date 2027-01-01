@@ -186,4 +186,17 @@ import XinuSigning
       page(.failed("Open Xinu Bot once and pair it. Then you can share to it.")),
       "share-page-failed", size: size, hasField: true)
   }
+
+  /// The way into the vault. It is not there while `SharesToVault` is off.
+  @Test(arguments: sizes) func sharePageForTheVault(_ size: DynamicTypeSize) throws {
+    func page(_ step: ShareStep) -> some View {
+      SharePage(
+        step: step, items: [.file(name: "Card.jpeg", type: "image/jpeg", path: "1")], left: [],
+        comment: .constant(""), save: {}, vault: { _ in }, close: {}
+      ).frame(height: 640)
+    }
+    expectAlike(page(.ready), "share-page-vault", size: size, hasField: true)
+    expectAlike(page(.place), "share-page-place", size: size, hasField: true)
+    expectAlike(page(.locked), "share-page-locked", size: size, hasField: true)
+  }
 }

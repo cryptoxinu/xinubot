@@ -205,11 +205,28 @@ export class Pipeline {
       ...{ brief: a.brief, points: a.points ?? [], verbatim: a.verbatim ?? [] },
       ...(a.subject === undefined ? {} : { subject: a.subject }),
     };
+    let exact: string | undefined;
+    if (
+      builder.resolved !== undefined &&
+      a.intent === 'send_if_allowed' &&
+      place.old === null &&
+      place.same === null &&
+      place.files.length === 0 &&
+      !store().readTx(
+        (r) =>
+          isSeenFirst(r, by.threadId) || isTakenOver(r, account.id, place.recipients, this.#p.clock.now()),
+      )
+    ) {
+      const early = await builder.build(account, place.recipients, a.subject, thread, place.files);
+      exact = await builder.resolved(early, by, ask.brief, ask.verbatim);
+      if (exact !== undefined) ask.verbatim = [exact];
+    }
     const written = await this.#written(
       compose(
         this.#p,
         {
           ...{ ...by, key: by.stepId, channel: builder.channel, ask, excerpt, labels },
+          ...(exact === undefined ? {} : { exact }),
           ...(answering === null ? {} : { ownerTerms: store().readTx((r) => saidForAnswers(r, by.runId)) }),
           ...{
             recipients,

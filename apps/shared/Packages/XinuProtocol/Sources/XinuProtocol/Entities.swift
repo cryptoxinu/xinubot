@@ -381,24 +381,192 @@ public struct VaultItem: Codable, Sendable, Equatable {
   }
 }
 
+/// What a Mac listens to for the notes of a meeting. both: the microphone, and what the Mac itself plays, such as the others in a call.
+public enum MeetingSound: OpenEnum {
+  case microphone
+  case both
+  case unknown(String)
+
+  public static let known: [Self] = [.microphone, .both]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "microphone": self = .microphone
+    case "both": self = .both
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .microphone: "microphone"
+    case .both: "both"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// taking: a Mac listens. ended: nothing is added any more. written: a bot has written the notes.
+public enum MeetingState: OpenEnum {
+  case taking
+  case ended
+  case written
+  case unknown(String)
+
+  public static let known: [Self] = [.taking, .ended, .written]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "taking": self = .taking
+    case "ended": self = .ended
+    case "written": self = .written
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .taking: "taking"
+    case .ended: "ended"
+    case .written: "written"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// lines: the numbers of the lines of the transcript in which it was said.
+public struct MeetingPoint: Codable, Sendable, Equatable {
+  public var text: String
+  public var lines: [Int]
+
+  public init(text: String, lines: [Int]) {
+    self.text = text
+    self.lines = lines
+  }
+}
+
+/// who and due as they were said, and left out where nobody said it.
+public struct MeetingTask: Codable, Sendable, Equatable {
+  public var text: String
+  public var who: String?
+  public var due: String?
+  public var lines: [Int]
+
+  public init(text: String, who: String? = nil, due: String? = nil, lines: [Int]) {
+    self.text = text
+    self.who = who
+    self.due = due
+    self.lines = lines
+  }
+}
+
+/// What a bot made of the transcript. Code has checked that each line that it names is there.
+public struct MeetingNotes: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var summary: String
+  public var decisions: [MeetingPoint]
+  public var tasks: [MeetingTask]
+  public var questions: [MeetingPoint]
+
+  public init(at: Millis, summary: String, decisions: [MeetingPoint], tasks: [MeetingTask], questions: [MeetingPoint]) {
+    self.at = at
+    self.summary = summary
+    self.decisions = decisions
+    self.tasks = tasks
+    self.questions = questions
+  }
+}
+
+/// at: milliseconds since the meeting began. who: room is what the microphone heard, mac what the Mac played.
+public struct MeetingLine: Codable, Sendable, Equatable {
+  public var n: Int
+  public var at: Int
+  public var who: Who
+  public var text: String
+
+  public init(n: Int, at: Int, who: Who, text: String) {
+    self.n = n
+    self.at = at
+    self.who = who
+    self.text = text
+  }
+
+  public enum Who: OpenEnum {
+    case room
+    case mac
+    case unknown(String)
+
+    public static let known: [Self] = [.room, .mac]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "room": self = .room
+      case "mac": self = .mac
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .room: "room"
+      case .mac: "mac"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// deviceId: the Mac that listens or listened. lines: how many there are.
+public struct MeetingRecord: Codable, Sendable, Equatable {
+  public var id: MeetingId
+  public var threadId: ThreadId
+  public var deviceId: DeviceId
+  public var bot: Slug
+  public var space: Slug
+  public var title: String
+  public var state: MeetingState
+  public var sound: MeetingSound
+  public var startedAt: Millis
+  public var endedAt: Millis?
+  public var lines: Int
+  public var notes: MeetingNotes?
+
+  public init(id: MeetingId, threadId: ThreadId, deviceId: DeviceId, bot: Slug, space: Slug, title: String, state: MeetingState, sound: MeetingSound, startedAt: Millis, endedAt: Millis? = nil, lines: Int, notes: MeetingNotes? = nil) {
+    self.id = id
+    self.threadId = threadId
+    self.deviceId = deviceId
+    self.bot = bot
+    self.space = space
+    self.title = title
+    self.state = state
+    self.sound = sound
+    self.startedAt = startedAt
+    self.endedAt = endedAt
+    self.lines = lines
+    self.notes = notes
+  }
+}
+
 /// Markdown.
 public struct TextBlock: Codable, Sendable, Equatable {
   public let type: String
   public var text: String
   public var inputKind: InputKind?
+  public var heard: Heard?
   public var ranges: [TextRange]?
   public var checkpoint: Bool?
 
-  public init(text: String, inputKind: InputKind? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
+  public init(text: String, inputKind: InputKind? = nil, heard: Heard? = nil, ranges: [TextRange]? = nil, checkpoint: Bool? = nil) {
     self.type = "text"
     self.text = text
     self.inputKind = inputKind
+    self.heard = heard
     self.ranges = ranges
     self.checkpoint = checkpoint
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, text, inputKind, ranges, checkpoint
+    case type, text, inputKind, heard, ranges, checkpoint
   }
 
   public init(from decoder: any Decoder) throws {
@@ -407,6 +575,7 @@ public struct TextBlock: Codable, Sendable, Equatable {
     try decoder.require(self.type == "text", "type")
     self.text = try values.decode(String.self, forKey: .text)
     self.inputKind = try values.decodeIfPresent(InputKind.self, forKey: .inputKind)
+    self.heard = try values.decodeIfPresent(Heard.self, forKey: .heard)
     self.ranges = try values.decodeIfPresent([TextRange].self, forKey: .ranges)
     self.checkpoint = try values.decodeIfPresent(Bool.self, forKey: .checkpoint)
   }
@@ -436,6 +605,36 @@ public struct TextBlock: Codable, Sendable, Equatable {
       case .spoken: "spoken"
       case .pasted: "pasted"
       case .quoted: "quoted"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Heard: OpenEnum {
+    case button
+    case worn
+    case open
+    case name
+    case unknown(String)
+
+    public static let known: [Self] = [.button, .worn, .open, .name]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "button": self = .button
+      case "worn": self = .worn
+      case "open": self = .open
+      case "name": self = .name
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .button: "button"
+      case .worn: "worn"
+      case .open: "open"
+      case .name: "name"
       case .unknown(let value): value
       }
     }
@@ -2742,8 +2941,9 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var ofAccount: Bool?
   public var built: Bool?
   public var look: HouseLookable?
+  public var home: DeviceId?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, ofAccount: Bool? = nil, built: Bool? = nil, look: HouseLookable? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, ofAccount: Bool? = nil, built: Bool? = nil, look: HouseLookable? = nil, home: DeviceId? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -2767,6 +2967,7 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.ofAccount = ofAccount
     self.built = built
     self.look = look
+    self.home = home
   }
 
   public enum NameBy: OpenEnum {
@@ -2840,11 +3041,13 @@ public struct HouseRoom: Codable, Sendable, Equatable {
   public var id: RoomId
   public var name: String
   public var order: Int
+  public var home: DeviceId?
 
-  public init(id: RoomId, name: String, order: Int) {
+  public init(id: RoomId, name: String, order: Int, home: DeviceId? = nil) {
     self.id = id
     self.name = name
     self.order = order
+    self.home = home
   }
 }
 
@@ -2915,8 +3118,9 @@ public struct HouseLink: Codable, Sendable, Equatable {
   public var reach: HouseReach
   public var since: Millis
   public var devices: Int
+  public var home: DeviceId?
 
-  public init(id: HouseLinkId, driver: String, kind: Kind, name: String, reach: HouseReach, since: Millis, devices: Int) {
+  public init(id: HouseLinkId, driver: String, kind: Kind, name: String, reach: HouseReach, since: Millis, devices: Int, home: DeviceId? = nil) {
     self.id = id
     self.driver = driver
     self.kind = kind
@@ -2924,6 +3128,7 @@ public struct HouseLink: Codable, Sendable, Equatable {
     self.reach = reach
     self.since = since
     self.devices = devices
+    self.home = home
   }
 
   public enum Kind: OpenEnum {
@@ -2965,8 +3170,9 @@ public struct HouseCandidate: Codable, Sendable, Equatable {
   public var isNew: Bool
   public var kind: HouseKind?
   public var maker: String?
+  public var home: DeviceId?
 
-  public init(key: String, driver: String, sign: String, shown: String, way: Way, says: String, isNew: Bool, kind: HouseKind? = nil, maker: String? = nil) {
+  public init(key: String, driver: String, sign: String, shown: String, way: Way, says: String, isNew: Bool, kind: HouseKind? = nil, maker: String? = nil, home: DeviceId? = nil) {
     self.key = key
     self.driver = driver
     self.sign = sign
@@ -2976,6 +3182,7 @@ public struct HouseCandidate: Codable, Sendable, Equatable {
     self.isNew = isNew
     self.kind = kind
     self.maker = maker
+    self.home = home
   }
 
   public enum Way: OpenEnum {
@@ -3030,18 +3237,61 @@ public struct HouseDevice: Codable, Sendable, Equatable {
   public var reach: HouseReach
   public var since: Millis
   public var room: RoomId?
+  public var home: DeviceId?
 
-  public init(id: DeviceId, name: String, kind: HouseKind, reach: HouseReach, since: Millis, room: RoomId? = nil) {
+  public init(id: DeviceId, name: String, kind: HouseKind, reach: HouseReach, since: Millis, room: RoomId? = nil, home: DeviceId? = nil) {
     self.id = id
     self.name = name
     self.kind = kind
     self.reach = reach
     self.since = since
     self.room = room
+    self.home = home
   }
 }
 
-/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.
+/// Another house of the owner, whose things a Mac of theirs that stands there reaches. id: that Mac. place: here, it answers and stands in that house; away, it does not; unknown, nobody can say it yet. line: how the things there are, or why they cannot be reached.
+public struct HouseElsewhere: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var place: Place
+  public var line: String
+  public var since: Millis?
+
+  public init(id: DeviceId, name: String, place: Place, line: String, since: Millis? = nil) {
+    self.id = id
+    self.name = name
+    self.place = place
+    self.line = line
+    self.since = since
+  }
+
+  public enum Place: OpenEnum {
+    case here
+    case away
+    case unknown(String)
+
+    public static let known: [Self] = [.here, .away]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "here": self = .here
+      case "away": self = .away
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .here: "here"
+      case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -3056,11 +3306,12 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var often: [PartId]?
   public var counts: HouseCounts
   public var held: HouseHeld?
+  public var homes: [HouseElsewhere]?
   public var homeMark: String?
   public var discoveryOff: Bool?
   public var network: HouseNetwork?
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, homeMark: String? = nil, discoveryOff: Bool? = nil, network: HouseNetwork? = nil) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil, homes: [HouseElsewhere]? = nil, homeMark: String? = nil, discoveryOff: Bool? = nil, network: HouseNetwork? = nil) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -3074,6 +3325,7 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.often = often
     self.counts = counts
     self.held = held
+    self.homes = homes
     self.homeMark = homeMark
     self.discoveryOff = discoveryOff
     self.network = network

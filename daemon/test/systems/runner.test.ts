@@ -19,6 +19,7 @@ import type { StepInput } from '../../src/systems/result.ts';
 import { StepRunner } from '../../src/systems/runner.ts';
 import type { JobResult, SandboxRunner } from '../../src/tools/shell/runner.ts';
 import { plainRunner } from '../support/plain-runner.ts';
+import { ANSWERS, ASKS, keyOf } from '../../src/systems/kit.ts';
 import { byHand } from './samples.ts';
 
 const NOW = Date.UTC(2026, 6, 14, 5, 6, 7, 89);
@@ -32,7 +33,12 @@ function lab(t: TestContext, sandbox: SandboxRunner | null = plainRunner, isLink
   }
   const runner = new StepRunner({ sandbox: () => Promise.resolve(sandbox), folder, developer: null });
   let n = 0;
-  const run = async (body: string, more: Partial<StepInput> = {}, step: JsonObject = {}) => {
+  const run = async (
+    body: string,
+    more: Partial<StepInput> = {},
+    step: JsonObject = {},
+    beside: Record<string, string> = {},
+  ) => {
     const s = byHand(body, {}, step);
     const draft = readDraft(
       { space: 'personal', runtime: { language: 'js' }, inputs: [], ...s.manifest },
@@ -51,7 +57,7 @@ function lab(t: TestContext, sandbox: SandboxRunner | null = plainRunner, isLink
       ...{ missed: 0, state: null, steps: {}, inputs: {}, ...more },
     };
     const pages = Object.keys(input.inputs).map((url) => ({ url, text: `the text of ${url}` }));
-    const at = { id: `job${n++}`, draft, step: draft.system.steps[0] ?? assert.fail(), input, pages };
+    const at = { id: `job${n++}`, draft, step: draft.system.steps[0] ?? assert.fail(), input, pages, beside };
     return runner.step(at, AbortSignal.timeout(60_000));
   };
   const left = (): string[] => (existsSync(join(folder, 'jobs')) ? readdirSync(join(folder, 'jobs')) : []);
@@ -135,6 +141,47 @@ test('step.input: a step finds the text of each address, and what it prints is k
     await reasonOf(run("gives({ result: 'report', text: 'x'.repeat(70000) });")),
     /^output: .*larger than 64 KB/,
   );
+});
+
+test('step.asks: a step that wants to know something says so and ends, and with the answers it goes to its end', async (t) => {
+  const { run } = lab(t);
+  const body = `import { asks } from '../kit/ask.mjs';
+const [a, b] = asks([
+  { use: 'rates', path: '/v1', query: { of: 'EUR' } },
+  { use: 'search', path: '/find', body: { q: 1 } },
+]);
+gives({ result: 'report', text: a.json().n + b.text() + a.status + b.ok });`;
+  const wanted = [
+    { use: 'rates', path: '/v1?of=EUR' },
+    { use: 'search', path: '/find', body: '{"q":1}', type: 'application/json' },
+  ];
+  const first = await run(body, {}, {}, { [ANSWERS]: '{}' });
+  assert.deepEqual([JSON.parse(first.asks ?? ''), first.raw], [wanted, '']);
+  const known = Object.fromEntries(
+    wanted.map((x, i) => [keyOf(x), { status: 200 + i, type: 'x', file: `in/answers/${i + 1}` }]),
+  );
+  const beside = { [ANSWERS]: JSON.stringify(known), 'in/answers/1': '{"n":7}', 'in/answers/2': ' words ' };
+  const last = await run(body, {}, {}, beside);
+  assert.equal(last.asks, undefined);
+  assert.equal((JSON.parse(last.raw) as { text: string }).text, '7 words 200true');
+  assert.match(await reasonOf(run(body)), /^exit: .*asks\(\) works in a step of a system with "uses"/s);
+  // One that writes the file by itself has asked too, and what it says beside that counts for nothing.
+  const own = await run(`writeFileSync('${ASKS}', '[]'); gives({ result: 'report', text: 'x' });`);
+  assert.deepEqual([own.asks, own.raw], ['[]', '']);
+});
+
+test('step.given: what others wrote is read as data, and never run as code', async (t) => {
+  const { run } = lab(t);
+  const beside = { 'in/event/1.mjs': "export default 'ran';", 'in/event/2.json': '{"n":3}' };
+  const loads = (path: string, how = ''): string =>
+    `const { default: x } = await import('${path}'${how}); gives({ result: 'report', text: JSON.stringify(x) });`;
+  assert.match(await reasonOf(run(loads('../in/event/1.mjs'), {}, {}, beside)), /^exit: .*cannot use/s);
+  const data = await run(loads('../in/event/2.json', ", { with: { type: 'json' } }"), {}, {}, beside);
+  assert.equal((JSON.parse(data.raw) as { text: string }).text, '{"n":3}');
+  const empty =
+    "import { readdirSync } from 'node:fs'; gives({ result: 'report', text: 'has ' + readdirSync(input.folders.a).length });";
+  const there = await run(empty, { folders: { a: 'in/folders/a' } });
+  assert.equal((JSON.parse(there.raw) as { text: string }).text, 'has 0', 'an empty folder is there');
 });
 
 test('step.limits: whatever the sandbox ended names its limit, and without a sandbox nothing runs', async (t) => {

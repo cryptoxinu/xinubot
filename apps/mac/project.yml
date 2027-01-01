@@ -31,8 +31,19 @@ packages:
     path: Packages/Docs
   LinkProgram:
     path: Tools/xinu-link
+  # For a Mac that helps the bot of another one: the same line to its host as the owner's phone.
+  XinuLink:
+    path: ../shared/Packages/XinuLink
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSecurity:
+    path: ../shared/Packages/XinuSecurity
+  XinuSync:
+    path: ../shared/Packages/XinuSync
   OwnMac:
     path: Packages/OwnMac
+  LentMac:
+    path: Packages/LentMac
   Installations:
     path: Packages/Installations
 targets:
@@ -61,8 +72,16 @@ targets:
       - package: XinuProtocol
         products: [XinuProtocol, XinuWords]
       # The steps of making the bot's Mac, without the virtualization of macOS.
+      # GuestCore: how a program is read and used, also where this Mac is lent to the bot of another one.
       - package: OwnMac
-        product: MacCore
+        products: [GuestCore, MacCore]
+      - package: LentMac
+      - package: XinuLink
+      - package: XinuPlatform
+        product: XinuCompat
+      - package: XinuSecurity
+        products: [XinuSecurity, XinuVerify]
+      - package: XinuSync
       - package: Installations
       - target: XinuInstall
         embed: true
@@ -281,6 +300,7 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: LentMac/LentMacTests
         - package: Permissions/PermissionGuideTests
         - package: Placer/PlacerTests
         - package: Backup/BackupTests

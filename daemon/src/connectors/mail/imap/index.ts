@@ -647,26 +647,28 @@ export class Imap implements MailBackend {
     return this.#at(c, async (s, boxes) => {
       const { box, f, validity } = await this.#one(s, boxes, place, HEAD);
       const { from, subject, threadId, draft, away } = headOf(box, validity, f);
-      const isThere = !away && (box.role === 'inbox' || box.role === 'archive');
+      const { role } = box;
+      const isThere = role === 'bin' || (!away && (role === 'inbox' || role === 'archive'));
       return {
         ...{ from, subject, threadId, draft },
-        place: isThere ? (box.role as 'inbox' | 'archive') : 'elsewhere',
+        place: isThere ? role : 'elsewhere',
         // It has mailboxes and no labels.
         labels: [],
       };
     });
   }
   /**
-   * Moves one mail between the inbox and the archive, and gives its new id, or null when the server does not say it. It is
+   * Moves one mail between the inbox, the archive and the Trash, and gives its new id, or null when the server does not say it. It is
    * asked once. `EffectNotApplied` when the server has said no, or was never asked.
    */
-  async moveTo(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<string | null> {
+  async moveTo(c: Credentials, id: string, to: 'inbox' | 'archive' | 'bin'): Promise<string | null> {
     const place = placeIn(id);
     const s = await beforeIt(() => this.#open(c, enteredIn(c)));
     try {
       const box = await beforeIt(async () => {
         const found = placed(await s.boxes()).find((b) => b.role === to);
-        if (found === undefined) throw new XinuError('not_found', `this mailbox has no ${to}`);
+        if (found === undefined)
+          throw new XinuError('not_found', `this mailbox has no ${to === 'bin' ? 'Trash' : to}`);
         return found;
       });
       const at = await s.move(place.raw, place.validity, place.uid, box.raw);

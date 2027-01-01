@@ -36,6 +36,8 @@ export interface Given {
   ports?: readonly number[];
   /** It reaches the service that keeps the settings of all programs, which then tells it none of them. */
   asksPreferences?: boolean;
+  /** Its own parts speak with each other over ports of this Mac. It may wait there, and reaches none by this. */
+  listens?: boolean;
 }
 
 const TOOLS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/lib', '/usr/share', '/System'];
@@ -158,7 +160,7 @@ function closedWithin(
  */
 export function profile(
   r: Reach,
-  { developer, runtime = null, mark, proxy, ports = [], asksPreferences = false }: Given,
+  { developer, runtime = null, mark, proxy, ports = [], asksPreferences = false, listens = false }: Given,
 ): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
@@ -271,6 +273,7 @@ export function profile(
     ...[...(proxy === undefined ? [] : [proxy]), ...ports].map(
       (port) => `(allow network-outbound (remote tcp "localhost:${port}"))`,
     ),
+    ...(listens ? ['(allow network-bind network-inbound (local tcp "localhost:*"))'] : []),
     // It is asked in two parts, each with a mark in memory for "something has changed". What it may tell is a rule of its
     // own, `user-preference-read`, and that one is given to nobody.
     ...(asksPreferences

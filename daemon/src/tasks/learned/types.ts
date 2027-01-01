@@ -139,7 +139,9 @@ export const fileOf = (host: string): string => `sites/${host.replaceAll(':', '_
 export const siteOfFile = (p: string): string => p.replace(/^.*\/([^/]+)\.json$/, '$1').replace('_', ':');
 /** The file of the task in whose folder these steps are. */
 export const taskFileBeside = (p: string): string => p.replace(/\/sites\/[^/]+$/, '/task.json');
-export const isLearned = (p: string): boolean => /^bots\/[^/]+\/skills\/[^/]+\/sites\/[^/]+\.json$/.test(p);
+/** Of a task of one bot, or of one that all bots have. */
+export const isLearned = (p: string): boolean =>
+  /^(?:bots\/[^/]+\/)?skills\/[^/]+\/sites\/[^/]+\.json$/.test(p);
 
 /** Which part of which input a field takes, in one word: "dates.from.dmy". */
 export const inputName = (u: { input: string; part?: Part; as?: Way }): string =>

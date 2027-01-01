@@ -32,7 +32,7 @@ test(
     const { id } = d.question(thread) ?? assert.fail();
     await d.phone.change('POST', `/cards/${id}/answer`, { answer: { option: 'Save it' } });
     const file = () =>
-      readSteps(d.file(stepsFile('primary', NAME, origin)) ?? assert.fail(d.said(thread).text));
+      readSteps(d.file(stepsFile(`bots/primary/skills/${NAME}`, origin)) ?? assert.fail(d.said(thread).text));
     assert.equal(file().shown, true);
     assert.deepEqual(d.hitsAt(FAREFINCH), [], 'the owner has shown it on another computer');
 

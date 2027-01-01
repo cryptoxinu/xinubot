@@ -4,6 +4,7 @@ import type { Audience } from '../../../src/engine/automation-visibility.ts';
 import { readLook } from '../../../src/policy/owner-order.ts';
 import type { ReadOwner } from '../../../src/policy/owner-reader.ts';
 import { enrol, newSigner } from '../../support/signer.ts';
+import type { CallContext } from '../../../src/ports.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { Describing } from '../../../src/house/describing.ts';
 import type { Fault } from '../../../src/house/rules/check.ts';
@@ -31,10 +32,12 @@ export interface Shown {
 export async function chatHouse(
   t: TestContext,
   has: (d: FakeDriver) => void,
+  /** With it another Mac stands in the lake house, where these things are. */
+  there?: (d: FakeDriver) => void,
   reader: ReadOwner | null = null,
   eyes: HouseToolParts['eyes'] = () => null,
 ) {
-  const h = await fakeHouse(t, { has });
+  const h = await fakeHouse(t, { has, ...(there === undefined ? {} : { there }) });
   if (reader !== null) h.store.tx((tx) => enrol(tx, newSigner(PHONE), { at: h.clock.now() }));
   const parts = { house: h.house, clock: h.clock, log: () => h.log, store: () => h.store };
   const talk = new HouseTalk(parts);
@@ -157,13 +160,15 @@ export async function chatHouse(
       h.store.tx((x) => answer.handled(x));
       return true;
     },
-    /** He taps a button of a card. */
-    taps(id: string, answer: Json): void {
+    /** He taps a button of a card. `c`: what the gateway knows of the tap beside the phone. */
+    taps(id: string, answer: Json, c: Partial<CallContext> = {}): void {
       h.store.tx((x: Tx) => {
+        const at = x.prepare('SELECT thread_id FROM cards WHERE id = ?').get([id]);
         const card = {
           ...{ id, kind: 'house', body: cards().find((c) => c.id === id)?.body },
+          threadId: at?.['thread_id'],
         } as unknown as CardRecord;
-        const said = talk.answer(x, card, answer, { deviceId: PHONE } as never);
+        const said = talk.answer(x, card, answer, { deviceId: PHONE, ...c } as never);
         if (said !== 'stays') x.updateCard(id, { state: 'resolved', resolvedBy: PHONE, body: said.final });
       });
     },

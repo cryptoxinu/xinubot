@@ -122,6 +122,8 @@ export interface OwnOrder {
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+  /** The installed signature for this message and work is checked again at dispatch and by Host. */
+  signedText?: true;
   /** The ordered act actually took something private to its site. */
   tookPrivate?: true;
 }
@@ -148,8 +150,10 @@ export type Reached = 'named by the owner' | 'used before' | 'new';
 
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
 export interface Payment {
-  /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
+  /** For checkout, every item ordered at the saved site. For other payments, either the payee or what is paid for. */
   names: string[];
+  /** At checkout, the count beside each item, in the same order. */
+  quantities?: number[];
   /** Everything together, in the smallest unit of the currency. */
   minor: number;
   /** ISO 4217. */
@@ -170,6 +174,8 @@ export interface StandingAct {
 }
 /** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
 export interface StandingOnly {
+  /** One Messages destination. Counts are scheduled occurrences or local days, across the whole plan. */
+  text?: { exact?: string; compose?: boolean; chat?: string; times?: number; days?: number };
   /** The path of the file that starts by itself. */
   startsFile?: string;
   /** The name of the site, without `www.`: where it goes, types or signs in. */
@@ -197,6 +203,8 @@ export interface StoredFacts extends EffectFacts {
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
+  /** A chat in Messages can still be a group after all but one person left it. */
+  textGroup?: boolean;
   /** Who is there already, in the conversation that a send answers or in the event that is changed. */
   threadPeople?: string[];
   destination?: string | null;
@@ -257,13 +265,28 @@ export interface StoredFacts extends EffectFacts {
    * can say, and then a rule against deleting asks (R-606, point 9).
    */
   deletes?: boolean;
+  /** Of a file tool: every path in its target, as the guard of the file tools has judged it. */
+  paths?: JudgedPath[];
+  /** Of something guarded: its target in the words of the call, which is all that the order reader is ever told of it. */
+  asCalled?: JsonObject;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
+}
+
+/** A path as it stands on the disk, and whether the guard of the file tools opens it for one signed act alone. */
+export interface JudgedPath {
+  path: string;
+  isGuarded: boolean;
 }
 
 export interface ProposedAction extends StoredFacts {
   /** Static screen content for the order reader alone. It is not stored with the action. */
   windowText?: string;
+  /**
+   * Of something guarded: what the order reader is given in place of target and payload, which show what stands there and
+   * where a link leads. It is out of the call alone. The target of it is kept as `asCalled`, the rest is not stored.
+   */
+  forReader?: { target: JsonObject; text: string; startsByItself: boolean };
   runId: string;
   stepId: string;
   actionId?: string;
@@ -310,6 +333,8 @@ export interface Decision {
   own?: OwnOrder;
   /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
   isOrdered?: true;
+  /** Of a guarded act that asks: their order for it was read, so the bot may hear what stands there before they sign. */
+  hasOrder?: true;
   /**
    * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
    * closed (`asker`). They are asked which one in the chat, and on no card.
@@ -330,7 +355,7 @@ export interface Which {
  */
 export type OrderAnswer =
   /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
-  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'ordered'; message: string; figures?: string[]; textReceivers?: string[][] }
   | { answer: 'not'; which?: Which }
   | { answer: 'nobody could say' };
 export interface CameraOrder {
@@ -339,7 +364,8 @@ export interface CameraOrder {
   labels: Labels;
   part: string;
   name: string;
-  cameras: { part: string; name: string; room?: string; on: boolean }[];
+  /** `house`: the name of a house elsewhere. Without it a camera is in the house of the server. */
+  cameras: { part: string; name: string; room?: string; house?: string; on: boolean }[];
   question: string;
   keep: boolean;
 }
@@ -416,6 +442,7 @@ export class RefusedNow extends XinuError {
  * comes with the decision, from the reader, and never from the tool.
  */
 export function storedFacts(p: ProposedAction): StoredFacts {
+  const asCalled = p.forReader?.target ?? p.asCalled;
   return {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
     ...(p.address === undefined ? {} : { address: p.address }),
@@ -424,6 +451,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
+    ...(p.textGroup === undefined ? {} : { textGroup: p.textGroup }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
     ...(p.threadPeople === undefined ? {} : { threadPeople: p.threadPeople }),
     ...(p.destination === undefined ? {} : { destination: p.destination }),
@@ -454,6 +482,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.figures === undefined ? {} : { figures: p.figures }),
     ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
     ...(p.changed === undefined ? {} : { changed: p.changed }),
+    ...(p.paths === undefined ? {} : { paths: p.paths }),
+    ...(asCalled === undefined ? {} : { asCalled }),
   };
 }
 

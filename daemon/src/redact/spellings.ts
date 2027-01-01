@@ -157,6 +157,55 @@ function inOtherGroups(text: string, key: string): Place[] {
 const MOST_GROUPS = 60;
 
 /**
+ * Whether the text stops inside of the value: what is written next could make its last words the beginning of it. A word
+ * that the text ends with can still grow, so it is taken for one that fits.
+ */
+export function stopsIn(text: string, words: string): boolean {
+  if (words.trim() === '') return false;
+  if (stopsWordForWord(text, words)) return true;
+  if (!isMarked(words)) return false;
+  const key = keyOf(words);
+  return [...text.matchAll(startsOf(key.slice(0, 1)))].some(({ index }) => stopsInGroups(text, index, key));
+}
+
+/** The same for the words as they are. Letters are held for the same by the rule of `wordForWord`, so `ς` is a `σ` here too. */
+function stopsWordForWord(text: string, words: string): boolean {
+  // A sign that was cut in two at the end says nothing yet.
+  const said = flat(text).replace(/[\uD800-\uDBFF]$/, '');
+  const value = flat(words.trim());
+  const first = new RegExp(escaped(String.fromCodePoint(value.codePointAt(0) ?? 0)), 'giu');
+  first.lastIndex = Math.max(0, said.length - value.length);
+  return [...said.matchAll(first)].some(({ index }) => {
+    if (isInWord(said[index - 1], said[index])) return false;
+    // Of the value there is more behind it.
+    return new RegExp(`^${escaped(said.slice(index))}[^]`, 'iu').test(value);
+  });
+}
+const flat = (s: string): string => s.replaceAll(/\s+/g, ' ');
+
+/** The same for its groups from this place on, however they are set. */
+function stopsInGroups(text: string, from: number, key: string): boolean {
+  let said = '';
+  let end = from;
+  let groups = 0;
+  for (const a of atomsFrom(text, from)) {
+    if (groups > 0 && !JOINS.test(text.slice(end, a.start))) return false;
+    if (++groups > MOST_GROUPS) return false;
+    end = a.end;
+    if (text.length - end <= 1 && /^[ -]?$/.test(text.slice(end))) return true;
+    if (SIGNS.test(a.said)) {
+      if (said === '') return false;
+      continue;
+    }
+    said += a.said;
+    if (said.length >= key.length || !key.startsWith(said)) return false;
+  }
+  return said !== '' && JOIN_BEGUN.test(text.slice(end));
+}
+/** What can still become one of the `JOINS`. */
+const JOIN_BEGUN = /^(?:[ \t]*[-–_*#/·]?[ \t]*|, ?)$/;
+
+/**
  * Every place where the value stands, in any of its usual spellings. A value that can be an ordinary word is looked for
  * word for word, with any capitals: its letters in other groups are other words.
  */

@@ -4,6 +4,7 @@ import { Files } from '../../gateway/files.ts';
 import { orderKey } from '../../policy/standing-purge.ts';
 import { Visibility } from '../../gateway/private.ts';
 import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts';
+import { systemOfCursor } from '../../systems/book-labels.ts';
 import type { Reader } from '../types.ts';
 import { blobRef, homeRef, pathRef, pathsByRef, runOfPath } from './files.ts';
 import type { Digest } from './rows.ts';
@@ -71,6 +72,15 @@ const ofVersion = (table: string, key: string): Rule =>
        ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest WHERE x.${key} = ?`,
     'key',
   );
+/** An order or a price stands in the book of its system too, and is for nobody else, whoever made that version. */
+const inBook =
+  (table: string): Rule =>
+  (x, key, ref) => {
+    const row = x.row(`SELECT bot, slug FROM ${table} WHERE rowid = ?`, key);
+    if (row === undefined) return true;
+    const isTheirs = x.seen.system({ bot: String(row['bot']), slug: String(row['slug']) });
+    return isTheirs && ofVersion(table, 'rowid')(x, key, ref);
+  };
 /** `<source>:<item>`: where the item was given, and the item. */
 const taken = (key: string): { source: string; item: string } => {
   const at = key.lastIndexOf(':');
@@ -124,6 +134,11 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'apple:': ({ row, deviceId }) =>
       !!row("SELECT 1 FROM devices WHERE id=? AND is_owners=1 AND state='enrolled'", deviceId),
     wsh_: ofThread('SELECT thread_id FROM wishes WHERE id = ?'),
+    mtg_: ofThread('SELECT thread_id FROM meetings WHERE id = ?'),
+    'mtl:': (x, key) => {
+      const { source } = taken(key);
+      return source.startsWith('mtg_') && x.other(source);
+    },
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
     'clb:': EVERYONE,
     // The memory.
@@ -169,6 +184,14 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       const { source, item } = taken(key);
       return x.seen.vault(item) && (!RULES.has(startOf(source)) || x.other(source));
     },
+    'pay:': (x, key) => {
+      const purchase = x.row('SELECT item_id, run_id FROM purchases WHERE id = ?', key);
+      return (
+        purchase !== undefined &&
+        x.seen.vault(String(purchase['item_id'])) &&
+        x.seen.run(String(purchase['run_id']))
+      );
+    },
     /** Where a kept item was used: for whoever is told of the item and of the run. */
     'vlu:': (x, key) => {
       const use = x.row('SELECT item_id, run_id FROM vault_uses WHERE id = ?', key);
@@ -206,12 +229,16 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'vws:': ofThread('SELECT thread_id FROM views WHERE id = ?', 'key'),
     'vwe:': ofThread('SELECT thread_id FROM views WHERE id = ?', 'key'),
     // Work.
+    'biv:': ofThread(
+      "SELECT value ->> '$.thread' AS thread_id FROM meta WHERE key = 'bot_interview:' || ?",
+      'key',
+    ),
     lse_: ofRun('SELECT run_id FROM leases WHERE id = ?'),
     tsk_: belongs('SELECT root_run_id, thread_id FROM tasks WHERE id = ?', {
       ...{ root_run_id: 'runId', thread_id: 'threadId' },
     }),
-    trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
     ofr_: ofRun('SELECT run_id FROM task_offers WHERE id = ?'),
+    trn_: ofRun('SELECT run_id FROM task_runs WHERE id = ?'),
     'spc:': ofRun('SELECT run_id FROM site_pace WHERE rowid = ?', 'key'),
     'tgt:': belongs(
       "SELECT message_id FROM taught WHERE message_id || ':' || from_at = ?",
@@ -222,6 +249,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     /** `<errand>:<rev>:<field>` */
     'erl:': ofThread("SELECT thread_id FROM errands WHERE id = substr(?1, 1, instr(?1, ':') - 1)", 'key'),
     'aut:': automation,
+    'txo:': (x, key) =>
+      isIn(x, 'messageId', x.row('SELECT message_id FROM text_orders WHERE id = ?', key)?.['message_id']),
     'sto:': (x, key) => {
       const order = x.order(key);
       return (
@@ -247,8 +276,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       'key',
     ),
     'srn:': ofVersion('system_runs', 'occurrence_id'),
-    'sor:': ofVersion('system_orders', 'rowid'),
-    'smk:': ofVersion('system_marks', 'rowid'),
+    'sor:': inBook('system_orders'),
+    'smk:': inBook('system_marks'),
     'spg:': ofThread(
       `SELECT v.thread_id FROM system_pages x JOIN system_versions v
        ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest
@@ -288,6 +317,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     },
     // The house.
     'hse:': EVERYONE,
+    'hhm:': EVERYONE,
+    'hwt:': EVERYONE,
     rm_: EVERYONE,
     hl_: EVERYONE,
     'hdv:': EVERYONE,
@@ -311,6 +342,9 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'cur:': (x, key) => {
       const owner = /^(?:aut|sys):[^:]+/.exec(key)?.[0];
       if (owner !== undefined && !x.other(owner)) return false;
+      // A book on paper has no automation, and with its labels, or those of a step, the whole of it goes.
+      const system = systemOfCursor(key);
+      if (system !== null && !x.seen.system(system)) return false;
       const cards = [...key.matchAll(/crd_[0-9A-Z]{26}/g)];
       if (owner === undefined && cards.length === 0) return x.seen.all;
       return cards.every(([id]) => x.other(id));

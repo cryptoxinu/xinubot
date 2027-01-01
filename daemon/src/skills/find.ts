@@ -33,6 +33,18 @@ const NEARLY = 0.85;
 /** From here on a word is held to be the same or of one meaning. */
 const SURE = 0.6;
 
+/**
+ * The sites that the steps of a skill name. One is as good as the name of the skill: "check roomfinder". So a text that
+ * names one more is one that is used at more times, and no other word of the steps is (rule 36).
+ */
+export const sitesIn = (body: string): string[] => [
+  ...new Set(
+    [
+      ...body.slice(0, MAX_STEPS).matchAll(/(?<![\p{L}\d-])([\p{L}\d-]{4,63})\.[a-z]{2,24}(?![\p{L}\d])/giu),
+    ].map(([, site = '']) => site.toLowerCase()),
+  ),
+];
+
 /** Letters without marks, in small. An apostrophe parts no word. */
 export const plain = (text: string): string =>
   text
@@ -132,7 +144,7 @@ class Words {
   readonly #meanings = new Map<number, number>();
   readonly #subjects = new Map<number, number>();
 
-  /** `steps`: the words of the steps count as they are; what they are near to says little of the whole skill. */
+  /** `steps`: the words of the steps count as they are; what they are near to says little of a skill. */
   take(text: string, weight: number, steps = false): void {
     const more = <K>(all: Map<K, number>, k: K): void => void all.set(k, Math.max(all.get(k) ?? 0, weight));
     for (const w of wordsIn(text)) {
@@ -180,6 +192,8 @@ interface Known {
   when: Word[][];
   against: Word[][];
   all: Words;
+  /** The steps of one that a bot can change. They only part skills that are as good as each other by all the rest. */
+  steps: Words;
   /** The subject itself: in "not when I only ask when a flight leaves", "flight" says nothing against. */
   called: Words;
   notFor: Words | null;
@@ -188,23 +202,23 @@ const known = new WeakMap<About, Known>();
 function knownOf({ name, about }: Findable): Known {
   const there = known.get(about);
   if (there?.name === name) return there;
-  const [all, called, notFor] = [new Words(), new Words(), new Words()];
+  const [all, steps, called, notFor] = [new Words(), new Words(), new Words(), new Words()];
   for (const text of [name.replaceAll('-', ' '), about.title]) {
     all.take(text, WEIGHT.name);
     called.take(text, WEIGHT.name);
   }
   for (const text of about.when) all.take(text, WEIGHT.when);
   all.take(about.description, WEIGHT.description);
-  const steps = about.body.slice(0, MAX_STEPS);
-  // A site that the steps name is as good as the name of the skill: "check roomfinder".
-  for (const [, site = ''] of steps.matchAll(
-    /(?<![\p{L}\d-])([\p{L}\d-]{4,63})\.[a-z]{2,24}(?![\p{L}\d])/giu,
-  ))
-    all.take(site, WEIGHT.site);
-  all.take(steps, WEIGHT.body, true);
+  for (const site of sitesIn(about.body)) all.take(site, WEIGHT.site);
+  const text = about.body.slice(0, MAX_STEPS);
+  if (about.isFixed === true) all.take(text, WEIGHT.body, true);
+  else steps.take(text, 1, true);
   for (const text of about.notFor) notFor.take(text, WEIGHT.when);
   const [when, against] = [about.when.map(wordsIn), about.notFor.map(wordsIn)];
-  const made: Known = { name, when, against, all, called, notFor: about.notFor.length === 0 ? null : notFor };
+  const made: Known = {
+    ...{ name, when, against, all, steps, called },
+    notFor: about.notFor.length === 0 ? null : notFor,
+  };
   known.set(about, made);
   return made;
 }
@@ -268,6 +282,7 @@ export function findSkills(said: string, skills: readonly Findable[], near: Near
   const byWords = best(
     scores.map((s, i) => ((near?.skills[i] ?? null) === null ? s : 0)),
     skills,
+    text,
   );
   return [...(first === undefined ? [] : [first]), ...byWords, ...second]
     .slice(0, MOST)
@@ -295,13 +310,19 @@ export function closest(
     .map(({ name }) => name);
 }
 
-/** Those with enough of the words, the best first. */
-function best(scores: readonly number[], skills: readonly Findable[]): number[] {
+/** Those with enough of the words, the best first. Of two that are as good, the one whose steps have more of them. */
+function best(scores: readonly number[], skills: readonly Findable[], said: string): number[] {
   const nameOf = (i: number): string => skills[i]?.name ?? '';
+  const words = wordsIn(said);
+  const inSteps = (s: Findable | undefined): number =>
+    s === undefined
+      ? 0
+      : words.reduce((all, w) => all + (weak.has(w.stem) ? 0 : knownOf(s).steps.match(w)), 0);
   const found = scores
     .map((score, i) => ({ score, i }))
     .filter(({ score }) => score >= ENOUGH)
-    .sort((a, b) => b.score - a.score || (nameOf(a.i) < nameOf(b.i) ? -1 : 1));
+    .map((f) => ({ ...f, steps: inSteps(skills[f.i]) }))
+    .sort((a, b) => b.score - a.score || b.steps - a.steps || (nameOf(a.i) < nameOf(b.i) ? -1 : 1));
   const top = found[0]?.score ?? 0;
   return found.filter((f) => f.score >= top * NEARLY).map((f) => f.i);
 }

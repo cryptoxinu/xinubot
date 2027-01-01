@@ -10,7 +10,9 @@
       let (output, audio) = (FakeSpeechOutput(), FakeAudio())
       return TalkGear(
         input: FakeSpeechInput([TranscriptUpdate(stable: words, tentative: "")]), output: output,
-        voices: output, audio: audio, microphone: audio, openSettings: {})
+        voices: output, audio: audio, microphone: audio, openSettings: {},
+        live: LiveGear(
+          input: FakeSpeechInput([TranscriptUpdate(stable: words, tentative: "")]), output: output))
     }
   }
 #endif

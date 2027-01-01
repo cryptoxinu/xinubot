@@ -4,6 +4,7 @@ import {
   mayHear,
   showsAutomationLimit,
   showsFileOf,
+  showsSystem,
 } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
@@ -200,6 +201,11 @@ export class Visibility {
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
+  }
+
+  /** What a system keeps beside its rows: the states of its steps, its books on paper and the labels of both. */
+  system(s: { bot: string; slug: string }): boolean {
+    return this.all || showsSystem(this.#r, s, this.#deviceId);
   }
 
   /** The limit of an automation or of a mandate, by the scope in which it is told: that names it, and in no talk. */

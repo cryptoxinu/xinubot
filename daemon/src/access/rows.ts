@@ -3,6 +3,7 @@ import { CALLS } from '../calls/open.ts';
 import { MAC_HANDS } from '../desk/hands-open.ts';
 import { WORK } from '../desk/work-open.ts';
 import { FORMS } from '../errands/open.ts';
+import { LENT } from '../lent/open.ts';
 import type { Manifest, NeverRow, OnRow, RowEffect, RowReach } from './manifest.ts';
 
 const op = (
@@ -45,6 +46,19 @@ export const HANDS_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
   ],
   never: ['open', 'act'].map((x) => ({ what: `computer.${x}`, rule: 'R-681' })),
 };
+/** Of a further Mac that is lent for one work: the owner's order for it is one sheet, and a step goes by what it does (R-730). */
+export const LENT_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
+  on: [
+    op('other_mac.macs', 'other_mac.macs', 'read', 'L30'),
+    op('other_mac.see', 'other_mac.see', 'read', 'L30'),
+    op('other_mac.programs', 'other_mac.programs', 'read', 'L30'),
+    op('other_mac.run', 'other_mac.run', 'internal_write', 'L30'),
+    op('other_mac.job', 'other_mac.job', 'by_call', 'L30'),
+    op('other_mac.stop', 'other_mac.stop', 'read', 'L30'),
+  ],
+  never: ['lend', 'open', 'act'].map((x) => ({ what: `other_mac.${x}`, rule: 'R-730' })),
+};
+const { on: LENT_ROWS, never: LENT_NEVER } = LENT.open ? LENT_MANIFEST : { on: [], never: [] };
 const { on: HANDS_ROWS, never: HANDS_NEVER } = MAC_HANDS.open ? HANDS_MANIFEST : { on: [], never: [] };
 /** Of the work in the bot's own Mac. What opens a project to the internet, or puts something private there, asks once (R-682). */
 export const WORK_MANIFEST: Pick<Manifest, 'on'> = {
@@ -121,6 +135,11 @@ const ON: OnRow[] = [
   op('filejobs.status', 'file_job.status', 'read', 'L50a'),
   op('filejobs.cancel', 'file_job.cancel', 'internal_write', 'L50a'),
   op('filejobs.save', 'file_job.save', 'by_call', 'L50a'),
+  op('meetings.list', 'meeting.list', 'read', 'W8'),
+  op('meetings.read', 'meeting.read', 'read', 'W8'),
+  op('meetings.start', 'meeting.start', 'internal_write', 'W8'),
+  op('meetings.stop', 'meeting.stop', 'internal_write', 'W8'),
+  op('meetings.write_up', 'meeting.write_up', 'internal_write', 'W8'),
   op('compose.start', 'document.start', 'internal_write', 'L51a'),
   op('compose.write', 'document.write', 'internal_write', 'L51a'),
   op('compose.set_field', 'document.set_field', 'internal_write', 'L51a'),
@@ -184,6 +203,7 @@ const ON: OnRow[] = [
   op('find.hand_over', 'find_file.hand_over', 'internal_write', 'L47a'),
   op('mail.label', 'mail.label', 'external_effect', 'L20b'),
   op('mail.archive', 'mail.archive', 'external_effect', 'L20b'),
+  op('mail.trash', 'mail.trash', 'external_effect', 'L20b'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.close', 'skill.close', 'internal_write', 'L89b'),
@@ -202,6 +222,7 @@ const ON: OnRow[] = [
   op('bots.propose', 'bot_admin.propose_edit', 'internal_write', 'L11'),
   op('bots.picture', 'bot_admin.set_picture', 'internal_write', 'W48'),
   op('bots.export', 'bot_admin.export', 'internal_write', 'L11'),
+  op('bots.take_task', 'bot_admin.take_task', 'internal_write', 'L89c'),
   op('bots.bring_over', 'bot_admin.bring_over', 'internal_write', 'L27b'),
   op('bots.design', 'bot_admin.design', 'internal_write', 'L27b'),
   op('memory.search', 'memory.search', 'read', 'L12'),
@@ -218,6 +239,7 @@ const ON: OnRow[] = [
   op('wiki.add', 'wiki.add', 'internal_write', 'L38b'),
   op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
   op('vault.find', 'vault.find', 'read', 'L82b'),
+  op('vault.show', 'vault.show', 'internal_write', 'L84a'),
   op('connections.state', 'connections.state', 'read', 'L36d'),
   op('connections.offer', 'connections.offer', 'internal_write', 'L36d'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
@@ -239,6 +261,7 @@ const ON: OnRow[] = [
   ...FORM_ROWS,
   ...CALL_ROWS,
   ...HANDS_ROWS,
+  ...LENT_ROWS,
   ...WORK_ROWS,
   ...ANSWER_ROWS,
   op('trackers.link', 'tracker.link', 'internal_write', 'L94'),
@@ -290,6 +313,9 @@ const NEVER: NeverRow[] = [
   // Each login, card and paper in the vault has its own choice, and full access leaves it as it is.
   { what: 'vault', rule: 'R-195' },
   { what: 'vault.use', rule: 'R-195' },
+  { what: 'vault.read', rule: 'R-195' },
+  // A card pays by its own choice and its own limit, and by nothing else.
+  { what: 'buy.checkout', rule: 'R-706' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.
@@ -326,6 +352,7 @@ const NEVER: NeverRow[] = [
   { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
   ...HANDS_NEVER,
+  ...LENT_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },

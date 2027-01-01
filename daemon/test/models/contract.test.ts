@@ -67,6 +67,20 @@ const calls = (events: ModelEvent[]) => events.filter((e) => e.type === 'tool_ca
 const body = (lab: Lab, n: number): JsonObject =>
   JSON.parse(lab.server.calls()[n]?.body ?? '{}') as JsonObject;
 
+test('contract.usage: a silent Anthropic turn pays only for the prompt', async (t) => {
+  const lab = await route(t, 'anthropic', [
+    { events: [{ text: '' }, { usage: { input: 123, output: 0 } }, { stop: 'end' }] },
+  ]);
+  const events = await lab.ask({ chain: MAIN });
+  const bill = events.find((e) => e.type === 'usage');
+  assert.deepEqual(
+    [textOf(events), bill?.estimated, bill?.usage.output, bill?.costMicro],
+    ['', false, 0, 246],
+  );
+  lab.script.check();
+  lab.gate.check();
+});
+
 for (const wire of WIRES) {
   test(`contract.streaming: ${wire}`, async (t) => {
     const turns: Turn[] = [{ events: [{ text: 'Ein Gruß, 你好, in pieces', chunks: 4 }, { stop: 'end' }] }];

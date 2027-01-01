@@ -112,7 +112,7 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
     if !isWayBack {
       add(
         "pencil",
-        "What you changed by hand in the files of your bots, and had not said yes to yet, is not in a backup."
+        "What you changed by hand in the files of your bots, or put there, may not be in a backup until you have said yes to it."
       )
     }
     return lines

@@ -96,3 +96,23 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
     ...{ replaced: null, together },
   };
 }
+
+/** Sharing gives other bots a capability. Only the immediately preceding exchange can supply "this". */
+export function justDiscussed(r: Reader, threadId: string, bot: string, messageId: string): string | null {
+  const prior = r
+    .prepare(
+      `SELECT run_id FROM messages WHERE thread_id=?1 AND role='owner'
+      AND n < (SELECT n FROM messages WHERE thread_id=?1 AND id=?2) ORDER BY n DESC LIMIT 1`,
+    )
+    .get([threadId, messageId])?.['run_id'];
+  if (typeof prior !== 'string') return null;
+  const tasks = r
+    .prepare(
+      `SELECT task FROM task_runs WHERE run_id=?1 AND bot=?2
+     UNION SELECT b.value ->> 'task' AS task FROM messages m, json_each(m.blocks) b
+     WHERE m.run_id=?1 AND m.role='bot' AND b.value ->> 'type'='receipt'`,
+    )
+    .all([prior, bot]);
+  const task = tasks[0]?.['task'];
+  return tasks.length === 1 && typeof task === 'string' ? task : null;
+}

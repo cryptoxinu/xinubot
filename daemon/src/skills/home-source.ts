@@ -17,32 +17,21 @@ export const isBroken = (x: Found): x is BrokenSkill => 'problem' in x;
  * The skills in `home/`: those of one bot, or those that all bots share. It reads what is in force, so an edit on the
  * disk counts once its proposal is accepted, and a change taken back is taken back here too.
  */
-export class HomeSkills implements SkillSource {
+export class HomeIndex {
   readonly origin: 'bot' | 'shared';
   readonly #home: () => HomeRepo;
-  readonly #store: () => Store;
+
   /** By folder. What is in it is read anew when a file or its origin has changed. */
   readonly #known = new Map<string, { as: string; found: Found }>();
   readonly #foreign = new Map<string, { last: string; is: boolean }>();
 
-  constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo; store: () => Store }) {
+  constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo }) {
     this.origin = origin;
     this.#home = o.home;
-    this.#store = o.store;
   }
 
   folder(bot: string): string {
     return this.origin === 'bot' ? `bots/${bot}/skills` : 'skills';
-  }
-
-  list(bot: string): Promise<ListedSkill[]> {
-    return Promise.try(() => this.#now(bot).filter((x): x is ListedSkill => !isBroken(x)));
-  }
-  broken(bot: string): Promise<BrokenSkill[]> {
-    return Promise.try(() => this.#now(bot).filter(isBroken));
-  }
-  #now(bot: string): Found[] {
-    return this.#store().readTx((r) => this.in(r, bot, this.#home().view(r), settingsOf(r)));
   }
 
   /** What there is in one state of `home/`, as a part of the caller's transaction. */
@@ -65,7 +54,9 @@ export class HomeSkills implements SkillSource {
         const found = this.#kept(folder, [foreign, files], () =>
           this.#read(view, { name, folder, bot, paths, foreign }),
         );
-        if (!foreign || isBroken(found) || !isVouched(found, settings)) return found;
+        if (!foreign || isBroken(found)) return found;
+        if (!isVouched(found, settings))
+          return paths.includes(folder + '/task.json') ? { ...found, off: true } : found;
         return this.#kept(`${folder} vouched`, [found.digest], () =>
           this.#read(view, { name, folder, bot, paths, foreign: false }),
         );
@@ -105,6 +96,25 @@ export class HomeSkills implements SkillSource {
       const spaces = spacesOfSkillText(view.read(`${o.folder}/${SKILL_FILE}`));
       return { qualifiedName: `${this.origin}:${o.name}`, problem: e.message, spaces };
     }
+  }
+}
+
+export class HomeSkills extends HomeIndex implements SkillSource {
+  readonly #store: () => Store;
+  readonly #home: () => HomeRepo;
+  constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo; store: () => Store }) {
+    super(origin, o);
+    this.#store = o.store;
+    this.#home = o.home;
+  }
+  list(bot: string): Promise<ListedSkill[]> {
+    return Promise.try(() => this.#now(bot).filter((x): x is ListedSkill => !isBroken(x)));
+  }
+  broken(bot: string): Promise<BrokenSkill[]> {
+    return Promise.try(() => this.#now(bot).filter(isBroken));
+  }
+  #now(bot: string): Found[] {
+    return this.#store().readTx((r) => this.in(r, bot, this.#home().view(r), settingsOf(r)));
   }
 
   read(ref: ListedSkill, bot: string): Promise<SkillFiles> {

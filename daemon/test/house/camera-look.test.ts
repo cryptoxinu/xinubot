@@ -28,6 +28,7 @@ async function lab(t: TestContext, o: { two?: boolean; onRead?: () => void } = {
       if (o.two) d.has(3, { ...PORCH, name: 'Garden camera' });
       d.has(2, { name: 'Front door', kind: 'lock', told: { lock: 'locked' } });
     },
+    undefined,
     (q) =>
       Promise.try((): OwnerRead => {
         const current = q.said.at(-1) ?? assert.fail('nothing to read');

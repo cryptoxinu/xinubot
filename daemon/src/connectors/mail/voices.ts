@@ -306,7 +306,9 @@ function within(texts: readonly string[], most: number): string {
 }
 
 /** Makes the target of a mail out of what the owner and code have chosen. Nothing here can send it. */
-export const mailTargets = (p: VoiceParts): Required<Omit<TargetBuilder, 'nameOf' | 'known'>> => ({
+export const mailTargets = (
+  p: VoiceParts,
+): Required<Omit<TargetBuilder, 'nameOf' | 'known' | 'resolved'>> => ({
   channel: 'mail',
   fits: (handle: string): boolean => parseHandle('email', handle) !== null,
   async build(

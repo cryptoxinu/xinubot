@@ -98,6 +98,8 @@ test('learned.file: a file of steps is known by its place in the folder of a tas
   assert.ok(isLearned(path));
   assert.equal(siteOfFile(path), 'farefinch.example:8443');
   assert.ok(!isLearned('bots/primary/skills/trip-search/task.json'));
+  assert.ok(isLearned('skills/trip-search/sites/farefinch.example.json'), 'of a task that all bots have');
+  assert.ok(!isLearned('skills/trip-search/task.json') && !isLearned('notes/skills/a/sites/b.json'));
 });
 
 const row = (total: string, more: Record<string, string> = {}) => ({

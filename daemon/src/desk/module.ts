@@ -11,7 +11,6 @@ import type { DaemonModule, Host } from '../host.ts';
 import { registerFacts } from '../policy/index.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { callParts } from '../tasks/teach/call-parts.ts';
 import { COMPUTER_TOOL, computerTool } from '../tools/computer/computer.ts';
 import { TERMS, ask, isAsked } from './ask.ts';
 import { GuestFiles } from './files.ts';
@@ -23,7 +22,7 @@ import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
-import { pressReader } from './presses.ts';
+import { hostPressReader } from './presses.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
@@ -223,17 +222,7 @@ export function macModule(o: {
       if (areOpen) {
         registerFacts(COMPUTER_TOOL, '*', []);
         h.extend('leases', (l) => l.onExpire('vm', ({ id }) => Promise.try(() => hands.end(id))));
-        const reads = pressReader(callParts(h, 'background'), async (blob) => {
-          const pictures = h.optional('pictures');
-          if (pictures === null) return undefined;
-          try {
-            return (await pictures.modelCopy(blob)).blob;
-          } catch (error) {
-            if (!(error instanceof XinuError)) throw error;
-            h.log.info('desk.unread_picture', { code: error.code });
-            return undefined;
-          }
-        });
+        const reads = hostPressReader(h);
         h.extend('toolRegistry', (r) =>
           r.register(
             computerTool({

@@ -16,13 +16,14 @@ const noButton = (): XinuError => new XinuError('unsupported', 'this notice has 
 /** In `wire`: the tool, and what the buttons of its notices do. */
 export function wireSystemTool(
   h: Host,
-  o: Pick<SystemToolParts, 'systems' | 'runner' | 'start' | 'views'>,
+  o: Pick<SystemToolParts, 'systems' | 'runner' | 'start' | 'views' | 'gather'>,
 ): { onKeep: NoticeAct; onUndo: NoticeAct; onGoOn: NoticeAct } {
   const { systems } = o;
   const p: SystemToolParts = {
     ...{ ...o, labels: () => h.port('labels'), policy: () => h.port('policy') },
     ...{ addresses: () => h.optional('addressRecord'), robots: () => h.optional('robots') },
     fetchPage: () => h.optional('fetchPage'),
+    ...{ trackers: () => h.optional('trackers'), packages: () => h.optional('packageFetcher') },
   };
   h.extend('toolRegistry', (r) => r.register(systemTool(p)));
   registerFacts(SYSTEM_TOOL, '*', []);

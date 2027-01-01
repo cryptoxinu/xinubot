@@ -160,6 +160,14 @@ function ownersOfFile(r: Reader, path: string, before: boolean): unknown[] {
  */
 export const showsFileOf = (r: Reader, path: string, deviceId: string, { before = false } = {}): boolean =>
   ownersOfFile(r, path, before).every((owner) => owner === null || owner === deviceId);
+/**
+ * Whether this device may have what a system keeps, as it is and as it was. Of one that nobody has written down it cannot be
+ * said for whom it was, so it is kept from every device.
+ */
+export function showsSystem(r: Reader, s: { bot: string; slug: string }, deviceId: string): boolean {
+  const owners = ownersOfFile(r, `bots/${s.bot}/systems/${s.slug}`, true);
+  return owners.length > 0 && owners.every((owner) => owner === null || owner === deviceId);
+}
 /** Whether whoever reads along there may hear of this file of `home/`, by the automation or the system that it belongs to. */
 export const mayHearFile = (r: Reader, there: Audience, path: string): boolean =>
   mayHear(there, audienceOf(ownersOfFile(r, path, false)));

@@ -20,7 +20,7 @@ import type {
   VaultSealed,
   VaultSettleParams,
   VaultSettled,
-  VaultSignedScope,
+  VaultScope,
   VaultWrap,
 } from '@xinu/proto';
 import { keyIdOf, newKey } from '@xinu/proto/keys';
@@ -232,7 +232,7 @@ export class FakeVault {
   readonly releases = new FakeReleases({
     chosen: (item) => {
       const { body, ...its } = this.chosen.get(item) ?? { choice: 'ask' as const };
-      return { ...its, ...(body === undefined ? {} : { scope: JSON.parse(body) as VaultSignedScope }) };
+      return { ...its, ...(body === undefined ? {} : { scope: JSON.parse(body) as VaultScope }) };
     },
     byHost: (e, by) => this.#open(e, by).fields,
     byKey: (e, key) => fieldsIn(e, Buffer.from(key, 'base64url')),

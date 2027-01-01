@@ -141,6 +141,21 @@ import XinuVerify
     await workspace.close()
   }
 
+  /// L83: the sheet offers this sum rounded up to the next ten, three times that a month, and this shop alone.
+  @Test func theFirstPurchaseOffersItsLimit() throws {
+    func limit(_ total: Int, _ currency: String = "EUR") -> CardLimit? {
+      CardLimit(
+        for: Payment(intent: "cart-1", total: total, currency: currency), at: "https://shop.example"
+      )
+    }
+    let shops = ["https://shop.example"]
+    #expect(
+      limit(1840) == CardLimit(perPurchase: 2000, perMonth: 6000, currency: "EUR", shops: shops))
+    #expect(limit(2000)?.perPurchase == 2000)
+    #expect(limit(1841, "JPY")?.perPurchase == 1850)
+    #expect(limit(0) == nil)
+  }
+
   /// "Always at" its place under the same face, for the bots and the places that the item has.
   @Test func alwaysIsSignedWithTheSameFace() async throws {
     let (device, workspace) = try await open()

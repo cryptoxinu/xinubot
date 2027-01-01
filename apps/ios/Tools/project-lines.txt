@@ -24,6 +24,7 @@ remoteInfo = XinuPhone;
 remoteInfo = XinuNotices;
 remoteInfo = XinuShare;
 remoteInfo = XinuWidgets;
+remoteInfo = XinuWatch;
 /* End PBXContainerItemProxy section */
 /* Begin PBXCopyFilesBuildPhase section */
 isa = PBXCopyFilesBuildPhase;
@@ -34,6 +35,9 @@ files = (
 ID,
 );
 name = "Embed Foundation Extensions";
+dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+dstSubfolderSpec = 16;
+name = "Embed Watch Content";
 runOnlyForDeploymentPostprocessing = 0;
 /* End PBXCopyFilesBuildPhase section */
 /* Begin PBXFileReference section */
@@ -55,7 +59,10 @@ ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path 
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path = ../shared/Packages/XinuCards; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuRooms; path = ../shared/Packages/XinuRooms; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSpeech; path = ../shared/Packages/XinuSpeech; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuWrist; path = ../shared/Packages/XinuWrist; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 /* Begin PBXFrameworksBuildPhase section */
 isa = PBXFrameworksBuildPhase;
@@ -88,6 +95,8 @@ name = XinuShare;
 productName = XinuShare;
 name = XinuWidgets;
 productName = XinuWidgets;
+name = XinuWatch;
+productName = XinuWatch;
 productType = "com.apple.product-type.app-extension";
 name = XinuPhoneTests;
 productName = XinuPhoneTests;
@@ -154,6 +163,13 @@ CODE_SIGN_ENTITLEMENTS = Config/XinuWidgets.entitlements;
 INFOPLIST_FILE = "Config/XinuWidgets-Info.plist";
 PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WIDGETS_ID)";
 PRODUCT_NAME = XinuWidgets;
+INFOPLIST_FILE = "Config/XinuWatch-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WATCH_ID)";
+PRODUCT_NAME = XinuWatch;
+"PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*]" = "$(XINU_WATCH_PROFILE)";
+SDKROOT = watchos;
+TARGETED_DEVICE_FAMILY = 4;
+WATCHOS_DEPLOYMENT_TARGET = 27.0;
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_WIDGETS_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_SHARE_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_NOTICES_PROFILE)";
@@ -164,6 +180,7 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 CODE_SIGN_ENTITLEMENTS = Config/XinuPhone.entitlements;
 CODE_SIGN_IDENTITY = "iPhone Developer";
 INFOPLIST_FILE = "Config/XinuPhone-Info.plist";
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = YES;
 INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots and the pictures that you give them.";
 INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.";
@@ -265,6 +282,7 @@ relativePath = ../shared/Packages/XinuCards;
 relativePath = ../shared/Packages/XinuRooms;
 relativePath = ../shared/Packages/XinuLink;
 relativePath = ../shared/Packages/XinuSpeech;
+relativePath = ../shared/Packages/XinuWrist;
 relativePath = Packages/XinuShared;
 /* End XCLocalSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
@@ -282,6 +300,7 @@ productName = XinuShared;
 productName = XinuFeatures;
 productName = XinuSpeech;
 productName = XinuSpeechSystem;
+productName = XinuWrist;
 /* End XCSwiftPackageProductDependency section */
 rootObject = ID;
 }
@@ -406,6 +425,8 @@ revealArchiveInOrganizer = "YES">
 # Without it the phone sets no alarm for a reminder that the owner wants to hear as one. It is no entitlement (CHANGES 1328).
 <key>NSAlarmKitUsageDescription</key>
 <string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
+<key>NSBonjourServices</key>
+<string>_xinu-link._udp</string>
 <key>BGTaskSchedulerPermittedIdentifiers</key>
 <string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
 <key>XinuMadeAt</key>
@@ -449,6 +470,12 @@ revealArchiveInOrganizer = "YES">
 <key>NSSupportsLiveActivities</key>
 <key>NSAlarmKitUsageDescription</key>
 <string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
+
+# Config/XinuWatch-Info.plist, and that the phone has it
+<key>WKApplication</key>
+<key>WKCompanionAppBundleIdentifier</key>
+<string>$(XINU_PHONE_ID)</string>
+<key>XinuHasWatch</key>
 
 # Config/*.entitlements
 <key>aps-environment</key>

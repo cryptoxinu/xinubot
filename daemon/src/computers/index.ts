@@ -2,8 +2,8 @@ import type { ComputerInfo as ComputerView, RunStateChanged, StepProgress } from
 import { ACTIVE } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { EventRow, Tx } from '../store/index.ts';
-import { Computer, type ComputerParts } from './computer.ts';
-import { type ComputerRow, allRows, fresh, writeRow } from './rows.ts';
+import { Computer, type ComputerParts, helped } from './computer.ts';
+import { type ComputerRow, allRows, dropRow, fresh, readRow, writeRow } from './rows.ts';
 import type { ComputerId, ComputerSource, ComputerTab } from './types.ts';
 
 export type { AskBack } from './computer.ts';
@@ -74,6 +74,36 @@ export class Computers implements ComputerHolds {
   close(): void {
     this.#undo?.();
     for (const c of this.#open.values()) c.close();
+  }
+
+  /**
+   * It is there no more and never comes again, such as a Mac that was lent for one work. Nobody can give it back, so whoever
+   * stood still because of it goes on, and nobody is asked for a hand in it.
+   */
+  gone(id: ComputerId): void {
+    const { store, signals } = this.#p;
+    this.#open.get(id)?.close();
+    this.#open.delete(id);
+    this.#stored?.delete(id);
+    store().tx((t) => {
+      helped(t, id, 'superseded');
+      const row = readRow(t, id);
+      if (row === null) return;
+      const isActive = (run: string): boolean =>
+        t
+          .prepare('SELECT 1 FROM runs WHERE id = ? AND state IN (SELECT value FROM json_each(?))')
+          .get([run, JSON.stringify(ACTIVE)]) !== undefined;
+      for (const run of row.runs) if (isActive(run)) signals().handedBack(t, run);
+      dropRow(t, id);
+    });
+  }
+  /** The owner has helped at the computer itself, and not in the view. */
+  helped(id: ComputerId): void {
+    this.#p.store().tx((t) => helped(t, id));
+  }
+  /** Those of which something is written down, by the beginning of their names. */
+  written(r: Reader, prefix: string): ComputerId[] {
+    return allRows(r).flatMap(([id]) => (id.startsWith(prefix) ? [id] : []));
   }
 
   // -- Which there are

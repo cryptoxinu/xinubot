@@ -852,7 +852,7 @@
       }
     },
     "SecretFormCard": {
-      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did.",
+      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. `once`: the company whose page shows the owner what they type here. `GET /secrets/once/{id}` with this card's id names the page. What they type goes to the program that waits for it, by `POST /secrets/once/{id}`, and is kept nowhere; `given` says that it did. `keeps`: it is instead the key of a system for the site that `once` names. The helper keeps it for the requests of that system to that site alone, there is no page, and no bot, code or model has it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["itemKind", "fields", "why"],
@@ -868,7 +868,8 @@
         "outside": { "type": "boolean" },
         "saved": { "$ref": "entities.json#/$defs/VaultChip" },
         "once": { "type": "string", "maxLength": 40 },
-        "given": { "type": "boolean" }
+        "given": { "type": "boolean" },
+        "keeps": { "type": "boolean" }
       }
     },
     "NoticeOther": {
@@ -925,7 +926,7 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38).",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
@@ -941,7 +942,10 @@
             "host_restart",
             "lost_device",
             "vault_turn_on",
+            "vault_photo",
+            "vault_sent",
             "vault_unseen",
+            "vault_item",
             "closed_requests",
             "attempts",
             "routines",
@@ -1148,17 +1152,29 @@
       }
     },
     "HouseAsk": {
-      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. sign: the one part, after the signature of the owner for this one act (house_act), and no is the main button unless the owner ordered this act in their own words. house: the sentence in message can be meant in more than one of homes. steps, when it is more than one thing: what is done, in this order, instead of set.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "parts", "set"],
       "properties": {
-        "kind": { "type": "string", "enum": ["which", "do", "sign"] },
+        "kind": { "type": "string", "enum": ["which", "do", "sign", "house"] },
+        "message": { "$ref": "common.json#/$defs/MessageId" },
+        "homes": { "type": "array", "items": { "$ref": "#/$defs/HouseAskHome" }, "maxItems": 4 },
         "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
         "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
         "words": { "type": "string", "maxLength": 40 },
         "ordered": { "type": "boolean" },
         "steps": { "type": "array", "items": { "$ref": "#/$defs/HouseAskStep" }, "maxItems": 20 }
+      }
+    },
+    "HouseAskHome": {
+      "description": "Without a home it is the house of the server.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "home": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 40 }
       }
     },
     "HouseAskStep": {
@@ -1173,7 +1189,7 @@
       }
     },
     "HouseCard": {
-      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.",
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: house, home}, without home for the house of the server; {action: do}; {action: no}. An ask of the kind sign is answered with no, or by POST /house/act/signed with the card.",
       "type": "object",
       "additionalProperties": false,
       "required": ["line", "parts"],

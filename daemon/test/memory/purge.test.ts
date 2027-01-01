@@ -15,6 +15,7 @@ import { type TestContext, test } from 'node:test';
 import type { ActionState, MessageBlock } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { earlierCopies } from '../../src/policy/duplicates.ts';
+import type { Backups } from '../../src/backup/jobs.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { checkpointsWith } from '../../src/memory/purge/files.ts';
 import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
@@ -44,9 +45,14 @@ interface Lab {
   message: string;
 }
 /** The owner said it, a row was kept from it, another chat was told of it, and a note holds it too. */
-async function told(t: TestContext): Promise<Lab> {
+async function told(t: TestContext, olderSets?: () => ReturnType<Backups['olderSets']>): Promise<Lab> {
   const ledger = new FakeLedger();
-  const x = await memoryStart(t, { extend: ledger.extend });
+  const x = await memoryStart(t, {
+    extend(h) {
+      ledger.extend(h);
+      if (olderSets !== undefined) h.provide('backupService', { olderSets } as unknown as Backups);
+    },
+  });
   x.writer = (said) =>
     said.includes('quokkatown')
       ? [item({ subject: 'Orla Quist', predicate: 'rents', value: 'boathouse at quokkatown' })]
@@ -97,6 +103,35 @@ const health = (x: MemoryTest): string =>
   );
 const notice = (x: MemoryTest): string =>
   JSON.stringify(x.openCards('notice').find((c) => c.body['code'] === 'purge_done')?.body['text']);
+
+test('purge.older_sets: the last card says how many older backups may hold it, and from which day they go (ME-11)', async (t) => {
+  const day = Date.UTC(2026, 0, 20, 12);
+  const cases: [() => ReturnType<Backups['olderSets']>, RegExp | null][] = [
+    [
+      () => ({ count: 3, deleteBy: day, waitsForNewSet: true }),
+      /In all, 3 older backups wait to be deleted, for this purge or an earlier one, and may still hold it\. They go once a newer backup is made and checked, the first of them not before 20 January\./,
+    ],
+    [
+      () => ({ count: 1, deleteBy: day, waitsForNewSet: false }),
+      /1 older backup waits to be deleted, for this purge or an earlier one, and may still hold it\. It goes once a newer backup is made and checked, not before 20 January\./,
+    ],
+    [() => ({ count: 0, deleteBy: null, waitsForNewSet: false }), null],
+    // What nobody can tell keeps no purge from its end.
+    [
+      () => {
+        throw new Error('the index of the backups cannot be read');
+      },
+      null,
+    ],
+  ];
+  for (const [i, [olderSets, says]] of cases.entries())
+    await t.test(String(i), async (t) => {
+      const { x, fact } = await told(t, olderSets);
+      await purge(x, [fact]);
+      if (says === null) assert.doesNotMatch(notice(x), /older backup/);
+      else assert.match(notice(x), says);
+    });
+});
 
 test('purge.card: other places are listed, and only those go that were ticked', async (t) => {
   const { x, fact, message } = await told(t);

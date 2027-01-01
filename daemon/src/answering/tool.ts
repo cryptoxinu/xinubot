@@ -247,8 +247,8 @@ export function answeringTool(o: AnsweringParts): Tool {
     notYet: {
       channel: {
         ...{ kind: 'not_built', lane: 'L42d' },
-        what: 'I cannot answer there by myself yet.',
-        nearest: 'I can draft an answer for you to look at.',
+        what: 'I cannot answer there by myself: nothing here both reads and writes in conversations of that account.',
+        nearest: 'I can give you the text here to copy.',
       },
     },
     run(op, args, ctx) {

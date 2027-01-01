@@ -231,6 +231,24 @@ private let older = "20261223T033000Z-e7-s1100"
     await #expect(throws: HelperFailure.self) { try await there.begin(params) }
   }
 
+  /// The clock was right when the copy was opened, and was set back before it goes in place.
+  @Test func aClockThatWasSetBackIsNamed() async throws {
+    let was = bytes
+    let at = try #require(SetName(newest)).at
+    bench.clock.set(forward: at.timeIntervalSince(bench.clock.now()) - 60)
+    let params = BackupPlaceBackParams(authority: try word(), session: session, without: [])
+    let refused = await #expect(throws: HelperFailure.self) { try await copy.begin(params) }
+    #expect(refused?.code == .conflict)
+    #expect(refused?.details?["reason"] == .string("clock_wrong"))
+    #expect(journal == nil && starts == 0 && bytes == was)
+    #expect(bench.service.ownersCopy == nil)
+    // Set right again, it goes in place.
+    bench.clock.set(forward: 120)
+    #expect(await ask(try word()) == nil)
+    try await started()
+    #expect(journal?.set == newest)
+  }
+
   @Test(arguments: ["set_damaged", nil] as [String?])
   func whatStopsIsGivenUpAndWhatWasHereComesBack(_ error: String?) async throws {
     let (was, items) = (bytes, bench.vault.items.withLock { $0 })

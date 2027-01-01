@@ -1,3 +1,4 @@
+import { available } from '../pick/available.ts';
 import { onActionState } from '../../engine/registry.ts';
 import { actionsWhere } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
@@ -27,7 +28,7 @@ export const taskRulesModule = (): DaemonModule => ({
   core: false,
   requires: ['homeRepo', 'blobs'],
   wire(h) {
-    const rules = rulesOfTasks((r) => h.port('homeRepo').view(r));
+    const rules = rulesOfTasks((r) => available(r, h.port('homeRepo')));
     const acted = (t: Tx, a: Action): void => {
       rules.acted(t, a, () => h.port('blobs').readNow(a.payloadBlob) ?? new Uint8Array(), h.clock.now());
     };

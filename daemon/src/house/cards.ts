@@ -10,10 +10,12 @@ import type {
 import type { Reader } from '../engine/rows.ts';
 import { outsideName } from '../policy/outside-name.ts';
 import { needsItsWord } from './classes.ts';
+import { homeName } from './far/where.ts';
+import { inHouse } from './far/words.ts';
 import type { Ability, Value } from './model.ts';
 import { stateOf } from './model.ts';
 import { OWNER, type PartRow, type RoomRow, readParts, readRoomRows } from './rows.ts';
-import { areAsked, done, noAnswer, sent, together } from './words.ts';
+import { areAsked, done, noAnswer, partName, sent, together } from './words.ts';
 
 /** As many tiles as a card shows (R-474, point 6). */
 const MOST = 6;
@@ -92,13 +94,20 @@ export interface CardParts {
   /** What the run had read from outside when its bot asked for this, as on the card of an approval. */
   taintSource?: string;
 }
+/** The name of the house elsewhere that all of it is in, unless the sentence says it already. */
+function whereOf(r: Reader, parts: readonly PartRow[], line: string): string {
+  const home = parts[0]?.home;
+  if (home === undefined || parts.some((p) => p.home !== home)) return '';
+  const name = inHouse(homeName(r, home));
+  return line.includes(name.slice(0, -2)) ? '' : name;
+}
 /** The card and what it is made of: names of devices are in it, so it carries their labels. */
 export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels; fallback: string } {
   const all = readParts(r);
   const parts = c.parts.flatMap((id) => all.find((p) => p.id === id) ?? []);
   const rooms = readRoomRows(r);
   const undo = c.undo === undefined || c.undo.before.length === 0 ? undefined : c.undo;
-  const line = c.line.slice(0, LONGEST);
+  const line = `${whereOf(r, parts, c.line)}${c.line}`.slice(0, LONGEST);
   const isTainted = c.taintSource !== undefined || undo?.before.some((b) => hasTitle(b.value)) === true;
   return {
     // For an app that does not know the kind yet.
@@ -121,7 +130,7 @@ export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: L
 
 /** One thing that was asked of a part, and what came of it. Null while nobody knows. */
 export interface Happened {
-  part: Pick<PartRow, 'id' | 'name' | 'kind' | 'limits'>;
+  part: Pick<PartRow, 'id' | 'name' | 'kind' | 'limits' | 'home'> & Partial<Pick<PartRow, 'nameBy'>>;
   ability: Ability;
   value: Value;
   outcome: HouseActOutcome | null;
@@ -162,7 +171,7 @@ export function outcomeLine(all: readonly Happened[], says?: Says): string {
           ? [typeof says.done === 'string' ? says.done : says.done(all.filter(isDone))]
           : [];
   // Those that were silent in one sentence, and each other fault by itself.
-  const isSilent = (h: Happened): boolean => h.outcome?.words === noAnswer(h.part.name);
+  const isSilent = (h: Happened): boolean => h.outcome?.words === noAnswer(partName(h.part));
   const silent = [...new Map(failed.filter(isSilent).map((h) => [h.part.name, h.part])).values()];
   const words = [...new Set(failed.filter((h) => !isSilent(h)).flatMap((h) => h.outcome?.words ?? []))];
   if (silent.length > 0) lines.push(noAnswer(together(silent)));
@@ -185,7 +194,7 @@ export function setBackLine(old: readonly Happened[]): string {
       ...mine.filter((h) => h.ability !== 'power'),
       ...mine,
     ];
-    return first === undefined ? '' : done(part.name, first.ability, first.value);
+    return first === undefined ? '' : done(partName(part), first.ability, first.value);
   });
   return `Set back as last heard. ${lines.join(' ')}`;
 }

@@ -19,8 +19,10 @@ import type {
   Sign,
 } from '../../../src/house/ports.ts';
 import { idMaker } from '../../../src/ids.ts';
+import type { Nodes } from '../../../src/nodes/ports.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { onEnd } from '../../support/on-end.ts';
+import type { Tx } from '../../../src/store/index.ts';
 import { tempStore } from '../../support/temp-store.ts';
 import { lines } from './program.ts';
 
@@ -29,6 +31,8 @@ export const prt = (n: number): PartId => `prt_${pad(n)}`;
 export const dev = (n: number): DeviceId => `dev_${pad(n)}`;
 export const FABRIC: HouseLinkId = `hl_${pad(1)}`;
 export const BRIDGE: HouseLinkId = `hl_${pad(2)}`;
+/** A further Mac of the owner, and with it the house in which it stands. */
+export const LAKE = `dev_${pad(66)}`;
 
 export interface FakePart {
   name: string;
@@ -246,6 +250,9 @@ export class FakeDriver implements HouseDriver {
 export const MATTER: Paired['link'] = { id: FABRIC, driver: 'matter', kind: 'fabric', name: 'Matter' };
 export const HUB: Paired['link'] = { id: BRIDGE, driver: 'matter', kind: 'bridge', name: 'Hall bridge' };
 
+/** What is added to the program in the house elsewhere. */
+export const THERE: Paired['link'] = { ...MATTER, id: `hl_${pad(3)}` };
+
 /** The host's side, with the program in this process. It counts how often it was started. */
 export class FakeHost implements HostSide {
   readonly #make: (channel: Channel) => HouseProgram;
@@ -264,6 +271,9 @@ export class FakeHost implements HostSide {
     this.#make = make;
   }
   mark = (): Promise<Seen> => Promise.resolve(this.#mark);
+  get seen(): Seen {
+    return this.#mark;
+  }
   onMark(fn: (m: Seen) => void): void {
     this.#moved = fn;
   }
@@ -303,6 +313,35 @@ export class FakeHost implements HostSide {
 const asMark = (mark: string | null, since: number, passing = false): Seen =>
   mark === null || mark === 'unknown' ? mark : { mark, link: 'wifi', since, ...(passing ? { passing } : {}) };
 
+const signOf = (s: Partial<Sign> & { host: string }): Sign => ({
+  ...{ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {} },
+  ...s,
+});
+/** The port of the further Macs with one of them, which the owner has let help with the house it stands in. */
+export function oneMac(host: FakeHost): Nodes {
+  const none = (): never => {
+    throw new Error('no files here');
+  };
+  const signed = { id: LAKE, name: 'Lake house', mark: 'lake' };
+  return {
+    isOpen: true,
+    list: () => [{ id: LAKE, name: 'A laptop', online: host.seen !== null, lastSeenAt: 0 }],
+    desks: { isOpen: false, may: none, can: none, call: none, end: none, hears: none },
+    files: { macs: () => [], folders: none, list: none, find: none, read: none },
+    onChange: () => undefined,
+    houseOf: (_, id) => (id === LAKE ? signed : null),
+    hostOf: () => host,
+    mayPair: () => undefined,
+  };
+}
+export const putLake = (x: Tx): void => {
+  x.prepare(
+    `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+       last_seen_at, created_at) VALUES (?, 'A laptop', 'node', 0, 'enrolled', 'lake', 'lake', '[]', '[]', 1, 1)`,
+  ).run([LAKE]);
+  x.prepare("INSERT INTO house_homes (id, name, created_at) VALUES (?, 'Lake house', 1)").run([LAKE]);
+};
+
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(
   t: TestContext,
@@ -314,6 +353,8 @@ export async function fakeHouse(
     /** With it a connector for one thing at home can be signed here. */
     near?: NearSide;
     connections?: HouseOptions['connections'];
+    /** With it another Mac stands in the lake house, where these things are. */
+    there?: (d: FakeDriver) => void;
     /** The devices of the owner that look at a camera. */
     screen?: HouseOptions['screen'];
   } = {},
@@ -341,13 +382,31 @@ export async function fakeHouse(
       return () => undefined;
     },
   };
+  let hearThere: ((s: Sign) => void) | null = null;
+  const hearsThere: typeof signs.open = (_, tell) => {
+    hearThere = tell;
+    return () => (hearThere = null);
+  };
   /** What the program knows of the owner's keys. `support/owner.ts` says them to it, as Xinu Host does. */
   const authorities = new Authorities(clock);
+  const authoritiesThere = new Authorities(clock);
   const host = new FakeHost(
     o.mark === undefined ? 'home' : o.mark,
     clock,
     ({ stream }) => new HouseProgram({ stream, signs, drivers: [driver], clock, log, authorities }),
   );
+  const lake = new FakeDriver(clock);
+  o.there?.(lake);
+  const lakeHost = new FakeHost(
+    'lake',
+    clock,
+    ({ stream }) =>
+      new HouseProgram({
+        ...{ stream, drivers: [lake], clock, log, authorities: authoritiesThere },
+        signs: { ...signs, open: hearsThere },
+      }),
+  );
+  if (o.there !== undefined) store.tx(putLake);
   const newId = idMaker(clock);
   /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */
   const live: { last: Map<string, HouseNow>; count: number; told: (now: HouseNow) => void } = {
@@ -365,14 +424,19 @@ export async function fakeHouse(
       ...{ host, clock, log: () => log, store: () => store, newId, live: look },
       ...(o.near === undefined ? {} : { near: o.near }),
       ...(o.connections === undefined ? {} : { connections: o.connections }),
+      ...(o.there === undefined ? {} : { nodes: () => oneMac(lakeHost) }),
       ...(o.screen === undefined ? {} : { screen: o.screen }),
     });
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));
   await house.begin();
   await house.keeper.settle();
+  if (o.there !== undefined) {
+    await house.homes.of(LAKE).keeper.settle();
+    await house.find(LAKE);
+  }
   // What is there from the start was added before.
-  if (driver.parts.size > 0) {
+  if (driver.parts.size > 0 || lake.parts.size > 0) {
     await house.find();
     await clock.advance(31_000);
     // By the owner. A name that a device gave itself stands in quotation marks.
@@ -380,9 +444,26 @@ export async function fakeHouse(
   }
   end = house.end;
   return {
-    ...{ house, host, driver, authorities, clock, store, blobs, log, make, live, isThere, asks },
-    hears: (s: Partial<Sign> & { host: string }) =>
-      hear?.({ type: 'matter_new', name: s.host, address: '127.0.0.1', port: 1, text: {}, ...s }),
+    ...{
+      house,
+      host,
+      driver,
+      authorities,
+      clock,
+      store,
+      blobs,
+      log,
+      make,
+      live,
+      isThere,
+      asks,
+      lake,
+      lakeHost,
+    },
+    authoritiesThere,
+    hears: (s: Partial<Sign> & { host: string }) => hear?.(signOf(s)),
+    /** The same at the lake house. */
+    hearsThere: (s: Partial<Sign> & { host: string }) => hearThere?.(signOf(s)),
     view: () => store.readTx((r) => house.view(r)),
     part: (n: number) => store.readTx((r) => house.view(r)).parts.find((p) => p.id === prt(n)),
     /** The one thread, in which a notice of the house stands. */

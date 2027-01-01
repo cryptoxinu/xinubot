@@ -37,14 +37,20 @@ final class ShareSession {
 
   private func tell(_ why: String) { if !left.contains(why) { left.append(why) } }
 
-  func save() {
-    guard step == .ready, let writer else { return }
+  func askPlace() { if step == .ready { step = .place } }
+  func back() { if step == .place { step = .ready } }
+
+  /// `vault`: the space of the vault that it goes to. Nil: the app asks for a bot.
+  func save(vault: String? = nil) {
+    guard step == .ready || step == .place, let writer else { return }
     do {
-      try writer.finish(comment: comment.trimmingCharacters(in: .whitespacesAndNewlines))
+      try writer.finish(
+        comment: comment.trimmingCharacters(in: .whitespacesAndNewlines), vault: vault)
       self.writer = nil
-      step = .saved
+      step = vault == nil ? .saved : .locked
     } catch ShareError.tooLong {
       // What they wrote stays in the field, to be made shorter.
+      step = .ready
       tell("This is too long. Say it with fewer words.")
     } catch ShareError.full {
       discard()

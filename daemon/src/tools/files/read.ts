@@ -8,7 +8,7 @@ import { heldFile } from './attachments.ts';
 import { MAX_READ_BYTES, sha256 } from './hash.ts';
 import { pictureType, unreadKind } from './kinds.ts';
 import { type FileParts, type Known, facts, knownAt, nameOf, readable } from './parts.ts';
-import { readerOf } from './previews.ts';
+import { isListening, readerOf } from './previews.ts';
 
 export interface ReadArgs {
   path: string;
@@ -32,7 +32,10 @@ export async function readFileTool(p: FileParts, args: ReadArgs, ctx: ToolContex
   const unread = unreadKind(name);
   const by = readerOf(extname(name));
   if (by !== undefined) throw new XinuError('invalid_argument', `${name} is read with the tool ${by}`);
-  if (unread !== null) return { ...known, content: [], isError: true, notYet: unread };
+  if (unread !== null) {
+    const row = unread === 'sound' && isListening() ? 'recording' : unread;
+    return { ...known, content: [], isError: true, notYet: row };
+  }
   return { ...known, content: page({ name, data, modifiedAt }, args) };
 }
 

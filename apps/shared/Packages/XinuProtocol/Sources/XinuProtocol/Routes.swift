@@ -10,6 +10,73 @@ public struct Operation: Codable, Sendable, Equatable {
   }
 }
 
+public struct TextWorkCard: Codable, Sendable, Equatable {
+  public var ordered: Bool
+  public var order: TextWorkOrder
+  public var state: State
+  public var renewal: Bool?
+
+  public init(ordered: Bool, order: TextWorkOrder, state: State, renewal: Bool? = nil) {
+    self.ordered = ordered
+    self.order = order
+    self.state = state
+    self.renewal = renewal
+  }
+
+  public enum State: OpenEnum {
+    case pending
+    case active
+    case ending
+    case unknown(String)
+
+    public static let known: [Self] = [.pending, .active, .ending]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pending": self = .pending
+      case "active": self = .active
+      case "ending": self = .ending
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pending: "pending"
+      case .active: "active"
+      case .ending: "ending"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct TextWorkList: Codable, Sendable, Equatable {
+  public var orders: [TextWorkCard]
+
+  public init(orders: [TextWorkCard]) {
+    self.orders = orders
+  }
+}
+
+public struct SignTextWork: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var signed: SignedTextWork
+
+  public init(clientOpId: ClientOpId, signed: SignedTextWork) {
+    self.clientOpId = clientOpId
+    self.signed = signed
+  }
+}
+
+public struct TextWorkResult: Codable, Sendable, Equatable {
+  public var active: Bool
+
+  public init(active: Bool) {
+    self.active = active
+  }
+}
+
 /// A mutation whose content is the signed OwnerBody.
 public struct SignedOperation: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -1152,6 +1219,150 @@ public struct PlaceAnswer: Codable, Sendable, Equatable {
   public init(askId: String, place: PhonePoint? = nil) {
     self.askId = askId
     self.place = place
+  }
+}
+
+/// In the talk threadId, or in a new one with this bot. What this Mac still had open is over with it.
+public struct MeetingStart: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var threadId: ThreadId?
+  public var bot: Slug?
+  public var space: Slug?
+  public var title: String?
+  public var sound: MeetingSound
+  public var startedAt: Millis
+
+  public init(clientOpId: ClientOpId, threadId: ThreadId? = nil, bot: Slug? = nil, space: Slug? = nil, title: String? = nil, sound: MeetingSound, startedAt: Millis) {
+    self.clientOpId = clientOpId
+    self.threadId = threadId
+    self.bot = bot
+    self.space = space
+    self.title = title
+    self.sound = sound
+    self.startedAt = startedAt
+  }
+}
+
+public struct MeetingAnswer: Codable, Sendable, Equatable {
+  public var meeting: MeetingRecord
+
+  public init(meeting: MeetingRecord) {
+    self.meeting = meeting
+  }
+}
+
+/// A line whose number is there already stays as it is.
+public struct MeetingLines: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var lines: [MeetingLine]
+
+  public init(clientOpId: ClientOpId, lines: [MeetingLine]) {
+    self.clientOpId = clientOpId
+    self.lines = lines
+  }
+}
+
+/// state: the owner may have ended it on another device while this Mac could not be reached. stop: they have ended it there, and it waits for the last words of this Mac.
+public struct MeetingLinesAnswer: Codable, Sendable, Equatable {
+  public var lines: Int
+  public var state: MeetingState
+  public var stop: Bool?
+
+  public init(lines: Int, state: MeetingState, stop: Bool? = nil) {
+    self.lines = lines
+    self.state = state
+    self.stop = stop
+  }
+}
+
+/// From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away.
+public struct MeetingEnd: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var endedAt: Millis
+
+  public init(clientOpId: ClientOpId, endedAt: Millis) {
+    self.clientOpId = clientOpId
+    self.endedAt = endedAt
+  }
+}
+
+public struct MeetingsQuery: Codable, Sendable, Equatable {
+  public var before: MeetingId?
+  public var limit: Int?
+
+  public init(before: MeetingId? = nil, limit: Int? = nil) {
+    self.before = before
+    self.limit = limit
+  }
+}
+
+/// The newest first.
+public struct MeetingsPage: Codable, Sendable, Equatable {
+  public var meetings: [MeetingRecord]
+  public var more: Bool
+
+  public init(meetings: [MeetingRecord], more: Bool) {
+    self.meetings = meetings
+    self.more = more
+  }
+}
+
+public struct MeetingPage: Codable, Sendable, Equatable {
+  public var meeting: MeetingRecord
+  public var transcript: [MeetingLine]
+
+  public init(meeting: MeetingRecord, transcript: [MeetingLine]) {
+    self.meeting = meeting
+    self.transcript = transcript
+  }
+}
+
+/// askId: that of the meeting.asked which it answers. meetingId: the one that has begun or ended. reason: why not. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed the microphone there; busy: another meeting is being noted; none: there is nothing to stop; unsupported: that Mac cannot write down what is said; failed: the sound did not start.
+public struct MeetingSaid: Codable, Sendable, Equatable {
+  public var askId: String
+  public var meetingId: MeetingId?
+  public var reason: Reason?
+
+  public init(askId: String, meetingId: MeetingId? = nil, reason: Reason? = nil) {
+    self.askId = askId
+    self.meetingId = meetingId
+    self.reason = reason
+  }
+
+  public enum Reason: OpenEnum {
+    case waiting
+    case refused
+    case busy
+    case none
+    case unsupported
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .refused, .busy, .none, .unsupported, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "refused": self = .refused
+      case "busy": self = .busy
+      case "none": self = .none
+      case "unsupported": self = .unsupported
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .refused: "refused"
+      case .busy: "busy"
+      case .none: "none"
+      case .unsupported: "unsupported"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -13268,19 +13479,92 @@ public struct VaultGivenWords: Codable, Sendable, Equatable {
   }
 }
 
+/// A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place.
+public struct VaultGivenPhoto: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var blob: Sha256
+  public var takeOut: Bool
+
+  public init(messageId: MessageId, blob: Sha256, takeOut: Bool) {
+    self.messageId = messageId
+    self.blob = blob
+    self.takeOut = takeOut
+  }
+}
+
+/// The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`.
+public struct VaultGivenScan: Codable, Sendable, Equatable {
+  public var text: String
+  public var photo: VaultGivenPhoto?
+  public var space: Slug?
+  public var file: VaultGivenFile?
+
+  public init(text: String, photo: VaultGivenPhoto? = nil, space: Slug? = nil, file: VaultGivenFile? = nil) {
+    self.text = text
+    self.photo = photo
+    self.space = space
+    self.file = file
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text, photo, space, file
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.text = try values.decode(String.self, forKey: .text)
+    self.photo = try values.decodeIfPresent(VaultGivenPhoto.self, forKey: .photo)
+    self.space = try values.decodeIfPresent(Slug.self, forKey: .space)
+    self.file = try values.decodeIfPresent(VaultGivenFile.self, forKey: .file)
+    try decoder.require([self.photo != nil, self.space != nil].count { $0 } == 1, "not exactly one of photo, space")
+  }
+}
+
+/// The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728).
+public struct VaultGivenFile: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var key: Base64Url32
+  public var name: String
+  public var mediaType: String
+  public var size: Int
+
+  public init(blob: Sha256, key: Base64Url32, name: String, mediaType: String, size: Int) {
+    self.blob = blob
+    self.key = key
+    self.name = name
+    self.mediaType = mediaType
+    self.size = size
+  }
+}
+
+/// A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b).
+public struct VaultGivenSent: Codable, Sendable, Equatable {
+  public var account: String
+  public var message: String
+
+  public init(account: String, message: String) {
+    self.account = account
+    self.message = message
+  }
+}
+
 public struct VaultAddRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var item: VaultGivenItem?
   public var words: VaultGivenWords?
+  public var scan: VaultGivenScan?
+  public var sent: VaultGivenSent?
 
-  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil) {
+  public init(clientOpId: ClientOpId, item: VaultGivenItem? = nil, words: VaultGivenWords? = nil, scan: VaultGivenScan? = nil, sent: VaultGivenSent? = nil) {
     self.clientOpId = clientOpId
     self.item = item
     self.words = words
+    self.scan = scan
+    self.sent = sent
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, item, words
+    case clientOpId, item, words, scan, sent
   }
 
   public init(from decoder: any Decoder) throws {
@@ -13288,11 +13572,13 @@ public struct VaultAddRequest: Codable, Sendable, Equatable {
     self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
     self.item = try values.decodeIfPresent(VaultGivenItem.self, forKey: .item)
     self.words = try values.decodeIfPresent(VaultGivenWords.self, forKey: .words)
-    try decoder.require([self.item != nil, self.words != nil].count { $0 } == 1, "not exactly one of item, words")
+    self.scan = try values.decodeIfPresent(VaultGivenScan.self, forKey: .scan)
+    self.sent = try values.decodeIfPresent(VaultGivenSent.self, forKey: .sent)
+    try decoder.require([self.item != nil, self.words != nil, self.scan != nil, self.sent != nil].count { $0 } == 1, "not exactly one of item, words, scan, sent")
   }
 }
 
-/// Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
+/// Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.
 public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var chip: VaultChip?
   public var unseen: Bool?
@@ -13300,14 +13586,16 @@ public struct VaultAddAnswer: Codable, Sendable, Equatable {
   public var messageId: MessageId?
   public var runId: RunId?
   public var leftOut: [String]?
+  public var isChecked: Bool?
 
-  public init(chip: VaultChip? = nil, unseen: Bool? = nil, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil) {
+  public init(chip: VaultChip? = nil, unseen: Bool? = nil, version: Int? = nil, messageId: MessageId? = nil, runId: RunId? = nil, leftOut: [String]? = nil, isChecked: Bool? = nil) {
     self.chip = chip
     self.unseen = unseen
     self.version = version
     self.messageId = messageId
     self.runId = runId
     self.leftOut = leftOut
+    self.isChecked = isChecked
   }
 }
 
@@ -13434,6 +13722,88 @@ public struct SecretRequest: Codable, Sendable, Equatable {
     self.clientOpId = clientOpId
     self.entry = entry
     self.value = value
+  }
+}
+
+/// The further Macs of the owner that help the bot. open: whether one can be added in this version at all.
+public struct NodesAnswer: Codable, Sendable, Equatable {
+  public var open: Bool
+  public var nodes: [NodeView]
+
+  public init(open: Bool, nodes: [NodeView]) {
+    self.open = open
+    self.nodes = nodes
+  }
+}
+
+/// One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back.
+public struct NodeView: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var online: Bool
+  public var lastSeenAt: Millis
+  public var line: String
+  public var canHouse: Bool
+  public var here: Base64Url32?
+  public var house: NodeHouse?
+  public var canLend: NodeLending?
+  public var mayLend: NodeLending?
+  public var lent: NodeLentNow?
+
+  public init(id: DeviceId, name: String, online: Bool, lastSeenAt: Millis, line: String, canHouse: Bool, here: Base64Url32? = nil, house: NodeHouse? = nil, canLend: NodeLending? = nil, mayLend: NodeLending? = nil, lent: NodeLentNow? = nil) {
+    self.id = id
+    self.name = name
+    self.online = online
+    self.lastSeenAt = lastSeenAt
+    self.line = line
+    self.canHouse = canHouse
+    self.here = here
+    self.house = house
+    self.canLend = canLend
+    self.mayLend = mayLend
+    self.lent = lent
+  }
+}
+
+/// canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder.
+public struct NodeLending: Codable, Sendable, Equatable {
+  public var desk: Bool
+  public var shell: Bool
+
+  public init(desk: Bool, shell: Bool) {
+    self.desk = desk
+    self.shell = shell
+  }
+}
+
+/// A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see.
+public struct NodeLentNow: Codable, Sendable, Equatable {
+  public var what: String
+  public var work: String
+  public var bot: String
+  public var since: Millis
+  public var held: Bool
+  public var computer: ComputerId?
+
+  public init(what: String, work: String, bot: String, since: Millis, held: Bool, computer: ComputerId? = nil) {
+    self.what = what
+    self.work = work
+    self.bot = bot
+    self.since = since
+    self.held = held
+    self.computer = computer
+  }
+}
+
+public struct NodeHouse: Codable, Sendable, Equatable {
+  public var name: String
+  public var isThere: Bool
+  public var devices: Int
+
+  public init(name: String, isThere: Bool, devices: Int) {
+    self.name = name
+    self.isThere = isThere
+    self.devices = devices
   }
 }
 
@@ -14179,6 +14549,17 @@ public struct HouseReadAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// home: look in that house elsewhere, through the Mac there.
+public struct HouseFindRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var home: DeviceId?
+
+  public init(clientOpId: ClientOpId, home: DeviceId? = nil) {
+    self.clientOpId = clientOpId
+    self.home = home
+  }
+}
+
 public struct HouseFindAnswer: Codable, Sendable, Equatable {
   public var until: Millis
 
@@ -14201,11 +14582,13 @@ public struct HousePairRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var proof: HouseProof
   public var candidate: String?
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil) {
+  public init(clientOpId: ClientOpId, proof: HouseProof, candidate: String? = nil, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.proof = proof
     self.candidate = candidate
+    self.home = home
   }
 }
 
@@ -14359,16 +14742,18 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
-/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. home: of that house elsewhere, and without it of the house of the server.
 public struct HousePresenceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
   public var at: Millis
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, state: State, at: Millis) {
+  public init(clientOpId: ClientOpId, state: State, at: Millis, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.state = state
     self.at = at
+    self.home = home
   }
 
   public enum State: OpenEnum {
@@ -14493,16 +14878,18 @@ public struct HouseRuleTry: Codable, Sendable, Equatable {
   }
 }
 
-/// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
+/// Saves the lights, plugs and blinds of one house as they are now, or those of parts. A scene of this name is made anew. home: in that house elsewhere, and without it in the house of the server; parts say it themselves.
 public struct HouseSceneRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var name: String
   public var parts: [PartId]?
+  public var home: DeviceId?
 
-  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil) {
+  public init(clientOpId: ClientOpId, name: String, parts: [PartId]? = nil, home: DeviceId? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.parts = parts
+    self.home = home
   }
 }
 
@@ -14617,6 +15004,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/views/{id}/simpler", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/views/{id}/restore", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/text-orders", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/text-orders/{id}/sign", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/text-orders/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant", "mandate"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
@@ -14813,6 +15203,12 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/place/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/files/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/notes/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/meetings", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/meetings/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/meetings", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/meetings/{id}/lines", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/meetings/{id}/end", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/meetings/answers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/computers", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/computers/{id}/start", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/computers/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -14846,6 +15242,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/accounts/{id}/fill", auth: .device, approvalKey: ["site_fill"], mutation: true, transient: false),
     Route(method: "POST", path: "/accounts/{id}/code-source", auth: .device, approvalKey: ["code_source"], mutation: true, transient: false),
     Route(method: "DELETE", path: "/accounts/{id}/code-source", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/nodes", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/nodes/{id}/end", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),

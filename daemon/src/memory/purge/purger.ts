@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
+import type { Backups } from '../../backup/jobs.ts';
 import { dayInWords } from '../../backup/whereabouts.ts';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import { defineFaultPoints, fault, faultAt } from '../../engine/fault.ts';
@@ -112,6 +113,8 @@ const SOURCES: ReadonlySet<string> = new Set(['facts', 'messages', 'actions', 'c
 /** So many sends of an unknown outcome are named on the card. */
 const SHOWN = 3;
 
+/** Of every purge until now and not of one alone. `deleteBy`: when the first of them is due, and before that none goes. */
+type OlderSets = Pick<ReturnType<Backups['olderSets']>, 'count' | 'deleteBy'>;
 export interface PurgerParts {
   clock: Clock;
   log: () => Logger;
@@ -127,6 +130,8 @@ export interface PurgerParts {
     told: (t: Tx, o: { tombstoneId: string; things: number }) => void;
   };
   revocations: () => RevocationLedger | null;
+  /** The backup sets from before a purge that wait to go. Null: there are no backups. */
+  olderSets: () => OlderSets | null;
   /** The parts that this start is without. What one of them keeps would stay, and nobody would say so. */
   without: () => readonly string[];
 }
@@ -896,6 +901,7 @@ export class DataPurger implements Purger {
     const [left, few] = [match.left, match.mayHold ?? []].map((refs) => this.#stillThere(refs));
     // What could not be opened and has gone all the same holds nothing, and its name is not kept either.
     const closed = (match.closed ?? []).filter((path) => this.#isThere(path));
+    const older = this.#olderSets();
     store().tx((t) => {
       this.#setMatch(t, id, { closed });
       const zone = ownerZone(t);
@@ -906,12 +912,25 @@ export class DataPurger implements Purger {
           {
             ...{ left: left ?? [], few: few ?? [], unresolved },
             exports: (match.exports ?? []).map((at) => dayInWords(at, zone)),
+            older: older === null ? null : { ...older, day: dayInWords(older.deleteBy, zone) },
           },
         ),
       });
       this.#note(t, 'purge_done', id);
     });
     return { unresolved };
+  }
+
+  /** For the last card alone: when nobody can tell, the purge ends all the same and the card names none. */
+  #olderSets(): { count: number; deleteBy: number } | null {
+    try {
+      const sets = this.#p.olderSets();
+      if (sets === null || sets.count === 0 || sets.deleteBy === null) return null;
+      return { count: sets.count, deleteBy: sets.deleteBy };
+    } catch (e) {
+      this.#p.log().error('purge.older_sets', e);
+      return null;
+    }
   }
 
   /** Step 3 and the files of step 4: the places of others first, then all of ours in one transaction. */
@@ -1257,9 +1276,10 @@ function said(
     few: readonly string[];
     unresolved: readonly string[];
     exports: readonly string[];
+    older: { count: number; day: string } | null;
   },
 ): string {
-  const { left, few, unresolved, exports } = o;
+  const { left, few, unresolved, exports, older } = o;
   const { closed = [], outside = [] } = match;
   const rest = [
     ...(left.length === 0 ? [] : ['The same words still stand in the places that you left as they are.']),
@@ -1292,7 +1312,16 @@ function said(
   const copies = 'Copies that were sent, and what providers keep, stay where they are.';
   // Nobody here has a hold on a file that the owner has taken along (E8).
   const taken = exports.map((day) => `An export of ${day} may still have this.`);
-  return [first, ...rest, ...maybe, ...open, ...taken, copies].join(' ');
+  // Kept ones are named above. The others go by themselves (ME-11).
+  const sets =
+    older === null || match.keepOldSets === true
+      ? []
+      : [
+          older.count === 1
+            ? `1 older backup waits to be deleted, for this purge or an earlier one, and may still hold it. It goes once a newer backup is made and checked, not before ${older.day}.`
+            : `In all, ${count(older.count, 'older backup')} wait to be deleted, for this purge or an earlier one, and may still hold it. They go once a newer backup is made and checked, the first of them not before ${older.day}.`,
+        ];
+  return [first, ...rest, ...maybe, ...open, ...sets, ...taken, copies].join(' ');
 }
 const some = (paths: readonly string[]): string =>
   paths.slice(0, SHOWN).map(visible).join(', ') +

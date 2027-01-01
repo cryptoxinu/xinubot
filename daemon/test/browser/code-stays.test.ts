@@ -388,6 +388,11 @@ function played(state: Played, log: string[]): PageView {
 async function lab(t: TestContext) {
   const host = { answers: true };
   const vault: VaultUsePort = {
+    isOpen: () => true,
+    uses: () => undefined,
+    giver: () => assert.fail('nothing is given out here'),
+    fill: (text) => text,
+    isRead: () => false,
     isUse: () => false,
     beforeCard: () => Promise.resolve(),
     shown: () => null,

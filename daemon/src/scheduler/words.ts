@@ -92,6 +92,11 @@ export function dayWords(days: string): string {
   };
   return from === to ? one(from) : `${one(from)} to ${one(to)}`;
 }
+/** `20 January 2027`, or `20 January 2027 at 12:00`. */
+const lastWords = (last: string): string => {
+  const [day = '', time] = last.split('T');
+  return time === undefined ? dayWords(day) : `${dayWords(day)} at ${time}`;
+};
 const ordinal = (n: number): string => {
   const ending = n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
   return `${n}${ending}`;
@@ -106,7 +111,8 @@ export function whenWords(t: Trigger, owner: string, r?: Reader): string {
   const where = t.tz === 'owner' ? 'where you are' : `${placeOf(zone)} time`;
   const often = cronWords(t.expr, t) ?? rawWords(t);
   const except = t.except === undefined ? '' : `, but not on ${listed(t.except.map(dayWords))}`;
-  return `${often}, ${where}${except}`;
+  const until = t.last === undefined ? '' : `, until ${lastWords(t.last)}`;
+  return `${often}, ${where}${until}${except}`;
 }
 /** What has no plain words is shown as it is written, with all that counts beside it. */
 const rawWords = (t: Trigger & { kind: 'cron' }): string =>

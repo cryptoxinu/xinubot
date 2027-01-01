@@ -15,6 +15,7 @@ import { NeverBegun, requireGoing } from '../tools/limits.ts';
 import { argsText } from '../tools/schema.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
+import { movesMoney } from './financial.ts';
 import type { Lists } from './lists.ts';
 import { type Reach, connectionReason } from './reach.ts';
 import { Challenge, Forgotten } from './remote.ts';
@@ -107,7 +108,9 @@ export class McpCalls {
   #tool(s: Server, open: OpenTool): Tool {
     const { offered, signed } = open;
     const { startupTimeoutSec, toolTimeoutSec } = s.definition;
-    const effect = signed.effect ?? 'external_effect';
+    // What may move money is never a read, whatever was signed of it: it goes out once, and no mode for looking lets it.
+    const isMoney = movesMoney(s, offered.name);
+    const effect = isMoney ? 'external_effect' : (signed.effect ?? 'external_effect');
     const tries = effect === 'read' ? 2 : 1;
     const name = keyOf(s.server, offered.name);
     const run = (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
@@ -133,6 +136,7 @@ export class McpCalls {
             account: s.id,
             machine: 'host',
           },
+          ...(isMoney ? { reach: 'money' as const, risks: ['purchase' as const] } : {}),
           target: { ...targetOf(s, offered.name, offered.digest) },
           payload: Buffer.from(argsText(args as Json)),
         }),

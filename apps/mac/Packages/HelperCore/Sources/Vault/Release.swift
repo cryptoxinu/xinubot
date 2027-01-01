@@ -153,21 +153,38 @@ extension VaultSealer {
     guard use.item == e.item, use.version == e.version, p.content.space == e.space else {
       throw HelperFailure(.approvalMismatch, "the permission is for another item")
     }
-    // A login is typed into a page by the tool that signs in, and everything else is given by the tool of the vault: what
-    // the owner read beside the button belongs to the one or to the other.
-    guard Self.isWell(use.place), (p.content.tool == "sign_in") == Self.isSite(use.place) else {
+    // A login is typed into a page by the tool that signs in, a card by the one that pays, and everything else is given by
+    // the tool of the vault: what the owner read beside the button belongs to one of the three.
+    let isPaid = [p.content.tool, p.content.operation] == Self.pays
+    guard Self.isWell(use.place),
+      (isPaid || p.content.tool == "sign_in") == Self.isSite(use.place)
+    else { throw Self.wrongPlace }
+    // A card is paid with at the checkout alone (R-324), nothing else is, and nobody has read what is only held.
+    guard (e.kind == .card) == isPaid, isPaid == (use.payment != nil), e.held != true else {
       throw Self.wrongPlace
     }
-    // A card is paid with at the checkout alone (R-324), and nobody has read what is only held.
-    guard e.kind != .card, e.held != true else { throw Self.wrongPlace }
+    if let payment = use.payment {
+      guard payment.total > 0, payment.currency.utf8.count == 3, !payment.intent.isEmpty else {
+        throw HelperFailure(.invalidArgument, "the payment names no sum")
+      }
+    }
     let wanted = Set(use.fields)
-    // The seed of a code is computed with here, and never given out.
+    // The seed of a code is computed with here, and never given out. No shop asks for the PIN of a card.
     guard !wanted.isEmpty, wanted.count == use.fields.count, !wanted.contains("seed"),
+      !(e.kind == .card && wanted.contains("pin")),
       wanted.isSubset(of: e.fields.map(\.name))
     else { throw HelperFailure(.invalidArgument, "the item has no such field") }
+    // What opens a whole file goes to a person whom the owner has named, with nothing beside it (R-728).
+    guard !wanted.contains("file") || (wanted.count == 1 && Self.isPerson(use.place)) else {
+      throw Self.wrongPlace
+    }
+    // Reading aloud is an act of its own, and gives a value to a model alone (R-728).
+    guard ([p.content.tool, p.content.operation] == Self.reads) == Self.isReader(use.place) else {
+      throw Self.wrongPlace
+    }
     try mayLeave(e.item)
 
-    let key = try p.authority.map { try approved(p, $0, payload, use) } ?? always(p, use.place)
+    let key = try p.authority.map { try approved(p, $0, payload, use) } ?? always(p, use)
     let fields = try VaultBox.open(e, key)
     let given = fields.filter { wanted.contains($0.name) }
     releases.gave(
@@ -183,26 +200,50 @@ extension VaultSealer {
     return .init(fields: try given.map { .init(name: $0.name, value: try $0.value.text()) })
   }
 
-  /// A person and a file are no places here yet.
   private static func isWell(_ place: VaultPlace) -> Bool {
     switch place {
     case .site(let its): Origin.fault(its.origin) == nil
     case .service(let its):
       Origin.fault(its.origin) == nil && its.origin.hasPrefix("https://") && !its.field.isEmpty
     case .command(let its): !its.prefix.isEmpty
-    case .person: false
+    case .person(let its): !its.account.isEmpty && !its.handle.isEmpty
+    case .document(let its): !its.name.isEmpty
+    case .reader(let its): !its.provider.isEmpty
     }
+  }
+  private static func isPerson(_ place: VaultPlace) -> Bool {
+    if case .person = place { true } else { false }
+  }
+  private static func isReader(_ place: VaultPlace) -> Bool {
+    if case .reader = place { true } else { false }
   }
   private static func isSite(_ place: VaultPlace) -> Bool {
     if case .site = place { true } else { false }
   }
   /// Whether the owner signed for this very place. Where the sign-in of a site begins is no part of it.
   private static func isSame(_ a: VaultPlace, _ b: VaultPlace) -> Bool {
-    if case .site(let one) = a, case .site(let other) = b {
-      one.origin == other.origin
-    } else {
-      a == b
+    switch (a, b) {
+    case (.site(let one), .site(let other)): one.origin == other.origin
+    // What the owner calls it can change, and it stays the same one.
+    case (.reader(let one), .reader(let other)): one.provider == other.provider
+    default: a == b
     }
+  }
+
+  /// The one operation that pays.
+  private static let pays = ["buy", "checkout"]
+  /// The one that has a model read a value aloud.
+  private static let reads = ["vault", "read"]
+  private static func isShop(_ place: VaultPlace, in shops: [String]) -> Bool {
+    if case .site(let its) = place { shops.contains(its.origin) } else { false }
+  }
+  /// The sum of one purchase. What was paid in the month before it is in the daemon's database alone, so the daemon
+  /// holds that limit. Without a sum the owner has signed for any amount.
+  private static func isWithin(_ payment: Payment, _ limit: CardLimit?) -> Bool {
+    guard payment.once != true else { return false }
+    guard let limit, let most = [limit.perPurchase, limit.perMonth].compactMap({ $0 }).min()
+    else { return true }
+    return limit.currency == payment.currency && payment.total <= most
   }
 
   private static let wrongPlace = HelperFailure(
@@ -236,7 +277,9 @@ extension VaultSealer {
     guard authority.kind == .approval, let wrap = p.wrap else { throw Self.asks }
     let verifier = AuthorityVerifier(state: state)
     let (tool, operation) = (p.content.tool, p.content.operation)
-    guard [["sign_in", "sign_in"], ["vault", "use"]].contains([tool, operation]) else {
+    guard
+      [["sign_in", "sign_in"], ["vault", "use"], Self.reads, Self.pays].contains([tool, operation])
+    else {
       throw HelperFailure(.approvalMismatch, "the permission is for another operation")
     }
     let proof = try verifier.verify(
@@ -255,12 +298,16 @@ extension VaultSealer {
   }
 
   /// "Always": only for a run that comes from the owner, at a place and for the bots that they signed for.
-  private func always(_ p: VaultReleaseParams, _ place: VaultPlace) throws -> SymmetricKey {
+  private func always(_ p: VaultReleaseParams, _ use: VaultUseTarget) throws -> SymmetricKey {
     let chosen = state.now.chosen(p.envelope.item)
     guard chosen.choice == .always, let scope = chosen.scope, p.origin == .owner,
       let wrap = p.hostWrap
     else { throw Self.asks }
-    guard scope.places.contains(where: { Self.isSame($0, place) }) else {
+    let shops = use.payment == nil ? nil : scope.limit?.shops
+    let isKnown =
+      shops.map { Self.isShop(use.place, in: $0) }
+      ?? scope.places.contains { Self.isSame($0, use.place) }
+    guard isKnown else {
       throw HelperFailure(
         .needsApproval, "this place is new for the item", details: ["reason": .string("new_place")])
     }
@@ -268,6 +315,11 @@ extension VaultSealer {
       throw HelperFailure(
         .needsApproval, "the owner has not named this bot",
         details: ["reason": .string("not_for_this_bot")])
+    }
+    if let payment = use.payment, !Self.isWithin(payment, scope.limit) {
+      throw HelperFailure(
+        .needsApproval, "this is not within what the owner signed for this card",
+        details: ["reason": .string("limit")])
     }
     return try VaultBox.unwrap(wrap, with: host, VaultBox.header(p.envelope))
   }

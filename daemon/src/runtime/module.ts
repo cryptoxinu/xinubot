@@ -21,7 +21,7 @@ import { CodeWorks } from './code-work.ts';
 import { Contexts } from './context.ts';
 import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
-import { noticing } from './noticing.ts';
+import { planQuestions } from './noticing.ts';
 import { NativeRuntime } from './native.ts';
 import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
@@ -146,7 +146,9 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           ),
         ),
       );
-      h.provide('noticeOnPlan', noticing(h, planLeaves, planOf));
+      const questions = planQuestions(h, planLeaves, planOf);
+      h.provide('noticeOnPlan', questions.notice);
+      h.provide('askOnPlan', questions.ask);
       const signInOf = (model: ModelRef): string => model.profile ?? model.provider;
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the native loop
       // (R-147, audit N1). The lane is also chosen only when the owner has signed that this login bills the plan with
@@ -285,6 +287,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           codeOff: (module) => h.health().find((x) => x.module === module)?.code,
           deltas: () => h.optional('deltas'),
+          isClosed: (thread) => h.optional('vaultUse')?.isRead(thread) === true,
           pickModels,
           choice,
           citations: () => h.optional('citations'),

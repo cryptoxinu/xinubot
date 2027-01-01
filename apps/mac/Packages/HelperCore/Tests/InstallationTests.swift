@@ -238,6 +238,14 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     let before = host.vault.items.withLock { $0 }
     let text = String(decoding: try JSONEncoder().encode(bundle("B")), as: UTF8.self)
     let params: JSONObject = ["name": .string("backup.incoming"), "value": .string(text)]
+    // A device that the owner is still asked about is told that, and nothing of its key stays.
+    let unasked = params.merging(["by": .string("dev_1")]) { $1 }
+    let refused = await #expect(throws: HelperFailure.self) {
+      try await session.answer(.systemSecretPut, .object(unasked))
+    }
+    #expect(refused?.code == .conflict)
+    #expect(refused?.details?["reason"] == .string("not_yours_yet"))
+    #expect(host.vault.items.withLock { $0 } == before)
     _ = try await session.answer(.systemSecretPut, .object(params))
     #expect(try host.secrets.backupKey() == bundle("A"))
     #expect(try host.secrets.incomingKey() == bundle("B"))

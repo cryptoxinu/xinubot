@@ -271,6 +271,8 @@ export class SignIns {
         return { state: 'waiting', text, ...given(s, 'verificationUrl', 'userCode', 'takesCode') };
       }
       case 'signed_in': {
+        if (door.runtime === 'antigravity' && door.models(id).length === 0)
+          return { state: 'failed', text: 'Signed in. The plan models are not available now.' };
         const who = given(s, 'plan', 'email');
         const room = door.room(id);
         if (room === null) {

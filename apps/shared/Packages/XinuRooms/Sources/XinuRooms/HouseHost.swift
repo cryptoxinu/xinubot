@@ -27,13 +27,17 @@ public protocol HouseHost: AnyObject, Sendable {
   func check(_ part: PartId) async throws -> HouseReadAnswer
   func change(_ part: PartId, _ change: JSONObject) async throws -> String?
   func act(group: HouseGroupId, _ setting: HouseSetting) async throws -> HouseActAnswer
-  func saveScene(_ name: String) async throws -> HouseSceneAnswer
+  /// `home`: of a house elsewhere, and nil for that of the server.
+  func saveScene(_ name: String, in home: DeviceId?) async throws -> HouseSceneAnswer
   func change(room: RoomId, _ change: JSONObject) async throws -> String?
   func change(group: HouseGroupId, _ change: JSONObject) async throws -> String?
   func remove(group: HouseGroupId) async throws
-  func findDevices() async throws -> Millis
+  /// `home`: in a house elsewhere, and nil in that of the server.
+  func findDevices(in home: DeviceId?) async throws -> Millis
   /// The same `op` is the same adding, however often it is asked for.
-  func pair(candidate: String?, code: String?, as op: UUID) async throws -> HousePairAnswer
+  func pair(
+    candidate: String?, code: String?, as op: UUID, in home: DeviceId?
+  ) async throws -> HousePairAnswer
   func putAway(candidate key: String) async throws
   func removeDevice(_ id: String) async throws -> HouseRemoveAnswer
   /// The foreground session at the tap, before the request can wait.

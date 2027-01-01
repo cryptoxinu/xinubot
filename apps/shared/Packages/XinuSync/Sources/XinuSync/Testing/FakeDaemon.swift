@@ -313,6 +313,7 @@
     private var tasks = FakeTasks()
     public var ideas: FakeIdeas?
     public var wishes: [WishRecord] = []
+    public var meetings = FakeMeetings()
     var records = FakeRecords()
     var figure: TrackerRow?
     /// By space and name.
@@ -461,7 +462,7 @@
         asked.owner, [.device], by: device, epoch: epoch, at: now().millis)
       guard case .device(let new) = body else { throw refusal(.approvalMismatch) }
       let offer = PairingOffer(
-        offerId: new.offerId, name: new.name, kind: new.deviceKind == .mac ? .mac : .phone,
+        offerId: new.offerId, name: new.name, kind: .init(rawValue: new.deviceKind.rawValue)!,
         signPub: new.signPub, approvePub: new.approvePub, link: new.link,
         hostInstalled: new.hostInstalled, issuedAt: new.offerIssuedAt,
         expiresAt: new.offerExpiresAt, proof: asked.proof)
@@ -475,6 +476,7 @@
       if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
+      if offer.kind == .node { kinds[id] = .node }
       offered[id] = (asked.hostTag, Self.place)
       isStillAsked = false
       append(
@@ -879,7 +881,7 @@
           lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
-        return try signed(200, body, nonce, isGenuine)
+        return try signed(200, body, nonce, isGenuine, rest: request.headers["Range"])
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
@@ -948,13 +950,16 @@
     }
 
     private func signed(
-      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool
+      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool, rest range: String? = nil
     ) throws -> WireAnswer {
       let genuine = isGenuine && (status == 200 || refusalsAreSigned)
+      // The rest of a file is signed for as the whole.
+      let from = range.flatMap { Int($0.dropFirst("bytes=".count).dropLast()) }
+      let status = from == nil ? status : 206
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
         status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],
-        body: body)
+        body: from.map { Data(body.dropFirst($0)) } ?? body)
     }
 
     func refusal(_ code: ErrorCode, _ details: JSONObject? = nil) -> Refusal {
@@ -1028,6 +1033,7 @@
       case _ where Self.isOfSites(method, words):
         return try answerSites(method, words, fields, device)
       case ("GET", "lock", _): return try readLock(words, device)
+      case ("GET", "text-orders", 1): return try json(TextWorkList(orders: []))
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
@@ -1118,6 +1124,8 @@
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
       case ("GET", "wishes", 1): return try json(WishesAnswer(wishes: wishes))
+      case ("GET", "meetings", _): return try readMeetings(words, before: asked("before"))
+      case ("POST", "meetings", 2) where words[1] == "answers": return try meetingSaid(body)
       case ("GET", "mandates", 1):
         let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
         return try json(MandatesAnswer(mandates: mandates, waiting: drafts + asked))
@@ -1260,6 +1268,7 @@
         guard let done = ideas?.act(words[2], request) else { throw refusal(.notFound) }
         return try json(done)
       }
+      if words[0] == "meetings" { return try actMeetings(words, body, device) }
       if words[0] == "lock" { return try changeLock(words, fields, body, device, op) }
       switch (words[0], words.last ?? "") {
       case ("trackers", "records")
@@ -1354,7 +1363,7 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
-        if case .question = card.body, fields["session"] != nil {
+        if card.body.isProvable, fields["session"] != nil {
           let reply = try read(CardAnswerRequest.self, body)
           if let proof = reply.session {
             try check(proof, op: op, thread: card.id, words: reply.answer, device)
@@ -2556,6 +2565,17 @@
     }
     /// By the app. The daemon ends one with `end`.
     var isClosed: Bool { closed.withLock { $0 } }
+  }
+
+  extension CardRecord.Body {
+    /// Whose answer the daemon holds to the proof of an open app: a question, and in which house something is meant.
+    fileprivate var isProvable: Bool {
+      switch self {
+      case .question: true
+      case .house(let card): card.ask?.kind == .house
+      default: false
+      }
+    }
   }
 
   extension FeatureState {

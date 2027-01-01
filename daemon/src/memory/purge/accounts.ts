@@ -39,7 +39,10 @@ export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORD
 const PURGED =
   "SELECT r.value AS ref FROM tombstones t, json_each(t.match, '$.refs') r WHERE t.mode = 'purge'";
 
-/** The rows and files of these accounts, without those that a purge has taken before. */
+/**
+ * The rows and files of these accounts, without those that a purge has taken before. A row whose place keeps nothing of what
+ * goes has come since, whatever its ref: the next state of a step has that of the last one.
+ */
 export function cameFrom(
   r: Reader,
   accounts: readonly string[],
@@ -52,13 +55,17 @@ export function cameFrom(
       .all()
       .map((x) => String(x['ref'])),
   );
+  const isHere = (ref: string): boolean => !gone.has(ref);
   return [
-    ...rowsFrom(r, accounts, o).flatMap(({ table, refs }) =>
+    ...rowsFrom(r, accounts, o).flatMap(({ table, refs: all, isNew }) => {
+      const refs = isNew ? all : all.filter(isHere);
       // Somebody whom another book or the owner knows as well only loses what came from here, see `letGoOfPeople`.
-      table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs,
-    ),
-    ...blobsFrom(r, accounts).map((sha) => blobRef(o.digest, sha)),
-  ].filter((ref) => !gone.has(ref));
+      return table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs;
+    }),
+    ...blobsFrom(r, accounts)
+      .map((sha) => blobRef(o.digest, sha))
+      .filter(isHere),
+  ];
 }
 
 /**

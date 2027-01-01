@@ -19,6 +19,8 @@ export interface TaskSource {
   /** Scheme and host; none for a connection or a tool. */
   origin?: string;
   route: Route;
+  /** An exact public price page supplied by the owner, never a guessed address. */
+  page?: string;
   connection?: string;
   tool?: { system: string; step: string };
   /** The id of a connection to a site (R-377). */
@@ -63,7 +65,23 @@ export interface TaskStep {
   from: Span[];
 }
 export type ResultForm = 'comparison' | 'table' | 'text' | 'file';
+export type LearnedStep =
+  | { do: 'open'; path: string }
+  | { do: 'find'; ref: string; role: string; label: string }
+  | { do: 'type' | 'choose'; ref: string; input: string }
+  | { do: 'press_search' | 'next_page'; ref: string }
+  | { do: 'wait'; forRole: string; forLabel: string; seconds: number }
+  | { do: 'read'; into: string; rowRole: string; cells: Record<string, { role: string; label: string }> }
+  | { do: 'expect'; role: string; label: string };
+export interface Unproved {
+  host: string;
+  version: number;
+  proved: false;
+  steps: LearnedStep[];
+}
 export interface TaskJson {
+  /** Inert until proved on this installation. Neither a source nor an instruction to the model. */
+  learned?: Unproved[];
   v: 1;
   /** What tables, events and the apps call it. The name is made of the owner's words and stays in `home/` (R-528). */
   id: string;

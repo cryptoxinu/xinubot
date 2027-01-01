@@ -6,7 +6,15 @@ import { type MailConnector, type Under, configOf, reasonIn } from '../index.ts'
 import type { Imap } from '../imap/index.ts';
 import { maySend } from '../send.ts';
 import type { MailBackend, MailRef, Standing } from '../types.ts';
-import { type Changer, type LabelChange, type LabelPlan, type Moved, holds, isSame } from './types.ts';
+import {
+  type Changer,
+  type LabelChange,
+  type LabelPlan,
+  type Moved,
+  type Way,
+  holds,
+  isSame,
+} from './types.ts';
 
 export type { LabelChange } from './types.ts';
 
@@ -15,22 +23,24 @@ export interface ChangeParts {
   connections: () => Pick<Connections, 'reportFailure'>;
   changers: Readonly<Record<MailBackend['id'], Changer>>;
 }
-/** `null`: it was not in the inbox, so nothing was moved. */
+/** `null`: it was not where such a move begins, so nothing was moved. */
 export type Archived = Moved | null;
+/** `from`: where it lay, to which the Undo brings it back. */
+export type Trashed = (Moved & { from: Way['from'] }) | null;
 
 /** It has mailboxes and no labels. A mail that is moved gets another id there. */
 export const imapChanger = (imap: Pick<Imap, 'moveTo'>): Changer => ({
   ...{ label: null, isTaken: () => false },
   // EXPUNGE and VANISHED only describe the source mailbox.
-  async move(c, id, to) {
+  async move(c, id, { to }) {
     const moved = await imap.moveTo(c, id, to);
     return { id: moved, isSeen: moved !== null };
   },
 });
 
 /**
- * Labels and the archive (rule 31): one mail at a time, named by its whole ref, and nothing else of a mailbox. Nothing here
- * deletes a mail, and what a mail says has no part in it.
+ * Labels, the archive and the Trash (rule 31): one mail at a time, named by its whole ref, and nothing else of a mailbox.
+ * Nothing here deletes a mail for good: only the service itself empties its Trash. What a mail says has no part in it.
  */
 export class MailChanges {
   readonly #p: ChangeParts;
@@ -104,18 +114,31 @@ export class MailChanges {
   /** Only out of the inbox: what the owner has put into another folder, or thrown away, stays where it is. */
   async archive(a: Account, id: string, was: Standing, o?: Under): Promise<Archived> {
     if (was.place !== 'inbox') return null;
-    return this.#change(a, (c) => this.#changer(a).move(c, id, 'archive', was.folders?.archive), o);
+    return this.#move(a, id, { from: 'inbox', to: 'archive' }, was, o);
   }
-  /** With a move already in flight, only read. A stale folder is no refusal. */
+  /** Only what can be put back where it lay: out of the inbox or the archive. A mail in another folder stays there. */
+  async trash(a: Account, id: string, was: Standing, o?: Under): Promise<Trashed> {
+    const { place: from } = was;
+    if (from !== 'inbox' && from !== 'archive') return null;
+    return { ...(await this.#move(a, id, { from, to: 'bin' }, was, o)), from };
+  }
+  #move(a: Account, id: string, way: Way, was: Standing, o?: Under): Promise<Moved> {
+    return this.#change(a, (c) => this.#changer(a).move(c, id, way, was.folders?.[way.to]), o);
+  }
+  /**
+   * Takes back the move that `way` tells of. With a move already in flight, only read. A stale folder is no refusal. What
+   * the owner has put anywhere else since stays there.
+   */
   async putBack(
     a: Account,
     id: string,
+    { from: home, to: away }: Way,
     o: Under & { beforeMove?: (() => void) | null } = {},
   ): Promise<'back' | 'left'> {
     const read = () => this.#p.mail.at(a, (b, c) => b.standing(c, id), o);
-    const unknown = () => new XinuError('outcome_unknown', 'the inbox has not been confirmed');
+    const unknown = () => new XinuError('outcome_unknown', 'its place has not been confirmed');
     if (o.beforeMove === null) {
-      if ((await read()).place !== 'inbox') throw unknown();
+      if ((await read()).place !== home) throw unknown();
       return 'back';
     }
     let was: Standing;
@@ -125,19 +148,19 @@ export class MailChanges {
       if (e instanceof XinuError && e.code === 'not_found') return 'left';
       throw e;
     }
-    if (was.place === 'archive') {
+    if (was.place === away) {
       const { beforeMove } = o;
       const { isSeen } = await this.#change(
         a,
         (c) => {
           beforeMove?.();
-          return this.#changer(a).move(c, id, 'inbox', was.folders?.inbox);
+          return this.#changer(a).move(c, id, { from: away, to: home }, was.folders?.[home]);
         },
         o,
       );
-      if (!isSeen && (await read()).place !== 'inbox') throw unknown();
+      if (!isSeen && (await read()).place !== home) throw unknown();
     }
-    return was.place === 'elsewhere' ? 'left' : 'back';
+    return was.place === away || was.place === home ? 'back' : 'left';
   }
 
   /** What was done is done, also when the account was paused with the last byte of the answer. */

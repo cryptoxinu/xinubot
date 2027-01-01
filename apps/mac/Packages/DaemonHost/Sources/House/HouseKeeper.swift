@@ -31,6 +31,10 @@ public actor HouseKeeper: NamespaceHandling {
     /// Another one in tests only.
     var launcher: any HouseLaunching
     var log: @Sendable (Data) -> Void
+    /// By which its record is known, so that the house of this Mac's own bot and one for another bot never end each other.
+    var child = HostChild.house
+    /// An open way to the one that asked for the start. Nil is the door of the daemon.
+    var way: (@Sendable () throws -> Int32)?
 
     public init(
       plan: @escaping @Sendable () throws -> LaunchPlan?, isOurs: @escaping @Sendable () -> Bool,
@@ -75,13 +79,17 @@ public actor HouseKeeper: NamespaceHandling {
     switch method {
     case .houseStart:
       let asked = try fromJSON(HouseStartParams.self, params)
-      try await inTurn { try await self.start(asked.word, in: asked.mark) }
-    case .houseStop:
-      try await inTurn { try await self.end() }
+      try await starts(asked.word, in: asked.mark)
+    case .houseStop: try await ends()
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
     return .object(["ok": .bool(true)])
   }
+
+  func starts(_ word: String, in mark: String) async throws {
+    try await inTurn { try await self.start(word, in: mark) }
+  }
+  func ends() async throws { try await inTurn { try await self.end() } }
 
   /// From now on these are the ways out of this network. Only the program hears of it: no log and no daemon.
   func leaves(by waysOut: [String]?) {
@@ -186,17 +194,17 @@ public actor HouseKeeper: NamespaceHandling {
     _ = try mayStart(in: mark)
     try await end()
     // One of an earlier Xinu Host, which this one has never held in its hands.
-    guard await parts.run.endsEarlier(.house, parts.table, parts.clock) else {
+    guard await parts.run.endsEarlier(parts.child, parts.table, parts.clock) else {
       throw HelperFailure(.conflict, "a house that ran before does not end")
     }
     let (plan, by) = try mayStart(in: mark)
-    let daemon = try HouseDoor.open(parts.door, word: word, of: by)
+    let daemon = try parts.way?() ?? HouseDoor.open(parts.door, word: word, of: by)
     // The program has a copy of its own then.
     defer { close(daemon) }
     guard let process = try? parts.launcher.launch(plan, daemon: daemon) else {
       throw HelperFailure(.toolFailed, "the house could not be started")
     }
-    let record = try? parts.run.add(.house, process, parts.table)
+    let record = try? parts.run.add(parts.child, process, parts.table)
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     self.process = process

@@ -3,6 +3,7 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Helper } from '../../helper/client.ts';
 import { XinuError } from '../../errors.ts';
 import type { FileRecord, Workspace } from '../../engine/workspace.ts';
+import type { JudgedPath } from '../../policy/types.ts';
 import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -142,6 +143,13 @@ export function readable(p: FileParts, input: string, runId: string): Resolved {
  */
 export const isUnopened = (at: Pick<Resolved, 'zone'>): boolean =>
   at.zone === 'outside' || at.zone === 'folder_read' || at.zone === 'guarded';
+
+/** What the policy is told of the paths of a call: a name on the way that is guarded counts beside where it leads. */
+export const pathsOf = (all: readonly Resolved[]): JudgedPath[] =>
+  all.flatMap(({ real, zone, named }) => [
+    { path: real, isGuarded: zone === 'guarded' && named === undefined },
+    ...(named === undefined ? [] : [{ path: named, isGuarded: true }]),
+  ]);
 
 /** Whether nobody has to be asked before this is read. */
 export const isFree = ({ zone }: Resolved): boolean =>

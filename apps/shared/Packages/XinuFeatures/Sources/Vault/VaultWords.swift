@@ -45,6 +45,10 @@ enum VaultWords {
     "Sign in on the page that opens. It then shows a code. Paste it here: it goes only to the program of \(company) in your bot’s own Mac. It is not kept, and no bot sees it."
   }
   static let onceGiven = "You have signed in. The sign-in stays in your bot’s own Mac."
+  static func keySteps(_ company: String) -> String {
+    "Paste your key for \(company). Your Mac keeps it and adds it to the requests of this system to \(company) alone. No bot sees it."
+  }
+  static let keyGiven = "Your Mac has this key. The system goes on by itself."
 
   // MARK: An item
 
@@ -83,6 +87,7 @@ enum VaultWords {
     case "network": "Network"
     case "key": "Key"
     case "text": "Text"
+    case "file": "File"
     default: name.prefix(1).uppercased() + name.dropFirst()
     }
   }
@@ -200,11 +205,10 @@ enum VaultWords {
       let spot = Part.place(
         all && !spots.isEmpty
           ? spots.map(self.name).formatted(.list(type: .and)) : place(spots))
-      let person = wish.places.contains { if case .person = $0 { true } else { false } }
       return
         switch kind
       {
-      case .login:
+      case .login where spots.allSatisfy({ origin($0) != nil }):
         [.bots(who), .words("can sign in at"), spot, .words("without asking.")]
       case .card:
         [
@@ -213,10 +217,20 @@ enum VaultWords {
         ]
       default:
         [
-          .bots(who), .words(person ? "can send it to" : "can use it at"), spot,
+          .bots(who), .words(act(wish.places.first)), spot,
           .words("without asking."),
         ]
       }
+    }
+  }
+
+  /// What bots do with it there.
+  private static func act(_ place: VaultPlace?) -> String {
+    switch place {
+    case .person: "can send it to"
+    case .document: "can write it into"
+    case .reader: "can have it read by"
+    case .site, .service, .command, nil: "can use it at"
     }
   }
 
@@ -283,6 +297,8 @@ enum VaultWords {
     case .person(let person): person.handle
     case .service(let service): address(service.origin)
     case .command(let command): self.command(command)
+    case .document(let document): document.name
+    case .reader(let reader): reader.name.isEmpty ? reader.provider : reader.name
     }
   }
 
@@ -295,7 +311,7 @@ enum VaultWords {
     ].compactMap(\.self).joined(separator: " ")
   }
 
-  private static func address(_ origin: String) -> String {
+  static func address(_ origin: String) -> String {
     origin.hasPrefix("https://") ? String(origin.dropFirst("https://".count)) : origin
   }
 
@@ -396,11 +412,20 @@ enum VaultWords {
   }
 
   /// How many of the smallest unit make one.
-  static func unit(_ currency: String) -> Int {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .currency
-    formatter.currencyCode = currency
-    return (0..<formatter.maximumFractionDigits).reduce(1) { all, _ in all * 10 }
+  static func unit(_ currency: String) -> Int { CardLimit.unit(currency) }
+
+  /// A sum of a purchase in the one form that the Mac writes it too: "1,218.40 EUR".
+  static func sum(_ payment: Payment) -> String {
+    let one = unit(payment.currency)
+    let digits = String(one).count - 1
+    let whole = String(payment.total / one)
+    let groups = whole.enumerated().map { at, digit in
+      at > 0 && (whole.count - at).isMultiple(of: 3) ? ",\(digit)" : "\(digit)"
+    }.joined()
+    let rest = String(payment.total % one)
+    let part =
+      digits == 0 ? "" : "." + String(repeating: "0", count: digits - rest.count) + rest
+    return "\(groups)\(part) \(payment.currency)"
   }
 
   // MARK: What bots did
@@ -492,7 +517,8 @@ enum VaultWords {
       case .card: (["expiry"], ["number", "code", "pin"])
       case .bank: (["routing"], ["number", "pin"])
       case .wifi: (["network"], ["password"])
-      case .identity, .membership: ([], ["number"])
+      case .identity: (["expiry"], ["number"])
+      case .membership: ([], ["number"])
       case .code: ([], ["code"])
       case .licence, .key: ([], ["key"])
       case .recovery: ([], ["codes"])
@@ -502,6 +528,15 @@ enum VaultWords {
     let known = plain.map { FieldRow(name: $0, isSecret: false) }
     let hidden = secret.map { FieldRow(name: $0, isSecret: true) }
     return kind == .login || kind == .wifi ? known + hidden : hidden + known
+  }
+
+  /// What the app Passwords can fill into this field of a login. It has no seed for codes to give away.
+  static func loginEntry(_ field: String) -> LoginEntry? {
+    switch field {
+    case "user": .username
+    case "password": .password
+    default: nil
+    }
   }
 
   /// "https://Shop.example/basket" and "shop.example" are the same place. Nil when it is no site that can be kept.

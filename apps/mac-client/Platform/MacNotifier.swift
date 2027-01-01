@@ -54,7 +54,7 @@ final class MacNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
         text: (response as? UNTextInputNotificationResponse)?.userText,
         url: LocalNotices.address(in: request.content),
         actionId: LocalNotices.actionId(in: request.content), title: request.content.title,
-        body: request.content.body),
+        body: request.content.body, unsent: LocalNotices.unsent(in: request.content)),
       atMost: Self.answerLimit)
   }
 

@@ -15,7 +15,7 @@ import { WAIT_MS, askSections, isGathering } from './brief.ts';
 import { NEWER, isAtWork, isBusy, overtakenAsks } from './beside.ts';
 import { DAILY_LIMIT, countLeftOut, dayWords, hadItsDay } from './daily-cap.ts';
 import { opened, openedIn } from './delivery.ts';
-import { formOf } from './forms.ts';
+import { type Form, formOf, isTaskOver } from './forms.ts';
 import { restsUntil, tellLate } from './goes-on.ts';
 import { type StoredHolds, inForce, isOfAccount } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
@@ -35,6 +35,7 @@ import {
   triggerKeys,
 } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
+import { trialsOver } from './convert-offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { OUTDATED, outdatedAsks, tellOutdated, tellQuestions } from './questions.ts';
 import {
@@ -112,11 +113,12 @@ interface Unknown {
   /** Retiring a firing can leave the same head row, even with a different key. */
   keys: readonly string[];
 }
-/** `why`: a whole sentence, for an owner who has just started it by hand. */
-type Verdict =
-  | { go: true; f: Fired }
-  /** `isAway`: its source is not here. That keeps no other firing of the same automation waiting. */
-  | { go: false; again?: number; why?: string; isAway?: true };
+/**
+ * `why`: a whole sentence, for an owner who has just started it by hand. `isAway`: its source is not here. That keeps no
+ * other firing of the same automation waiting.
+ */
+type Stays = { go: false; again?: number; why?: string; isAway?: true };
+type Verdict = { go: true; f: Fired } | Stays;
 
 /**
  * Starts work by itself. One pass reads the rows and does whatever is due; nothing is remembered between two, so a lost
@@ -248,6 +250,7 @@ export class Scheduler {
       store.tx((t) => tellOutdated(t, o));
       for (const runId of o.runs) this.#p.cancel(runId, OUTDATED);
     }
+    for (const runId of store.readTx((r) => trialsOver(this.#p, r))) this.#p.cancel(runId, OUTDATED);
     store.tx((t) => tellQuestions(this.#p, t));
     for (const e of store.readTx(endedRuns)) {
       // Without what others know of it the run is over all the same.
@@ -281,9 +284,15 @@ export class Scheduler {
    */
   startNow(id: AutomationId): void {
     queueMicrotask(() => {
-      if (!this.#open || this.#p.store().readTx(isPaused)) return;
-      const o = this.#waiting().find((x) => x.bot === id.bot && x.slug === id.slug);
-      if (o !== undefined) this.#start(o.id);
+      // Nobody waits for this, so whatever is thrown here would end the daemon. The next pass looks at it again.
+      try {
+        if (!this.#open || this.#p.store().readTx(isPaused)) return;
+        const o = this.#waiting().find((x) => x.bot === id.bot && x.slug === id.slug);
+        if (o !== undefined) this.#start(o.id);
+      } catch (e) {
+        this.#p.log().error('scheduler.start_now', e, { automation: nameOf(id) });
+        this.pulse();
+      }
     });
   }
 
@@ -542,7 +551,14 @@ export class Scheduler {
         again: dueAt + WAIT_MS,
         why: 'It waits for what the others bring for the morning.',
       };
-    const form = formOf(a, s.bot, this.#p.taskForm());
+    let form: Form;
+    try {
+      form = formOf(a, s.bot, this.#p.taskForm());
+    } catch (e) {
+      if (!isTaskOver(e)) throw e;
+      this.#outcomes.dayOver(t, s, a);
+      return { ...this.#mayNot(t, s, all, 'expired'), why: 'The day that it is for is over.' };
+    }
     if (form === 'model' && this.#ranToday(t, s, dueAt))
       return skip('once_a_day', 'It has worked today already, and one like this works once a day.');
     // Without a check before it the model is the next thing, so nobody has to be asked first whether it is wanted.
@@ -597,7 +613,7 @@ export class Scheduler {
     return at(last.dueAt).add({ days: 1 }).epochMilliseconds > dueAt;
   }
 
-  #mayNot(t: Tx, s: Stored, all: readonly Occurrence[], why: Refusal, digest?: string): Verdict {
+  #mayNot(t: Tx, s: Stored, all: readonly Occurrence[], why: Refusal, digest?: string): Stays {
     const [o] = all;
     if (o === undefined) return { go: false };
     const waits = why === 'held' || why === 'archived';
@@ -617,12 +633,17 @@ export class Scheduler {
     const store = this.#p.store();
     FAULT: fault('before_occ_start');
     // Judged again: the look at the host took its time.
-    const f = store.tx((t) => {
-      const v = this.#look(t, occurrence);
-      if (!v.go) return null;
-      keepAsked(this.#p, t, v.f.s, v.f.a);
-      return begin(this.#p, t, occurrence) ? v.f : null;
-    });
+    let f: Fired | null;
+    try {
+      f = store.tx((t) => {
+        const v = this.#look(t, occurrence);
+        if (!v.go) return null;
+        keepAsked(this.#p, t, v.f.s, v.f.a);
+        return begin(this.#p, t, occurrence) ? v.f : null;
+      });
+    } catch (e) {
+      return this.#broken(occurrence, e);
+    }
     FAULT: fault('after_occ_start');
     if (f === null) return;
     const { a, s } = f;

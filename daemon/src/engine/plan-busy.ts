@@ -34,20 +34,26 @@ export function quotaRetry(now: number, reset: unknown): number {
 export const PLAN_BUSY_WAIT_MS = 15 * 60_000;
 
 /**
+ * Whether another run has a turn on this sign-in: from its reservation on, and not only once its prompt is on its way, or
+ * two could start a program each (point 11). Who reserves, who sends and who wakes a waiting run all ask this.
+ */
+export function isTurnTakenOn(r: Pick<Tx, 'prepare'>, account: string, exceptRunId: string): boolean {
+  return (
+    r
+      .prepare("SELECT 1 FROM plan_turns WHERE account_id = ? AND state = 'held' AND run_id <> ? LIMIT 1")
+      .get([account, exceptRunId]) !== undefined
+  );
+}
+
+/**
  * Whether an owner is working or waiting on this sign-in now, so a run that would draw on it unattended must wait (point
- * 5). True when a prompt of another run is already on its way on the sign-in (one turn at a time, point 11), or when an
- * attended run of the owner's — or a run below one — is running on the very sign-in (`plan_account`), with or without a
- * plan turn of its own. A run on another sign-in or model does not count, nor one that is itself only waiting (its state
- * is not `running`). `exceptRunId` is the asking run, which never counts against itself.
+ * 5). True when another run has a turn on the sign-in (one at a time, point 11), or when an attended run of the owner's —
+ * or a run below one — is running on the very sign-in (`plan_account`), with or without a plan turn of its own. A run on
+ * another sign-in or model does not count, nor one that is itself only waiting (its state is not `running`).
+ * `exceptRunId` is the asking run, which never counts against itself.
  */
 export function ownerBusyOn(r: Pick<Tx, 'prepare'>, account: string, exceptRunId: string): boolean {
-  const inFlight =
-    r
-      .prepare(
-        "SELECT 1 FROM plan_turns WHERE account_id = ? AND state = 'held' AND marked_at IS NOT NULL AND run_id <> ? LIMIT 1",
-      )
-      .get([account, exceptRunId]) !== undefined;
-  if (inFlight) return true;
+  if (isTurnTakenOn(r, account, exceptRunId)) return true;
   return (
     r
       .prepare(

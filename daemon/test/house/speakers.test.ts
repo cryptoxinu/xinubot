@@ -117,11 +117,11 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
   };
   await says('Play the radio in the kitchen');
   await until('the radio plays', () => kitchen.play === 'PLAYING');
-  await until('the card says so', () => h.lines().at(-1) === 'Kitchen speaker: the radio.');
+  await until('the card says so', () => h.lines().at(-1) === '“Kitchen speaker”: the radio.');
   await until('the tile shows it', () => h.media(kitchen).title === 'Radio One');
   await says('quieter');
   await until('it is quieter', () => kitchen.volume === 14);
-  await until('the card says how loud', () => h.lines().at(-1) === 'Kitchen speaker: volume 14.');
+  await until('the card says how loud', () => h.lines().at(-1) === '“Kitchen speaker”: volume 14.');
   await says('the same in the living room');
   await until('it plays along', () => living.lead === kitchen.ref);
   await until('both tiles know it', () =>
@@ -134,7 +134,7 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
   await until('the playlist plays', () => h.media(kitchen).title === 'Blue one');
   await until(
     'the card says so',
-    () => h.lines().at(-1)?.startsWith('Kitchen speaker: “dinner jazz”.') === true,
+    () => h.lines().at(-1)?.startsWith('“Kitchen speaker”: “dinner jazz”.') === true,
   );
   await says('pause everywhere');
   await until('nothing plays', () => kitchen.play === 'PAUSED_PLAYBACK');
@@ -236,7 +236,7 @@ for (const by of ['a bot on the order of the owner', 'a rule of theirs'])
       );
       const state = await h.d.ask(await h.d.thread(), 'Could you try the Kitchen speaker for me?');
       assert.equal(state, 'succeeded', h.d.lines.slice(-5).join(''));
-      await until('the card says that and no more', () => h.lines().at(-1) === 'Kitchen speaker: playing.');
+      await until('the card says that and no more', () => h.lines().at(-1) === '“Kitchen speaker”: playing.');
     }
     assert.deepEqual([kitchen.play, h.part(kitchen).untried], ['PLAYING', undefined]);
   });
@@ -257,7 +257,7 @@ test('daemon.house_speakers: a room that does not answer holds nothing back that
   assert.equal(await h.d.ask(thread, 'Play the music in the kitchen'), 'succeeded');
   await until('it plays', () => kitchen.play === 'PLAYING');
   await until('the card says so', () => h.lines().at(-1)?.includes(note) === true);
-  assert.match(h.lines().at(-1) ?? '', /^Kitchen speaker: playing\./);
+  assert.match(h.lines().at(-1) ?? '', /^“Kitchen speaker”: playing\./);
 
   stops();
   const tapped = await h.taps(kitchen, 'playing');
@@ -357,7 +357,7 @@ test('daemon.house_speakers: the level that the owner has set stays when they on
   const thread = await h.d.thread();
   assert.equal(await h.d.ask(thread, 'Set the volume in the kitchen to 80'), 'succeeded');
   await until('it is so loud', () => kitchen.volume === 80);
-  await until('the card says the number', () => h.lines().at(-1) === 'Kitchen speaker: volume 80.');
+  await until('the card says the number', () => h.lines().at(-1) === '“Kitchen speaker”: volume 80.');
   assert.equal((await h.taps(bath, { volume: 70 }))?.result, 'confirmed');
   const played = await h.taps(kitchen, 'playing');
   assert.deepEqual([played?.result, played?.words], ['confirmed', undefined]);
@@ -366,7 +366,7 @@ test('daemon.house_speakers: the level that the owner has set stays when they on
   await until('the kitchen alone is quieter', () => kitchen.volume === 68);
   assert.equal(await h.d.ask(thread, 'a bit louder'), 'succeeded');
   await until('it is louder, above the limit too', () => kitchen.volume === 78);
-  await until('the card says no more than that', () => h.lines().at(-1) === 'Kitchen speaker: volume 78.');
+  await until('the card says no more than that', () => h.lines().at(-1) === '“Kitchen speaker”: volume 78.');
   assert.equal(bath.volume, 70);
 });
 

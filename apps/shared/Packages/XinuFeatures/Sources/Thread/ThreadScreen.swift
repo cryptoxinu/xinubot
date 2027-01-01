@@ -110,6 +110,9 @@ public struct ThreadScreen: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         VStack(spacing: Space.s) {
           if let line = stage.done { DoneBanner(stage: stage, line: line) }
+          if let orders = workspace.textSigning, !isBlocked {
+            TextOrderReminder(orders: orders, stage: stage, thread: model.id, workspace: workspace)
+          }
           if isBlocked {
             Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
               .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
@@ -244,6 +247,7 @@ public struct ThreadScreen: View {
         if let live, !model.stored.contains(live.id) {
           LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
         }
+        LiveSaid(thread: model, space: space(.owner)).id("live said")
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)

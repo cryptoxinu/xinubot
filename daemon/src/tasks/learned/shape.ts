@@ -5,10 +5,11 @@ import { XinuError } from '../../errors.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Offer } from '../compare/offer.ts';
 import { offersOf } from '../compare/store.ts';
+import { available, taskFolder } from '../pick/available.ts';
 import { type TaskRun, taskRunsOf, writeNote } from '../pick/runs.ts';
 import type { NotChecked } from '../plan-types.ts';
 import type { TaskJson, TaskSource } from '../schema/types.ts';
-import { folderOf, taskAt, taskOf } from '../teach/files.ts';
+import { taskAt, taskOf } from '../teach/files.ts';
 import { isOfWords } from '../teach/history.ts';
 import { JOB, stepsFile } from './book.ts';
 
@@ -76,15 +77,8 @@ function runsBefore(r: Reader, row: TaskRun): Before | null {
 }
 
 /** The last change that can be why a place gave less: of the task itself, or of the steps for this very site. */
-function changeBehind(
-  r: Reader,
-  row: TaskRun,
-  task: TaskJson,
-  s: TaskSource,
-  b: Before,
-): LoggedChange | null {
-  const folder = folderOf(row.bot, task.name);
-  const steps = s.origin === undefined ? null : stepsFile(row.bot, task.name, s.origin);
+function changeBehind(r: Reader, folder: string, s: TaskSource, b: Before): LoggedChange | null {
+  const steps = s.origin === undefined ? null : stepsFile(folder, s.origin);
   const last = changesOf(r, folder, CHANGES).find(
     (c) =>
       c.at >= b.since &&
@@ -99,10 +93,12 @@ const isOwners = ({ actor }: LoggedChange): boolean => actor.startsWith('owner')
 /** Takes one change out of the folder of a task, and leaves what came after it. False: something later stands on it. */
 function takeOut(t: Tx, home: HomeRepo, row: TaskRun, task: TaskJson, change: LoggedChange): boolean {
   // A task that a bot has made by itself is not unmade because one of its runs went worse.
-  if (taskAt(home.sides(t, change.changeId).before, row.bot, task.name) === null) return false;
+  const { before } = home.sides(t, change.changeId);
+  if (taskAt(available(t, home, before), row.bot, task.name) === null) return false;
+  const folder = taskFolder(home.view(t), row.bot, task.name);
   try {
     const { files } = home.inverse(t, change.changeId);
-    const own = files.filter((f) => f.path.startsWith(`${folderOf(row.bot, task.name)}/`));
+    const own = files.filter((f) => f.path.startsWith(`${folder}/`));
     if (own.length === 0) return false;
     home.commitIn(t, {
       ...{ verb: 'revert', files: own, actor: { kind: 'system', job: JOB }, origin: 'system' },
@@ -122,9 +118,10 @@ function takeOut(t: Tx, home: HomeRepo, row: TaskRun, task: TaskJson, change: Lo
  */
 export function closeShapes(t: Tx, home: HomeRepo, runId: string): string[] {
   return taskRunsOf(t, runId).flatMap((row) => {
-    const task = taskOf(home.view(t), row.bot, row.task);
+    const task = taskOf(available(t, home), row.bot, row.task);
     const offers = offersOf(t, row.runId);
     if (task === null || row.look === undefined) return [];
+    const folder = taskFolder(home.view(t), row.bot, task.name);
     const before = runsBefore(t, row);
     const lines: string[] = [];
     const seen = new Set<string>();
@@ -133,7 +130,7 @@ export function closeShapes(t: Tx, home: HomeRepo, runId: string): string[] {
       const why = row.reached?.sources.find((x) => x.id === s.id)?.why;
       const now = { offers: offers.filter((o) => o.source === s.id), why };
       const less = before === null ? null : lessThan(before.shapes, s.id, now);
-      const change = before === null || less === null ? null : changeBehind(t, row, task, s, before);
+      const change = before === null || less === null ? null : changeBehind(t, folder, s, before);
       if (change === null || seen.has(change.changeId)) continue;
       seen.add(change.changeId);
       if (isOwners(change))

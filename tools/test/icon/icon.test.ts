@@ -13,6 +13,7 @@ interface Entry {
 }
 
 const PHONE = 'apps/ios/App/Assets.xcassets/AppIcon.appiconset';
+const WATCH = 'apps/ios/Watch/Assets.xcassets/AppIcon.appiconset';
 const MAC = 'apps/shared/Icon/Mac.xcassets/AppIcon.appiconset';
 const entries = (set: string): Entry[] =>
   (JSON.parse(readFileSync(join(ROOT, set, 'Contents.json'), 'utf8')) as { images: Entry[] }).images;
@@ -34,6 +35,15 @@ test('icon.phone: light, dark and tinted at 1024, and Apple finds no alpha chann
   ]);
 });
 
+test('icon.watch: the light one of the phone, as the system cuts it round itself', () => {
+  assert.deepEqual(
+    entries(WATCH).map((e) => e.filename),
+    ['light.png'],
+  );
+  const bytes = [WATCH, PHONE].map((set) => readFileSync(join(ROOT, set, 'light.png')));
+  assert.ok(bytes[0]?.equals(bytes[1] ?? Buffer.alloc(0)));
+});
+
 test('icon.mac: every size that macOS asks for, each picture as large as it says', () => {
   const found = entries(MAC).map((e) => {
     const pixels = parseInt(e.size, 10) * parseInt(e.scale ?? '1', 10);
@@ -49,7 +59,7 @@ test('icon.mac: every size that macOS asks for, each picture as large as it says
 });
 
 test('icon: no picture lies there unused', () => {
-  for (const set of [PHONE, MAC]) {
+  for (const set of [PHONE, WATCH, MAC]) {
     const used = new Set(['Contents.json', ...entries(set).map((e) => e.filename)]);
     assert.deepEqual(new Set(readdirSync(join(ROOT, set))), used);
   }
@@ -67,6 +77,9 @@ test('icon: each app is built with it', () => {
   const phone = target('apps/ios/project.yml', 'XinuPhone');
   assert.equal(phone.icon, 'AppIcon');
   assert.ok(phone.sources.includes('App'));
+  const watch = target('apps/ios/watch.yml', 'XinuWatch');
+  assert.equal(watch.icon, 'AppIcon');
+  assert.ok(watch.sources.includes('Watch'));
   const host = target('apps/mac/project.yml', 'XinuHost');
   assert.equal(host.icon, 'AppIcon');
   assert.ok(host.sources.includes('../shared/Icon/Mac.xcassets'));

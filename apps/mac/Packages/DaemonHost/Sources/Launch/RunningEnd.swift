@@ -3,11 +3,14 @@ import HelperCore
 import LinkCore
 
 extension RunningDaemon {
-  /// Its channel is closed, and it has `first` seconds to end by itself. Then the signals follow.
-  func end(within first: Double, _ clock: any HostClock) async {
+  /// Its channel is closed, and it has `first` seconds to end by itself. Then the signals follow. How it ended, or nil
+  /// when it lives on.
+  @discardableResult
+  func end(within first: Double, _ clock: any HostClock) async -> DaemonExit? {
     channel.close(.exit)
     let more = LinkKeeper.orderly
-    await ends([(first, SIGTERM), (more, SIGKILL), (more, nil)], clock)
+    let steps: [(wait: Double, signal: Int32?)] = [(first, SIGTERM), (more, SIGKILL), (more, nil)]
+    return await ends(steps, clock) ? ended() : nil
   }
 }
 

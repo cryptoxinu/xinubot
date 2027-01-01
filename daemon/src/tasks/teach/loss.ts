@@ -11,19 +11,6 @@ export interface Loss {
   tasks: string[];
   words: string[];
 }
-/**
- * A change takes something away, and this conversation has read text from outside: nothing is written before the owner
- * has tapped (R-529).
- */
-export class NeedsTap extends Error {
-  readonly loss: Loss;
-  constructor(loss: Loss) {
-    super('this needs a tap of the owner');
-    this.name = 'NeedsTap';
-    this.loss = loss;
-  }
-}
-
 const letters = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const TASK = /^bots\/[^/]+\/skills\/[^/]+\/task\.json$/u;
 const RULES = /^bots\/[^/]+\/corrections\.md$/u;
@@ -46,7 +33,6 @@ export function lossOf(view: HomeView | null, files: readonly HomeFile[]): Loss 
   }
   return out;
 }
-export const isNoLoss = (l: Loss): boolean => l.tasks.length + l.words.length === 0;
 
 function lostIn(was: TaskJson, is: TaskJson): string[] {
   return [

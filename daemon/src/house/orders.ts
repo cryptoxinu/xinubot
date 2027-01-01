@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { MessageBlock } from '@xinu/proto';
+import type { HousePart, HouseView, MessageBlock } from '@xinu/proto';
 import { orderRun, runsOfOrder } from '../engine/again.ts';
 import { type Reader, findRun, isOwnersTurn, readRun } from '../engine/rows.ts';
 import { FORWARDED } from '../memory/pass/own-words.ts';
@@ -10,6 +10,7 @@ import { ownerSaid } from '../policy/owner-said.ts';
 import { GIVEN_BACK } from '../tools/labels.ts';
 import type { Target } from './acts.ts';
 import { houseCommands, languageOf } from './commands.ts';
+import { chosen, housesIn, readIn, thereIn } from './far/which.ts';
 import { Phrases, type Words, wordsOf } from './grammar.ts';
 import type { House } from './house.ts';
 import { Names } from './names.ts';
@@ -108,31 +109,40 @@ export function signatureOrder(
 
 /** A bare 'perhaps' can also be the bot's idea. Look for both the thing and the act in what the owner said. */
 function mentionsAct(house: House, r: Reader, text: string, target: Target): boolean {
+  // Another house can have a door of the same name, so each is looked at by itself.
+  const { readings } = readIn(text, housesIn(house.view(r)), (said, { view }) => {
+    const found = calledForAct(view, said, target);
+    return found.length === 0 ? null : found;
+  });
+  return readings.length === 1 && readings[0]?.means.includes(target.part) === true;
+}
+/** The things of one house that a text calls by a name of their own, and of which it says this act. */
+function calledForAct(view: HouseView, text: string, { ability, value }: Target): string[] {
   const language = languageOf('en');
   const words = language.tidy(wordsOf(text)).slice(0, MOST_WORDS);
-  const names = namesOf(house, r);
-  const part = names.part(target.part);
-  // In "garage door", "door" alone would pick the front door.
-  if (
-    part === undefined ||
-    !callsIn(names, words, names.inside(words)).some((ids) => ids.length === 1 && ids[0] === target.part)
-  )
-    return false;
+  const names = new Names(view, language);
   const { verbs, switched } = language.g;
-  if (target.ability === 'lock' && target.value === 'unlocked' && LET_IN.isIn(words)) return true;
-  if (
-    target.ability === 'power' &&
-    (target.value === 'on' || target.value === 'off') &&
-    language.of(verbs.set).isIn(words) &&
-    language.of(switched[target.value]).isIn(words)
-  )
-    return true;
-  for (const verb of ['unlock', 'open', 'disarm', 'raise'] as const) {
-    if (!language.of(verbs[verb]).isIn(words)) continue;
-    const settings = settingsOf(verb, [], [part]) ?? [];
-    if (settings.some((s) => s.ability === target.ability && s.value === target.value)) return true;
-  }
-  return false;
+  const isSaid = (part: HousePart): boolean => {
+    if (ability === 'lock' && value === 'unlocked' && LET_IN.isIn(words)) return true;
+    if (
+      ability === 'power' &&
+      (value === 'on' || value === 'off') &&
+      language.of(verbs.set).isIn(words) &&
+      language.of(switched[value]).isIn(words)
+    )
+      return true;
+    return (['unlock', 'open', 'disarm', 'raise'] as const).some(
+      (verb) =>
+        language.of(verbs[verb]).isIn(words) &&
+        (settingsOf(verb, [], [part]) ?? []).some((s) => s.ability === ability && s.value === value),
+    );
+  };
+  // In "garage door", "door" alone would pick the front door.
+  const called = callsIn(names, words, names.inside(words)).flatMap((ids) => (ids.length === 1 ? ids : []));
+  return [...new Set(called)].filter((id) => {
+    const part = names.part(id);
+    return part !== undefined && isSaid(part);
+  });
 }
 
 /** Whether a text can be somebody's own order at all: one line, and nothing in it is told or quoted. */
@@ -143,7 +153,11 @@ const bare = (words: Words): Words => words.map((word) => word.replace(/^'+|'+$/
 /** Whether the whole text is one sentence that code reads in full, and it asks for this and for nothing else. */
 function isPlainOrder(house: House, r: Reader, said: string, { part, ability, value }: Target): boolean {
   if (!isPlain(said)) return false;
-  const c = houseCommands.read(said, house.view(r), 'en');
+  // Of two houses in which it means something nobody can say which one is meant, so it is no plain one.
+  const { readings } = readIn(said, housesIn(house.view(r)), (words, { view }) =>
+    houseCommands.read(words, view, 'en'),
+  );
+  const c = readings.length === 1 ? readings[0]?.means : undefined;
   return (
     c?.do === 'act' &&
     !c.many &&
@@ -280,6 +294,45 @@ function before(r: Reader, runId: string): string[] {
 /** The parts that a text of the owner's names: by their name, by a room with a kind, by a group, or as "all the lights". */
 export const namedIn = (house: House, r: Reader, said: string): Set<string> =>
   namedBy(namesOf(house, r), wordsOf(said));
+/**
+ * The same of what the owner said in this run, in the one house of which it speaks. Where nobody can tell which house that
+ * is, it names none, and a card lists what would be done. `last`: the house that the talk was about before.
+ */
+export function namedByOwner(house: House, r: Reader, runId: string, last: string | null) {
+  const homes = housesIn(house.view(r));
+  const said = ownWords(r, runId);
+  const { readings } = readIn(said, homes, (words, { view }) => {
+    const found = namedBy(new Names(view, languageOf('en')), wordsOf(words));
+    return found.size === 0 ? null : [...found];
+  });
+  // Even a wish that names no part, such as “make it cosy”, belongs to just one house.
+  const choices = readings.length > 0 ? readings : readIn(said, homes, (): string[] => []).readings;
+  const one = chosen(r, choices, { device: deviceOf(r, runId), last });
+  return { home: one?.house.id, named: new Set(one?.means) };
+}
+/**
+ * The house in which the owner's own words want something that opens a way in. What the talk was about before does not
+ * tell it. Null: nobody can say, and their signature on a card that names the house settles it.
+ */
+export function houseOfOrder(house: House, r: Reader, runId: string): string | null {
+  const { said } = wordsAround(r, runId);
+  const { readings, isNamed } = thereIn(said, housesIn(house.view(r)), ({ view }) => ({
+    means: namedBy(new Names(view, languageOf('en')), wordsOf(said)).size > 0,
+    names: view.parts.filter((p) => p.nameBy === 'owner').map((p) => p.name),
+  }));
+  const called = readings.filter((x) => x.means);
+  const among = isNamed || called.length === 0 ? readings : called;
+  return chosen(r, among, { device: deviceOf(r, runId), last: null })?.house.id ?? null;
+}
+/** The device on which the owner said it. */
+export const deviceOf = (r: Reader, runId: string): string =>
+  String(
+    r
+      .prepare(
+        `SELECT device_id FROM messages WHERE run_id IN (?1, ${orderRun('?1')}) AND role = 'owner' ORDER BY n DESC LIMIT 1`,
+      )
+      .get([runId])?.['device_id'],
+  );
 const namesOf = (house: House, r: Reader): Names => new Names(house.view(r), languageOf('en'));
 const namedBy = (names: Names, said: Words): Set<string> => new Set(callsIn(names, said).flat());
 /** What each call in the words stands for. */

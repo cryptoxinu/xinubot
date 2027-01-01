@@ -90,6 +90,8 @@ class CodexSession implements SubscriptionSession {
   readonly #stop = new AbortController();
   readonly #tools: ReadonlyMap<string, SdkTool>;
   readonly #ours: ReadonlySet<string>;
+  readonly gatesSend = true;
+  readonly #checks = new WeakMap<SdkUserMessage, () => boolean>();
   readonly #inbox: SdkUserMessage[] = [];
   #wake: (() => void) | null = null;
   readonly #up: Promise<Program>;
@@ -164,7 +166,8 @@ class CodexSession implements SubscriptionSession {
     };
   }
 
-  push(m: SdkUserMessage): void {
+  push(m: SdkUserMessage, beforeSend?: () => boolean): void {
+    if (beforeSend !== undefined) this.#checks.set(m, beforeSend);
     this.#inbox.push(m);
     this.#wake?.();
   }
@@ -254,6 +257,11 @@ class CodexSession implements SubscriptionSession {
         ? textInput(c.text)
         : { type: 'image', url: `data:${c.source.media_type};base64,${c.source.data}` },
     );
+    if (this.#checks.get(user)?.() === false) {
+      this.#turn = null;
+      yield result({ subtype: 'error_during_execution' });
+      return;
+    }
     const started = await program.line.ask('turn/start', { threadId: this.#thread, input });
     const id = objectOf(started['turn'])?.['id'];
     if (typeof id === 'string' && this.#turn !== null) this.#turn.id ??= id;

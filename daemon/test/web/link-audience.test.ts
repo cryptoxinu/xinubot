@@ -196,7 +196,7 @@ test('page.audience: a copy from before that says of nobody is given to nobody',
 });
 
 test('page.audience: two that read at the same moment for different audiences ask the site twice', async (t) => {
-  const x = await webLab(t);
+  const x = await labOfAutomations(t);
   x.web.set('example.org/shop', { body: page('Shop', LONG) });
   const [a, b, c] = [await reader(x, 'dev_a'), await reader(x, null), await reader(x, null)];
   const got = await Promise.all([a, b, c].map((w) => open(x, w, SHOP)));

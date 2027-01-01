@@ -95,10 +95,20 @@ private struct EnrolCase {
       (.approvalMismatch, try c.params(change: { $0.offerExpiresAt = 2001 })),
       (.approvalMismatch, try c.params(change: { $0.deviceId = other })),
       (.approvalMismatch, try c.params(kind: .phone)),
+      // A Mac that only helps has no key that approves, and no Xinu Host of its own that asks.
+      (.approvalMismatch, try c.params(kind: .node, onHost: false)),
+      (.approvalMismatch, try c.params(bare: true, kind: .node)),
       (.approvalMismatch, try c.params(spoil: { $0.keyId = stranger.approveId })),
     ]
     for (expected, p) in cases { #expect(c.refused(p) == expected) }
     #expect(c.host.state.now.devices[c.mac.id] == nil)
+  }
+
+  @Test func aMacThatOnlyHelpsHasNoKeyThatApproves() throws {
+    let c = try EnrolCase()
+    #expect(c.refused(try c.params(bare: true, kind: .node, onHost: false)) == nil)
+    #expect(c.host.state.now.devices[c.mac.id]?.kind == "node")
+    #expect(c.host.state.now.activeKey(of: c.mac.id) == nil)
   }
 
   @Test func aPhoneThatAnotherDeviceAddedIsStoredAsAPhone() throws {

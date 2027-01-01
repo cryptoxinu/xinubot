@@ -150,4 +150,15 @@ import XinuProtocol
     #expect(VoiceChoice.offered(in: Self.here, among: odd).map(\.id) == ["x"])
     #expect(!VoiceChoice.offered(in: Self.here, among: Self.all).map(\.id).contains("d"))
   }
+
+  /// No bot sounds like a real person, also when it is the owner and there is no other voice.
+  @Test func theVoiceOfAPersonIsNeverOffered() {
+    let copy = SystemVoice(
+      id: "me", name: "Me", language: "en-US", quality: .premium, isSomebody: true)
+    #expect(!VoiceChoice.offered(in: Self.here, among: Self.all + [copy]).contains(copy))
+    #expect(VoiceChoice.offered(in: Self.here, among: [copy]).isEmpty)
+    for picked in [nil, "me"] {
+      #expect(VoiceChoice.voice(for: "sage", in: Self.here, picked: picked, among: [copy]) == nil)
+    }
+  }
 }

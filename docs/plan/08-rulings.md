@@ -4206,9 +4206,9 @@ that answers a signed `/hello` is taken. The limits:
 
 1. Nothing is lost or doubled at a change: that is the cursor and `clientOpId`, which know nothing of the way.
 2. **Lost** means: the connection ended, or the relay's own connection has been down for a second while it carries us. **In
-   doubt** means: a request has had no answer for 4 seconds, or, with the app in front, the link's own small question every 5
-   seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
-   silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
+   doubt** means: a request has had no answer for 4 seconds, or, with the app in front, the link's own small question every 2
+   seconds had none for one (R-717). Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
+   silent and the other answers. The old connection has up to 3 seconds to answer. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
    So the small question fills two packets each way, and a request that was given up leads to the other relay, when the daemon
    answers there.
@@ -10203,8 +10203,8 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
    (R-584).
 10. **Revocation holds from the next prompt,** by point 6. A turn already at the company ends, and its answer is kept. The
     leave ends by itself when the sign-in is removed or becomes another account.
-11. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
-    answered. The children of that very answer do not wait for it.
+11. **The owner comes first.** One turn by a leave at a time for each sign-in, from its reservation on; it waits while a
+    message of the owner is answered. The children of that very answer do not wait for it.
 12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits (how:
     R-718). Never a
     second plan of the same company (R-148), never paid credits or overage.
@@ -10641,7 +10641,7 @@ on or signs.
 | W42, a real alarm | R-459, "Open to his word" | R-641 |
 | W46, health numbers | R-459, "later, on his word" | R-642 |
 | W48, a picture of one's own for a bot | R-340, "not in the first version" | That exclusion is gone; the picture is part of the first version, as R-340 describes it, round and with a small copy (CHANGES 1368) |
-| W51, Apple Watch | L91, "not built" | **Waits.** No ruling yet: it lacks what the watch can do, how it is paired and with which key, what it may show on a wrist, and what it may approve. Until those four are written nothing is built |
+| W51, Apple Watch | L91, "not built" | R-715 |
 | W53, calls to businesses | R-159, "Out" | R-643 |
 | A bank sign-in in an unattended run | R-159, last row, "Out" | R-316: the owner's signed choice for that one item, which starts at "Ask me" |
 
@@ -10723,7 +10723,7 @@ until the desk has seen it work with a real account.
 
 *Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
 `github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
-`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
+`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-668. A text from this Mac: signed each time, sent once, and only where it was seen to work (L23).** Goes before rules
 7, 13, 17 and 21 of L23.
@@ -10770,8 +10770,6 @@ until the desk has seen it work with a real account.
 5. Searches and automation filters match only the words a bot can see after masking.
 
 *Tests:* `texts.codes`, `texts.found`, `texts.source`.
-
-`source.confirm`, `github.event`, `scheduler.network`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
 
 **R-653. An aim with a number (W9, row 33 of the feature list).** The owner says "I want to read 20 books this year" or
 "3,000 more by June", and the bot sees to it. Trackers (L24), the entries that code reads by itself (L87) and the money
@@ -10884,6 +10882,137 @@ for a `VaultOffer` whose signature fits the key that stood in the QR code of the
 action it signs, and whose item and version are those on the card. So whoever holds the daemon can put in no key of their
 own. The key lives in memory for five minutes and opens one wrap; after a new start of Xinu Host the owner is asked anew.
 What a run was given is searched for in all that it reads until it ends. When that cannot be done, the text is held back.
+
+**R-705. A photo goes into the vault as what stands on it (L84a).** Off with `VAULT_SCAN.open` and, in the apps,
+`VaultScan.isOn`, until printed specimens were read on a real iPhone.
+
+1. **The device reads, the host sorts.** The phone or the Mac that shows the photo reads it with the system's reader. Only
+   its text goes to the host, by `POST /secrets/vault`, and no model sees either. The one recogniser sorts it (R-522), and
+   a passport or an identity card is known by its lines for machines, whose check figures are worked out.
+2. **Nothing is guessed.** One card, one paper or one single thing becomes that item. Several at once, or something that is
+   not known, become one note with all the words. A figure that fails its check stays as it was read, and the app says that
+   the owner should look at it. The three figures of a card are taken only where the card says what they are.
+3. **The photo leaves when the owner wants it.** In the step that keeps the item its name takes the place of the photo in
+   the message and in the events that told of it, and the bytes are erased unless another message has the same photo. What
+   code had read off it, and the item's own values, go out of the conversation as a late find does (R-545). It cannot be put
+   back, and the sheet says so by saying that the photo is erased.
+4. **The owner begins it.** The notice about a photo with a secret (L48) opens the sheet, and so do the menu of a picture and
+   "Add to the vault". No bot can ask for it.
+
+5. **What somebody else sent is kept the same way (L84b).** Off with `VAULT_SENT.open` and `VaultSent.isOn`. A mail or a
+   Slack message whose password, key or card number was masked for a bot gets one line below that talk, three in one run at
+   most, and never for a code of a sign-in or for a link. The line holds the place of the message and its sender, and no
+   word of it. With the owner's tap the host reads that one message again and seals what the mask had taken out. The item is
+   named after its kind and its sender, has no site, asks each time, and changes no item that is there.
+6. **Telegram offers nothing.** Its messages are kept masked, and that service gives a bot no old message again, so the
+   line would promise what nobody can do.
+
+*Tests:* `scan.fields`, `daemon.vault_ways`, `scan.words`, `scan.keep_photo`, `scan.one_way`, `scan.off`,
+`daemon.received`, `received.gone`, `received.flood`, `received.slack`, `received.off`, `received.things`.
+
+**R-706. How the checkout gate is built (L83).** It fills in R-323 to R-325. Off with `CHECKOUT.open`, which opens after one
+real purchase that the owner wanted under "Ask me" and one under "Always", each paid once with its receipt, and a search that
+found no number of the card anywhere.
+
+1. **One tool pays, and one operation of it.** `buy checkout` works on a tab of its own run, on the page where the button
+   orders. While the switch is off, or for any other tool that says it is about money, the block of Phase 1 stands.
+2. **The owner signs what the page says.** What they read and sign has the shop, each thing, what is added, the sum and its
+   currency, where it goes, the words on the button and each box that is left without a tick. A sum that the eye may see
+   otherwise than code, two totals, or a page that is longer than was read is not paid. What is only not plain (a sign that
+   several currencies share, lines that do not add up) is said on the card, and always asks.
+3. **"Always" pays only the owner's own purchase.** The owner orders the items at this shop for this sum or up to a
+   stated amount. The same judge checks the order even after a mail or another site was read. The card must be in date,
+   list the shop and cover the sum. An unlimited card still needs the owner's order. A charge that comes again, more due
+   later or the same cart within a day asks.
+4. **The limit is offered on the sheet.** This sum rounded up to the next ten for one purchase, three times that for a month,
+   and this shop. It is not offered where rule 3 would ask in any case for a reason that has nothing to do with the card.
+5. **Xinu Host holds it once more.** It gives a number or a code of a card to this act alone, for the shop and the sum that are
+   signed, and never the PIN. The sum of a month it cannot know: that is the daemon's to hold.
+6. **Written down first.** The row is `reserved` before anything is typed and `sent` before the press. Nothing that is `sent`
+   is pressed again, by nobody. After a new start it is `unknown`, and counts for the month until it is settled.
+7. **Who may say that it was paid.** The shop's own page with a plain sentence that was not there before the press; or a mail
+   of the shop's domain that the mail service vouches for, with one order number and a matching final total within the time of the purchase. Else the card says
+   that nobody knows, and the owner closes it.
+8. **The bank asks the owner.** Its question comes as the card for a check in the browser. The bot neither sees that page nor
+   presses anything on it, and what the card typed is gone from the page before the bot gets the tab back.
+9. **Where a card is typed.** Into the shop's own page, or into a frame right in it whose origin `processors.json` names.
+   Each origin there comes from the public papers of that service, with the address of the page that says so. A service whose
+   papers do not name one is not on the list, and the owner pays there by hand.
+10. **The order that was given.** The act states the payee, the things and the sum as code read them. Whether the owner's own
+    words already ordered it is judged in one place for all acts (`owner-order.ts`), and until that is open the sheet shows.
+
+*Tests:* `gate.blocked_before`, `cart.read`, `cart.doubts`, `cart.text`, `cart.eye`, `ask.each`, `pay.once`, `pay.changed`,
+`pay.refused`, `always.inside`, `always.asks`, `always.any`, `never.nothing`, `frame.list`, `bank.asks`, `unknown.lookup`,
+`daemon.checkout`, `card.only_here`.
+
+**R-727. A purchase without an answer is looked for in the shop's own list of orders (L83).** It adds to R-706, point 7, and
+is off with `CHECKOUT.open`.
+
+1. **Two places are looked at.** First the mail of that shop, then the page of orders on the shop's own site, with the
+   connection that the bot was signed in with when it paid. `purchases.account_id` remembers it. A guest has no such page, and
+   the card says so.
+2. **Code goes there and only looks.** It opens the shop's page in a tab of its own, follows one link that is named as orders
+   or as the account and stays on that site, and presses nothing. A page that wants a new sign-in is left as it is. It is not
+   opened more often than every four minutes. After ten minutes the owner is told, with "Look again", and code goes on
+   looking by itself, more and more seldom.
+3. **Only one thing there proves a payment:** an order with a number that no other purchase has, this very sum and currency,
+   and the day of the purchase unless its number was known. Cancelled, refused, refunded or unpaid orders prove nothing.
+   When two could be it, or another purchase of the same sum was made there in those days, nobody is chosen.
+4. **That it is not there proves nothing.** A shop can be slow, or keep its orders elsewhere. The purchase stays unknown, the
+   card tells the owner what was looked at and what was seen, and nothing is bought again until the owner has said.
+
+*Tests:* `orders.link`, `orders.found`, `orders.not_it`, `orders.absent`, `unknown.orders`, `unknown.lookup`.
+
+**R-728. Files in the vault, values into documents, reading, dates, and what comes from another app (L82, L84, L52b).** Each
+part has its switch, and the line beside the switch says what opens it: `VAULT_FILES`, `VAULT_READ`, `VAULT_EXPIRY` on the Mac;
+`VaultFiles`, `ReadAloud`, `LoginsFile`, `SharesToVault` in the apps; and the build setting `XINU_TRANSFER`. All are off.
+
+1. **A file lies sealed.** Its bytes stand among the other files, closed with a key of their own, and that key is one field of
+   the item. So a backup and a restore carry it without knowing it, who may open the item may open the file, and with the item
+   it can never be opened again. A device seals the scan that the owner keeps before it leaves the device.
+2. **An attachment is looked at before its message is stored.** The words of a picture, a PDF, an office file or a text are
+   read on the Mac, for five seconds at most. With a secret in it the file becomes an item, the message shows its chip, and
+   no index, no description and no model gets it. "Put back" makes it an ordinary attachment again. A file that nobody could
+   read in time goes on as before. Until then its bytes lie under their digest, named by no message; they are erased with the
+   step that seals them, or by the sweep of that day when the Mac stops in between.
+3. **A value goes into a copy of a file.** `vault use` takes `document`: a field of a PDF form, a mark such as {{passport}} in
+   a Word file or a deck, or a cell of a workbook or a table. The owner reads which field goes where, and the file by its
+   digest. The copy is an item of the vault at "Ask me"; the file itself stays as it is, and the bot hears only the name of
+   the copy. "Always" is for files of that name, because what comes of it stays in the vault. To make it, the plain copy lies
+   in the closed folder of the document work for seconds.
+4. **It goes on by mail, to a person.** The filled copy or any file of the vault is the attachment of one mail. The card names
+   the person, the words and the file, and it asks each time. There is no draft of it in a mailbox, since that would lie there
+   open: the card itself is what the owner looks through.
+5. **`show` opens an item for the owner.** One line in the talk opens it on their device after the unlock. No value goes to a
+   bot, and a card can be shown though no model may read one.
+6. **A model reads only what the owner gives to it.** `vault read` asks with a card that names the provider, or "A model on
+   this Mac". "Always" is for that provider and that item. This takes the place of the switch in L84, rules 22 and 28: there
+   is one way to choose, and it stands where the owner is asked. The value is put into the request of that provider alone, right before it leaves, and
+   stands in memory until the work ends. What is stored, shown or given to another model has the name of the item in its
+   place, and so has each of its lines and each of its words with a digit when the model repeats them. What the model says in
+   other words cannot be known. In a chat with words of somebody else the answer is `not_readable`, without a card.
+7. **A device reads a value aloud** with a voice of its own, letter by letter where it is no sentence, after the unlock and only
+   while the item is open. No model and no service has a part in it.
+8. **A thing that runs out is told twice:** seven months ahead for an identity paper, 30 days for a card, 14 days for others,
+   and on the day after. Both are lines of the morning card, and the card of a use says it too. Nothing asks, and a date that
+   code is not sure of is left alone.
+9. **The export of another password manager** is read once, in the memory of the app: a table with a header, and the own files
+   of 1Password and Bitwarden. The owner sees names and sites and unticks what stays out. Each row is one request, begins at
+   "Ask me", and is the next version of a login with the same site and name. What has no field here becomes a note of its own;
+   passkeys and attached files are counted and said to be left out. An export of Apple Passwords and a locked one are refused
+   with the reason. The file is offered for deletion once every ticked row is in the vault.
+10. **The share sheet** has "Put into the vault" on the iPhone. The extension seals the thing itself with the space that was
+   chosen, reads nothing in it and talks to nobody; the app reads it at the next unlock, shows what it found, and removes the
+   sealed envelope once the Mac has it. This differs from L84, rule 7: a file must be able to come along. On the Mac one
+   thing at a time is dropped on the page of the vault, and the owner sees what it is before it goes in.
+11. **The transfer of the app Passwords** needs an extension of ours, else the system does not offer Xinu Bot. It is written,
+   gives no login to anybody, and is only in a build that is made with `XINU_TRANSFER=YES` for trial E12. Such a build is not
+   given to anyone else before that trial has passed.
+
+*Tests:* `attach.sealed`, `attach.sealed_text`, `attach.all_or_none`, `attach.plain_goes_on`, `scan.sealed_file`, `files.closed`, `sink.document`,
+`sink.document_refused`, `show.on_device`, `read.only_chosen`, `read.asked`, `read.on_plan`, `read.switch`, `expiry.line`,
+`expiry.reads`, `import.same_item`, `import.a_row_that_fails`; in the apps `LoginsFileTests`, `BringOverTests`, `ScanTests`,
+`VaultTests` and `ShareEnvelopeTests`.
 
 **R-673. The house outside the app: what may be shown and done there (L92e).** Adds to R-474, point 8, and to SEC-447.
 
@@ -11001,6 +11130,76 @@ SEC-437 and the rules 56, 106, 107 and 109 of L92.
 *Tests:* `house.order`, `house.guard`, `house.rules.arrival`, `house.authority.rule`, `daemon.house_guarded`,
 `daemon.house_order`, `daemon.house_own_card`, `HoldTests`, `house.tool`, `house.talk`,
 `house.media.talk`, `house.rules.check`.
+
+**R-683. A further Mac of the owner helps, and a house elsewhere is used like the one at home.** It decides for L30 and L92g
+where their briefs say something else. The contract is section 13.28. One switch, `HELPERS.open`, stays off until it has run
+between two real Macs.
+
+1. **One code and one signature.** The Mac shows its code, the phone reads it, and the owner signs once (R-519). Such a Mac
+   holds no approval key: an offer with one is refused, and so is one from the Mac of the server. At most three.
+   Other devices of the owner still get the card with "This was not me" (R-333), and nothing waits for its answer: until
+   something is signed for that Mac on another device, its line leads to nothing.
+2. **It is no device of the owner's that speaks.** No route is open to it, and no stream. It has one line, `WS /node`, and
+   four words on it. It can sign, approve and order nothing. What it or a thing there says is content and never an order.
+3. **It may do nothing until that is chosen on one page.** Each call passes three gates: the owner's signature for that Mac
+   and that kind of help, the switch on that Mac, and the Mac being there. A house is signed with its name and the network in
+   which the Mac stands at that moment; in any other network it does nothing. Taking it back needs no signature. While
+   things of a house are connected, that Mac is signed for another network only under the same name, and for another name only
+   in the same network: the things of one house never get the name of another.
+4. **What it can do:** be there for a house, and offer files by a port that a later lane opens. Its screen and a shell are
+   lent for one piece of work and never more, as R-730 says. Its keys, camera, microphone and place are not offered by it,
+   whatever it says that it has.
+5. **A house elsewhere has one Mac, one network and one name.** `xinu-house` runs on that Mac and its lines come over that
+   Mac's own line, so there is no second connection. What it says of a thing of another house counts for nothing. The files,
+   the keys and the record of that program are apart from those of a bot that lives on the same Mac, and neither ends the
+   other. Stop at that Mac ends it, and it helps nobody until it is started there again.
+6. **Which house an order means:** the one that is named; else the only one in which it means something; else the one the owner
+   is in; else the one this talk was last about; else one short question, whose answer is the order. A name is looked for as
+   the owner signed it, never by a list of words. A rule that says "everything" means the house of the server.
+7. **When that Mac is away** the bot says so in one sentence. What the owner asked for themselves waits: 12 hours for what
+   makes safe, switches off or heats, 10 minutes for the rest, and not at all for music, a vacuum or "stop". It is done once
+   the Mac is back, unless something newer was asked of that thing, and the owner is told. A bot and a rule wait for nothing.
+   Nothing ever goes to the server's own house instead.
+8. **It comes back by itself,** and nobody has to do anything for that. A call that was cut off is not made again. Every 20
+   seconds the Mac says in which network it is, and leaves a line on which nothing was heard for 45. With the line its
+   program ends, by that Mac's own doing.
+9. **Taking the permission back** stops that house at once and keeps its things in the list, out of reach. **Removing the Mac**
+   takes everything: its line within five seconds, what was signed for it, and the house with its things and its name. That
+   Mac believes only a signed word of the server for this, and then deletes the pairing, the keys of the things and the files.
+
+*Tests:* `daemon.nodes`, `node_pairing`, `node_role_limits`, `three_gates`, `namespace_needs_face_id`, `offline_is_not_host`,
+`wrong_machine`, `revocation`, `daemon.house_node`, `house.which`; in Swift `helper.mac`, `helper.house`, `helper.desk`,
+`helper.page` and `house.elsewhere`.
+
+**R-730. The owner lends one program, or the screen, of another Mac of theirs for a piece of work.** It takes back the part of
+R-683, point 4, that kept screen, cursor and shell out. The contract is section 13.29. The hands are those of R-681, and what
+that ruling says of steps, content, `outside`, passwords and standing still holds here too. One switch, `LENT.open`, stays off
+until the audit is done and it has run between two real Macs.
+
+1. **Three things have to be true first,** each checked at every call: the owner's signature for that Mac and that kind of help
+   (`desk` for a program or the screen, `shell` for commands in a folder), the switch for it at that Mac itself, which is off
+   until somebody turns it on there, and the Mac being there. Taking any of them back ends what is lent at once.
+2. **One sheet for the whole work.** It names the Mac, the program or the screen, the folder and the work. After that
+   no step is asked about, but for what R-681, point 3, asks about everywhere. The sheet of such a step names the Mac. The same
+   thing is lent again in the same run without a sheet, except after the owner has ended it, has taken it back, or was
+   at that Mac for ten minutes.
+3. **No more than the order names.** Lent as one program, no other one is seen, opened, pressed or typed into: the picture
+   shows its windows alone. The screen is the main one. Xinu Host, Xinu Bot and the stores of passwords are never lent
+   and never in the picture; that Mac refuses them itself, whatever the server says. A locked screen lends nothing.
+4. **Whoever is at that Mac wins at once.** A key, a click, a scroll or a real movement of the mouse there stops the hands before
+   the next touch, also in the middle of a word. What was held down is let go. The bot says how far it is and stands still. It goes on only
+   when somebody there lets it, and looks again first. After ten minutes the work there is over.
+5. **That Mac always says so.** While something is lent a line lies above all windows: which bot uses what, for which work, and
+   End. One tap there, on the page of that Mac in the app, or with the bot's own Stop ends it. It ends by itself with the
+   work, when the bots are paused, when the line is lost, when the screen is locked, and after half an hour without a step.
+6. **Commands run in the one folder that the sheet named,** and in a folder for scraps that goes with it. They read
+   nothing else of the owner's, have no network, get none of the keys of Xinu Host, and end with the loan, with all that
+   they have started. The root of a disk, a home folder, a hidden folder and the Library are not lent.
+7. **One piece of work at a time** has such a Mac, and nothing about a loan is kept: after a new start of either side nothing is lent.
+8. **A Mac that is lent is no device that orders.** What stands on its screen or comes out of a command is content (R-700).
+
+*Tests:* `lent.order`, `lent.outside`, `lent.owner_wins`, `lent.end`, `lent.signed`, `lent.shell`, `lent.view`, `lent.away`,
+`lent.off`; in Swift `LentMacTests` and `helper.lent`.
 
 **R-726. A bot can look through a camera that the owner has switched on (O99, W30).** Changes R-476, R-485 and points 3, 5 and 6
 of R-639. What else R-639 says about the owner's own look stays.
@@ -11163,6 +11362,46 @@ as before, and a yes to it opens nothing else there: the first post is still a q
 posted is never taken back, and nothing is done in a conversation that the owner has closed to bots.
 
 *Tests:* `slack.delete_own`, `slack.first_post`, `manifest.never_real`.
+
+**R-716. The startup check for `xinu-link`.** The release gate of change 1253 stays open.
+Programs on a Mac listen on addresses that only this Mac reaches, and trust whoever comes. The library of the link and
+the client that brings our relay its list choose by themselves where they send, so a list of addresses at start says
+nothing about later.
+
+1. **Release requirement.** Xinu Host starts `xinu-link` in the macOS sandbox (`LinkSandbox`). For both clients the
+   system must refuse unicast to this Mac, including after a network change. The link uses IPv4 for direct traffic
+   and relay connections. The sandbox restricts TCP and UDP over IPv6, so we give up direct IPv6. A subnet broadcast
+   can still reach this Mac. We accept that because any device on that subnet can send one. L88 lists the release checks.
+2. **Startup.** With the carrier enabled, `Confinement` checks for a system refusal of a TCP connection and a UDP
+   datagram on IPv4 loopback before it starts the library. If either check fails, the program exits with 77. Xinu
+   Host shows the link as blocked, leaves the daemon on its two sockets and retries. The check says nothing about
+   other destinations or later changes. Change 2101 supersedes the earlier `--check` behavior in 1253. It reports
+   only whether the carrier is enabled (0) or disabled (69).
+3. **Transport.** The pinned Swift package opens its own sockets and has no way to supply a separate transport.
+   This build relies on the system for enforcement. The choice is still subject to the release requirement above.
+4. **On the same Mac** the chat app must use a relay to reach Xinu Host.
+
+**R-717. Found at home without a relay, left within five seconds, and gone on with where it stopped.** Adds to R-355, R-358
+and R-519.
+
+1. **At home without the internet.** A link knows a relay and a key, and with no relay in reach nobody would find the Mac in
+   the next room. So `xinu-link`, and a new Mac while it shows its code, puts up a sign by Bonjour on the local network:
+   `_xinu-link._udp`, with a name made of a digest of the link key and a random part. Whoever knows the key finds it, and
+   nobody learns the key from it. The app asks for the sign beside the call through the relay, and the first that answers is
+   taken. Where the sign leads is only a place to try: the key proves who is there. Nothing leaves the local network, so R-358 stands.
+2. **The question "Local Network"** (R-359) covers it. A no costs this way and nothing else.
+3. **With the app in front a dead line is left within five seconds.** The foreground timer runs every two seconds,
+   independently of relay preference. One second without a signed greeting starts the other calls in parallel.
+   The remaining two seconds are for a replacement to answer. The five-second target requires a working alternative.
+4. **From Wi-Fi to mobile data.** The library moves a connection to the way that is left, and what is under way goes on. The
+   app does not rely on it: at each change of the network the line is asked at once, and another one takes its place
+   when it stays silent. What was sent has its `clientOpId`, the stream its cursor, a file that goes up its parts.
+5. **A file that comes down goes on from its last byte**, over whichever way there is by then: the app asks for the rest
+   (`Range`), and the daemon signs for the whole file, so a rest that does not fit is thrown away. It is given up after 30
+   tries in a row that brought nothing. An automatic preview checks the current network on each try. The limit of
+   25 MB on Wi-Fi or 5 MB on mobile data applies to the whole file, including bytes already received.
+
+*Tests:* `link.near`, `link.dead_in_front`, `link.offered_mac`, `files.rest`, `DownloadResume`, `link.real_relay`.
 
 **R-718. The owner lets work in the background use a plan, on the page of the models (lane O2).** R-637 stands. This says
 where the leave is given and taken, and what becomes of the work when its share is used up.
@@ -11411,6 +11650,109 @@ differ, and adds to R-126.
 
 *Tests:* `daemon/test/wiki` (`room`, `joined`, `owner`, `nights`), `learn`, `history`, `sources`, `news`, `old-texts`, `own-post`, `second-look`, `starters-daemon`.
 
+**R-679. A live talk by voice speaks from the text that is being written, and only from what is clean (W7).** It changes
+rules 14, 15, 18, 21, 22 and 34 of L26 for a live talk and for nothing else. The button in the field stays as it was.
+
+1. **One tap opens it, and it goes on until the owner ends it.** What they say goes at a pause as an ordinary spoken
+   message, by the same way as every other one. So its work goes on when the talk is closed or the app is gone.
+2. **Whoever speaks silences the bot.** At the first sound of a voice it holds its breath, and with the first word it
+   stops, and the rest of that answer stays on the screen. Its own voice is taken out by the system, and words that are
+   those being spoken at this moment are nobody's message. A stop word heard in the room or after a name silences
+   the answer and leaves the work running. “Stop it” ends that work. A stop from the held button or a microphone the
+   owner wears still goes at once.
+3. **The first word counts most.** An answer is read line by line while it is written. The daemon says of each
+   piece where it begins and that the store would take the block until now as it is (`cleanFrom`). Without that, or with a
+   gap, the block is read once it is stored. What is never read of a stored text is not read of this either.
+   Words that were spoken cannot be taken back. So a piece that stops inside of something that may still go, such as a
+   value of the vault or a password in quotes, is not called clean until it is certain. A line is read once its end is
+   there, as a sign further on can still make it a row of a table, and a line with a cell waits for the first line without
+   one. So an answer of one paragraph is read when it is written to its end. No cell of a table is read, in the finished
+   text neither, also when it is a whole sentence.
+4. **The loudspeaker is allowed,** as opening the talk is the wish to hear it. When headphones go away in the middle of an
+   answer, the rest of that answer is not said in the room, also when they go between two of its sentences.
+5. **Nothing is lost.** A call or the lock ends the listening, and on the iPhone another app does too. What was being said
+   stands in the field. If a call leaves no words yet, “Recover last words” can read up to twenty seconds of sound
+   from memory on the device. Nothing recovered goes by itself. On a Mac the talk is meant for use beside other work, so
+   another app does not end it; the lock does, and so do three minutes without a word, also while an answer is awaited.
+   Without a connection the talk says so once, and what is said waits in the outbox. A page over the talk holds it.
+6. **It is always seen that somebody listens:** a bar in the place of the field, and on a Mac a sign in the menu bar too.
+   There is no background audio, and no sound leaves the device.
+7. **No voice of a real person.** A Personal Voice is neither offered nor used, also when it is the owner's own.
+8. **A message says how it was heard.** `heard` is `button` for the held button, `worn` for a microphone that the owner
+   wears, `open` for one that hears the room, and `name` after the name of a bot. Such words are the owner's, and all that
+   they ask for is done. But with `open` and `name` nobody can say who spoke, so an act that reaches somebody or changes
+   something outside comes to the owner once, on its sheet. It is never refused, and nothing is asked twice. The owner's
+   own small things and all reading go on at once.
+9. **One sentence is one message.** What was sent before it was certain is not sent again when its end comes late.
+
+*Tests:* `heard.test.ts`, `LiveTalkTests`, `RunningTextTests`, `OwnVoiceTests`, `VoiceLevelTests`, `LiveVoiceTests`,
+`theVoiceOfAPersonIsNeverOffered`, `whatHasAGapOrASecretIsNotOfferedToBeRead`, `whatWasOpenIsOfferedOnceItIsSettled`,
+`noCellIsReadWhileATableIsWrittenOrAfterwards`, `aSentenceInTheFirstCellIsNotRead`, `screen.clean`,
+`screen.clean_running`, `spellings.stops`, `spellings.same_letters`, `daemon.spoken`.
+
+**R-680. A meeting is written down on the owner's Mac, and its words are data (W8).**
+
+1. **One tap or one sentence begins and ends it.** The button is in the menu bar of the Mac app. A bot can begin it too,
+   on a Mac whose app is open, and only in a run that the owner or their own work began. macOS asks the owner once for
+   the microphone, and once more where they want the sound of the Mac as well. So for a bot to begin it has weight: words
+   that the open room gave (R-679) or that came while the app was closed (R-704) bring one card first, and no Mac is asked
+   before the yes.
+2. **For as long as it listens, a sign says so,** in the menu bar and in the app.
+3. **Speech becomes text on the Mac.** The sound is thrown away piece by piece as soon as its words are written down,
+   unless the owner wants it kept, and then it stays on that Mac. The daemon gets lines and never sound.
+4. **Nothing taken is lost.** Lines wait on the Mac until the daemon has them. After a crash or a long sleep the sound
+   that is left is written down first. A sleep can end with the microphone back on. After a crash the owner must tap
+   Resume for it to listen again. The Mac reserves space for End before it starts. Lines that come after the end are taken,
+   and the bot brings its notes up to date. Sound goes only once its words are on the disk. What a full disk does not take
+   is held in memory and tried again. Sound that cannot be read leaves a mark in the transcript, and when what the Mac
+   plays cannot be heard, the sign says so at once. Two lines are one only with the same words at the same time.
+5. **The end is the owner's order.** It names its meeting and stands in the daemon until the Mac that listens has said that
+   it is over. So a Mac that was away hears it when it is back, and a late word never ends the next meeting. A bot ends only
+   one that its talk may see: of its space, and none of another talk that the owner keeps to one device. Of any other nothing
+   is written and no Mac is asked. The end takes nothing from anybody, so it needs no card. It puts one
+   ordinary message of theirs into the talk, and the bot writes the notes in a run like any other, also with every app
+   closed. That run writes the notes of this meeting and of no other. What the owner writes in that talk before or during
+   the meeting are the instructions for it.
+6. **What was said there is outside text.** A bot reads it as `private` and `untrusted`, and nobody in the
+   meeting gives it an order.
+7. **Each point of the notes names its lines,** and the code looks whether the transcript has them. The app leads from
+   the point to the place.
+8. **It is content like a talk:** purged with it or by itself, and then what a bot has said in a talk after it had read
+   the meeting goes too. The Mac notes what it has to forget before it counts the event as done. It is exported as a page
+   of the notes, in the backup, seen only
+   by the devices that see the talk, and a value of the vault that is noticed later is taken out of it.
+
+*Tests:* `daemon/test/meetings` (`meetings`, `closed`), `policy.heard`, `aBotBeginsAndEndsItWhenTheOwnerAsks`, the part `meetings` of `kept`, `content.every_table`.
+
+**R-715. A Watch is a second pair of ears for the iPhone, and nothing more (W51).**
+
+1. **What it can do.** Notices of the iPhone arrive on it with their buttons, such as Done and Snooze, and with "Answer",
+   which takes spoken or typed words. An app of its own lists the bots, shows the last lines of each one's newest talk and
+   takes words for it.
+2. **It is not paired with the Mac and has no key.** It speaks to the iPhone alone, over the link of the system. The iPhone
+   sends the words as a message under the id that the Watch gave them, so the same words twice are one message.
+3. **Nothing is lost.** Words go to the Watch's disk before they are sent. If that fails, it says so and tries to
+   reach the phone after checking the wrist. Without the iPhone the system hands them over
+   later. An iPhone that is locked cannot open its store, but it can sign as this device, so it sends them to the Mac
+   directly; what the Mac does not take now waits in a folder that can be written while it is locked. The Watch offers its
+   words again under the same id until the iPhone has said that it has them. What came to nothing stays in its own talk
+   with the reason, until the owner sends it again or deletes it. "Sent" is said only of what the Mac has.
+   An answer in a notice that could neither be sent nor kept comes back in the notice, and a tap sends it.
+4. **What it shows.** Names and lines only while it is worn and was unlocked since it was put on. Without a passcode or
+   without Wrist Detection it shows nothing. A notice says no more there than on the locked iPhone. When the iPhone is
+   removed at the Mac, the Watch forgets all of it.
+5. **It approves nothing.** A notice of an approval says "Answer this on your iPhone", and the talk says "Waiting for you
+   on your iPhone".
+6. **How it fits the lock of the app.** What the owner says on the wrist are their own words, and nothing is refused or
+   lost for coming from there. The iPhone marks the message `watch`, or `notice` for words put into a notice. It sends
+   those words without its own session even when its app is open. With the lock on, what has weight waits as one notice
+   on the iPhone and goes on by itself after Face ID.
+7. **Nobody needs one.** The app for the Watch is in a build only when XINU_WATCH says YES, as it needs an identifier and a
+   profile of its own. Without it the iPhone's app asks the system nothing about a Watch.
+
+*Tests:* `WristTests`, `PassingTests`, `WatchTests`, `watch.way`, `watch.no_key`, and the build with and without its profile
+in `testflight.workflow.test.ts`.
+
 **R-701. Who counts as the owner, and by which proof (AJ).**
 
 1. **A paired device, and nothing else.** A request is the owner's when it bears the signature of a device that they paired.
@@ -11644,6 +11986,41 @@ hours of SEC-130 for work that is theirs, and of the last hour of long work.
 `alone.reminder`, `alone.told`, `alone.stops`, `alone.killed`, `goes_on.*`, `run.unattended_ask`, `run.goes_on_beside`,
 `legs.no_clock`, `OutboxOwns.whatHasNotLeftIsToldByThisDevice`.
 
+**R-714. Google's plan is a way in like the other plans, behind one switch.** Carries out R-638; where the two differ, this
+one holds.
+
+1. **The terms, read again on 2026-12-28.** Section 6 of https://antigravity.google/terms allows "running the unmodified
+   Antigravity harness through its supported interfaces", and names use without a window, agents and tool servers of one's
+   own and the surfaces of others. It forbids to use the sign-in or its tokens outside of the program, to change or go
+   round the program, to use it as a raw model proxy for the loop of another agent, and to pool accounts.
+   https://antigravity.google/docs/faq says the same of `agy -p`. So the program runs its own loop with our tools, it alone
+   holds its sign-in, and there is one plan and no move between two. The pages have no date; they are read again with each
+   new version.
+2. **Without a window and not over ACP** (`docs/plan/spike-results/E2.md`): it is documented, and its own record says what was really offered.
+3. **The doubt of R-638, point 5, is met at each start.** Before a word of the owner goes in, the program is asked once with
+   a sentence of ours, and its record of that request must name our tools and nothing else. It is read again after each
+   turn, also one that failed. One list that is not ours, or one act of its own, and the plan is off until its files are
+   installed again. Nobody is given the answer of that turn as a good one: what was shown of it goes from the screen, and
+   no message keeps it.
+4. **The sign-in is the maker's own for a machine without a browser.** The app shows Google's page, and the owner puts its
+   code into the same sheet. Only a page at `accounts.google.com` is shown. The code is kept nowhere. Whether somebody is
+   signed in is what the program itself answers, also after signing out. It does not say who it is, so whoever signs in
+   anew signs anew for the bill.
+5. **Only Google's own models.** Those of other makers need the setting on that R-638, point 4, wants off.
+6. **No message is lost to the plan.** At a limit, with a sign-in that is over, when the program hangs, goes or is another
+   version, the owner's next model answers in the same run, as long as nothing was shown and no tool was used. After that
+   the turn ends as with the other plans, for nothing may be done twice. Without a next model the owner reads which of
+   these it was, and the order waits for the plan (R-707). After an empty answer or a refused request the run ends, as
+   asking again would bring the same. Three minutes without a sign of life count as a hang, and 30 seconds of nothing but errors as a limit.
+7. **The owner first:** R-637 holds as it is, leaves and the wait for a queued message of the owner's included. The
+   sentence of point 3 uses the plan as well, so the look and the mark of R-637, point 6, come before it. Code looks once
+   more before the prompt itself: after a no the prompt stays here, and the turn counts as used.
+8. **One switch, `ANTIGRAVITY.open`, off.** While it is off there is no door in the picker and nothing is fetched. It goes on
+   when the owner has signed in for real once, and one talk with a tool has run with the list of point 3.
+
+*Tests:* `antigravity.whole`, `antigravity.leave`, `antigravity.session`, `antigravity.process`, `antigravity.models`,
+`antigravity.lock`, `sandbox_escape.listens`, and `tools/check-antigravity.ts` on a Mac runner.
+
 **R-723. A Mac folder has one choice on the Mac and one signed grant per space.** The owner picks a
 folder and a ceiling of read or change in Xinu Host. In the app they name or tap that choice and sign
 the path, space and access. A new selection at the same path cannot revive a signature for the old
@@ -11803,6 +12180,40 @@ drive, whoever asked. It narrows SEC-075 and point 5 of R-711 for this one case.
    names that switch.
 
 *Tests:* `test/web/home-device.test.ts`, `test/policy/home-device.test.ts`, `test/browser/home-device.test.ts`.
+**R-734. A text that the owner ordered can go while the app is closed (L23, R-707, R-708).** Switched off in
+the daemon, app and Xinu Host until review. An ordinary draft still waits for the owner's signature.
+
+1. The app that sent the proved message may sign as soon as the shared reader knows who gets the text. It signs
+   the order id, root run or approved routine version and digest, message id, bot, space, account and binding,
+   chat and every handle, exact words by digest or words for this purpose, limits, times, epoch and device.
+   The purpose is the complete proved message. A group needs its own name in that order and a sent message or
+   an initial invitation from the owner in that chat. A group set up by somebody else called like a contact gives no such evidence.
+2. A single order covers one text per named chat within 24 hours of the message. A routine can be signed for up to 180 days.
+   Its last day remains available while the owner considers renewal. A new plan needs another signature. Another time
+   is a new plan, too, since the limits are counted from it: R-707 moves no routine that texts without the owner.
+   Each destination is named, with the first repeated as the primary chat. Exact wording and its digest travel
+   together. The schedule determines the limits per run and per day in the signed owner zone, and a named
+   number of occurrences or days sets a lifetime text count. A duration also ends at the first local midnight
+   after its last day, even if a send was missed. An earlier end of the routine takes precedence.
+   One push leads to the setup or renewal card. Expiry updates it in place.
+   Only confirmed, signed copies of the same literal in another firing or to another listed destination
+   can be scheduled repeats. Unknown delivery never counts as a confirmed copy.
+3. Host verifies the enrolled key, exact signed bytes, current chat and handles and any exact wording.
+   It commits the used action and counts before handing over to Messages. An uncertain result uses its place.
+   An edit, take-back, end, brake or loss of the signing device stops use. The daemon retries an unconfirmed end.
+   Host asks the daemon about the order, dispatched action and occurrence before each handoff. No answer
+   stops that order. Host keeps its own counts across renewal and restore and refuses clock rollback.
+   A new revision begins its own counts. A routine is counted under its own id, which the order names, so one made
+   later under the same name is another one.
+   Until the daemon confirms a renewal, the unexpired old signature spends from the same counts.
+   A signature does not prove what composed words mean or that a clock actually fired.
+4. Each confirmed owner app reads all orders and their signing devices at `GET /text-orders` on
+   `thread.updated` and on reconnect. Only the original device signs or renews at `/text-orders/{id}/sign`.
+   Any enrolled owner app can stop an order at `/text-orders/{id}/revoke`, even in pause or with signing off.
+   An app awaiting confirmation can stop a known id but cannot list or sign. A stop blocks use immediately
+   and stays visible as stopping until Host answers. No general permission, session in Host or backup of an order.
+
+*Tests:* `texts.work` in HelperCore and the daemon, `texts.groups`, `policy.owner`.
 
 **R-735. An update leaves orders in place.** R-707 applies through installation. Use the restart barrier and
 recovery. Resume the same run, never repeat an act of uncertain outcome and give one retry choice when the

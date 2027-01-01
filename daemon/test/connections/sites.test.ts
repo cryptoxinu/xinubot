@@ -3,9 +3,9 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ConnectionView, JsonObject, SignInAnswer, SignInCard } from '@xinu/proto';
-import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { Sites } from '../../src/browser/sites.ts';
 import { computerOf } from '../../src/browser/tabs.ts';
+import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
 import type { ConnectionReason } from '../../src/connections/types.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
@@ -82,7 +82,7 @@ function lab(t: TestContext) {
     account: string,
     w: ReturnType<typeof who> | null,
     from = Number(row(account).binding),
-    o: { same?: boolean } = {},
+    o: { same?: boolean; attempt?: string } = {},
   ) => s.store.tx((x) => sites.signedIn(x, account, w, from, o));
   const begins = (account: string): void =>
     s.store.tx((x) => {
@@ -260,6 +260,66 @@ test('sites.failure: a sign-in that is over or wrong waits for its owner, once',
   x.fails(FIRST, 'expired');
   assert.equal(x.row(FIRST).state, 'removing');
   assert.equal(x.signIn(FIRST, who('alex')), null);
+});
+
+test('sites.known_login: the login that is noted for an account goes when it may be another person', (t) => {
+  const x = lab(t);
+  x.put(FIRST);
+  const note = (): void =>
+    x.s.store.tx(
+      (tx) =>
+        void tx
+          .prepare("UPDATE accounts SET config = json_set(config, '$.kept', json(?)) WHERE id = ?")
+          .run(['{"item":"itm_1","version":1}', FIRST]),
+    );
+  const isNoted = (): boolean => x.row(FIRST).config['kept'] !== undefined;
+  x.signIn(FIRST, null);
+  note();
+  x.signIn(FIRST, null, undefined, { same: true });
+  assert.equal(isNoted(), true, 'the owner says that it is the same person');
+  x.signIn(FIRST, null);
+  assert.equal(isNoted(), false, 'nobody says so');
+  x.signIn(FIRST, who('alex'));
+  note();
+  x.signIn(FIRST, who('alex'));
+  assert.equal(isNoted(), true, 'the site says who it is');
+});
+
+test('sites.tried_login: a login that waits for the owner’s word is known by their word about that very use alone', (t) => {
+  const way = (item: string) => ({ item, version: 1, loginUrl: null, flow: ['a page'] });
+  /** The login of before, and one that the use `act_1` of the vault has typed since. */
+  const lies = (isFirst: boolean) => {
+    const x = lab(t);
+    x.put(FIRST);
+    if (!isFirst) x.signIn(FIRST, null);
+    const tried = { ...way('itm_new'), binding: Number(x.row(FIRST).binding), attempt: 'act_1' };
+    // Each is set as `noteWay` does it. A `json_patch` would take a `loginUrl` of null out of it.
+    const note = (key: 'kept' | 'tried', of: JsonObject): void =>
+      x.s.store.tx(
+        (tx) =>
+          void tx
+            .prepare(`UPDATE accounts SET config = json_set(config, '$.${key}', json(?)) WHERE id = ?`)
+            .run([JSON.stringify(of), FIRST]),
+      );
+    if (!isFirst) note('kept', way('itm_old'));
+    note('tried', tried);
+    return (o: { same?: boolean; attempt?: string }): unknown[] => {
+      assert.notEqual(x.signIn(FIRST, null, undefined, o), null);
+      const { kept, tried: left } = x.row(FIRST).config;
+      return [kept, left];
+    };
+  };
+  assert.deepEqual(lies(true)({ attempt: 'act_1' }), [way('itm_new'), undefined], 'the first one there');
+  assert.deepEqual(lies(true)({ attempt: 'act_2' }), [undefined, undefined], 'said of another use');
+  assert.deepEqual(lies(true)({}), [undefined, undefined], 'nobody said it of this login');
+  assert.deepEqual(
+    lies(false)({ same: true, attempt: 'act_1' }),
+    [way('itm_new'), undefined],
+    'the same person',
+  );
+  assert.deepEqual(lies(false)({ same: true }), [way('itm_old'), undefined], 'the same, by another login');
+  assert.deepEqual(lies(false)({ attempt: 'act_1' }), [undefined, undefined], 'somebody else');
+  assert.deepEqual(lies(false)({}), [undefined, undefined], 'somebody else, and nobody said of what');
 });
 
 test('sites.alone: when an account of a site goes, not one word of the others changes', (t) => {

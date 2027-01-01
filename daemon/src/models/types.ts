@@ -45,7 +45,7 @@ export interface ConfiguredPlan {
   allowance?: string;
 }
 /** The programs of vendors that this daemon can drive on the owner's plan. */
-export const PLAN_RUNTIMES = ['claude', 'codex'] as const;
+export const PLAN_RUNTIMES = ['claude', 'codex', 'antigravity'] as const;
 export type PlanRuntime = (typeof PLAN_RUNTIMES)[number];
 export interface ConfiguredModel {
   id: string;
@@ -175,6 +175,8 @@ export interface Bill {
  * to settle, the stream ends with `accounting_failed`, and no request goes out through the same object again.
  */
 export interface AttemptGate {
+  /** Extra input framing reserved by a caller with a hard external spending limit. */
+  frameBytes?: number;
   ratio(ref: ModelRef): number | null;
   before(a: {
     ref: ModelRef;

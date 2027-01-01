@@ -1,3 +1,4 @@
+import { endPlanLeavesIn } from '../plan-leaves.ts';
 /**
  * The owner's sign-in at their ChatGPT plan, by the vendor's own way for a machine without a browser: the program shows
  * an address and a code, the owner opens the one on any device and types the other. The program keeps its sign-in in a
@@ -228,7 +229,10 @@ export class SignIns {
     };
     this.#p.store().tx((t) => {
       const before = lastAccount(t, account);
-      if (before !== null && !isSame(before, digested(t, id))) lapseBilling(t, account, now);
+      if (before === null || !isSame(before, digested(t, id))) {
+        const ended = endPlanLeavesIn(t, { account, now, by: 'sign_in' });
+        if (before !== null || ended.length > 0) lapseBilling(t, account, now);
+      }
       rememberAccount(t, account, id, now);
       // `at`: its models are asked for by whoever looks at them, should they not come now.
       writeKept(
@@ -248,6 +252,7 @@ export class SignIns {
   async #note(account: string, program: Program, who: { plan: string; email?: string }): Promise<void> {
     await program.readLimits(LIMITS_MS);
     const models = await modelsOf(program, this.#p.log());
+    if (models.length === 0) throw new XinuError('provider_error', 'The plan models are not available now.');
     const room = shownOf(program.limits.room(null));
     this.#keyOf(account);
     this.#keep(account, {
@@ -323,6 +328,13 @@ export class SignIns {
   async stop(): Promise<void> {
     for (const p of this.#pending.values()) p.stop.abort();
     await this.#starts.stop(() => Promise.all([...this.#pending.values()].map((p) => p.done)));
+  }
+
+  /** Health reads the last answer without starting a program of its own. */
+  usingBuiltIns(): boolean {
+    return this.known().some(
+      (account) => this.state(account).step === 'signed_in' && this.#kept(account)?.models.length === 0,
+    );
   }
 
   models(account: string): PlanModel[] {

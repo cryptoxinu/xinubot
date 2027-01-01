@@ -28,6 +28,7 @@ export interface Results {
   asked?: string[];
   /** Of the tasks that ran, each with the trace that finishes the job. */
   tasks?: TaskResult[];
+  round?: { id: string; part: 'all' | 'paid' | 'plan' };
   /** Of the live run of the tasks: how the judge of what an answer means read the labelled ones. */
   judge?: Judged;
 }

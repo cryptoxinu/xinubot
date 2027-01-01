@@ -9,10 +9,10 @@ import { isShown } from '../../scheduler/routes.ts';
 import { type Stored, audienceOf, automationsWhere, findAutomation } from '../../scheduler/rows.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { House } from '../house.ts';
-import { readLinks, readPart } from '../rows.ts';
+import { type PartRow, readLinks, readPart } from '../rows.ts';
 import { listed } from '../words.ts';
 import { houseOf } from './place.ts';
-import { partsOf } from './reach.ts';
+import { allTargets, partsOf } from './reach.ts';
 import { endWait, ruleIn } from './triggers.ts';
 import { type HouseRule, WINDOW } from './types.ts';
 import { isDanger } from './when.ts';
@@ -98,13 +98,23 @@ export class Still {
     const { house } = this.#p;
     const { keeper } = house;
     // What goes through the account of its maker is reached from anywhere.
-    const local = partsOf(rule, houseOf(house, r))
+    const view = houseOf(house, r);
+    const local = partsOf(rule, view)
       .flatMap((id) => readPart(r, id) ?? [])
       .filter((p) => p.via === undefined || p.via.isNear === true);
     if (local.length === 0) return null;
+    // A rule for a house elsewhere alone stands and falls with its Mac. In one for both, what is there is told by itself.
+    if (local.every((p) => p.home !== undefined)) return farWhy(house, r, local);
+    // A ready Mac can do its own steps. A sensor or a condition alone is not a step.
+    const far = local.filter((p) => p.home !== undefined);
+    if (far.length > 0) {
+      const targets = allTargets([...rule.do, ...(rule.then?.do ?? [])], rule.except ?? [], view);
+      const there = far.filter((p) => targets.some((x) => x.part === p.id));
+      if (there.length > 0 && farWhy(house, r, there) === null) return null;
+    }
     if (keeper.place === 'away') return AWAY;
     if (keeper.place !== 'here') return 'same';
-    const own = local.filter((p) => p.via === undefined);
+    const own = local.filter((p) => p.via === undefined && p.home === undefined);
     if (own.length < local.length) return null;
     // It starts anew in a moment, and one act is tried for longer than that.
     if (keeper.reach === 'lost') return keeper.isReconnecting ? NO_ANSWER : 'same';
@@ -128,11 +138,15 @@ export class Still {
     const silent = silentBridges(r).map((l) => l.name);
     const who =
       silent.length === 0 ? 'the house does' : `${listed(silent)} ${silent.length === 1 ? 'does' : 'do'}`;
-    return {
-      rules: held.length,
-      words: isAway ? 'Held: the server is not at home.' : `Held: ${who} not answer.`,
-    };
+    const isServer = this.#p.house.keeper.place === 'away';
+    const away = isServer ? 'the server is not at home' : 'your Mac in another house is away';
+    return { rules: held.length, words: isAway ? `Held: ${away}.` : `Held: ${who} not answer.` };
   };
+}
+function farWhy(house: House, r: Reader, parts: readonly PartRow[]): Why | null | 'same' {
+  const all = parts.map((p) => house.homes.far(r, p.home ?? '')?.reach ?? 'away');
+  if (all.includes('here')) return null;
+  return all.every((reach) => reach === 'away') ? AWAY : 'same';
 }
 const silentBridges = (r: Reader) =>
   readLinks(r).filter((l) => l.kind === 'bridge' && l.reach === 'no_answer');

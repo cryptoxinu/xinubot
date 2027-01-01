@@ -86,6 +86,10 @@ export class Offers {
     if (o.kind === 'phone' && o.hostInstalled) {
       throw new XinuError('invalid_argument', 'no phone runs Xinu Host');
     }
+    // It helps, and speaks for nobody: it never holds a key that says yes, and it is not the Mac of the server.
+    if (o.kind === 'node' && (o.approvePub !== undefined || o.hostInstalled)) {
+      throw new XinuError('invalid_argument', 'a further Mac can approve nothing');
+    }
     const signKeyId = keyIdOf(o.signPub);
     if (this.#atHost.has(signKeyId)) throw beingLetIn();
     const there = this.#devices.bySignKey(r, signKeyId);
@@ -94,6 +98,11 @@ export class Offers {
       throw new XinuError('conflict', 'the key belongs to a device of another kind');
     }
     const existed = there !== null && !there.revoked;
+    if (o.kind === 'node') {
+      const nodes = this.#h().optional('nodes');
+      if (nodes === null) throw new XinuError('unsupported', 'a further Mac cannot pair here now');
+      nodes.mayPair(r, existed ? there.id : null);
+    }
     const deviceId = existed ? there.id : this.#newId();
     if (o.link !== undefined) {
       if (!isLinkKey(o.link.id)) throw new XinuError('invalid_argument', 'that is no link key');

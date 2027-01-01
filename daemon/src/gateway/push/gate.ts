@@ -84,6 +84,8 @@ export function levelOf(
   // What a bot noticed by itself: only what is worth it asks to be heard, and nothing of it ever rings like an alarm.
   if (i.kind === 'find' || i.kind === 'digest') return i.isWorthIt === true ? 'active' : null;
   if (i.kind !== 'notice') return null;
+  // The suffix identifies one text setup or renewal so expiry updates the same card.
+  if (/^text_(?:setup|renew)_[0-9a-f]{64}$/.test(i.class ?? '')) return 'active';
   if (SAFETY.has(i.class ?? '')) return 'time_sensitive';
   if (i.class === 'outcome_not_done' && i.isStopped === true) return null;
   return WORTH_KNOWING.has(i.class ?? '') ? 'active' : null;

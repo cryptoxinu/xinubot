@@ -80,6 +80,8 @@ test('try.stripped: every column that can hold a key is in a table that goes, or
     'online_reads',
     'host_state',
     'house_presence',
+    'house_whereabouts',
+    'house_waiting',
     'vault_keys',
     'vault_asks',
   ])

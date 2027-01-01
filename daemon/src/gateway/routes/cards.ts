@@ -132,6 +132,14 @@ function answerNotice(
 type Settled = Record<string, { by: string; at: number }>;
 type Answered = { cardId: string; threadId: string; stays?: AnswerRef };
 
+/**
+ * Answers that count as the owner's own words: who writes, and in which house something is meant, as that can say which
+ * door opens. They are proved like an order, over the card and the whole answer.
+ */
+const isProvable = (r: Pick<SqlDriver, 'prepare'>, card: CardRecord): boolean =>
+  (card.kind === 'question' && askedAs(r, card.id) === WHO_WRITES) ||
+  (card.kind === 'house' && card.body.ask?.kind === 'house');
+
 /** Everything the owner does on a card. */
 export function mountCards(p: Parts): void {
   const { host: h, words } = p;
@@ -216,7 +224,7 @@ export function mountCards(p: Parts): void {
       }
       p.devices.ownerActed(t, c.deviceId);
       const proof =
-        card.kind === 'question' && askedAs(t, card.id) === WHO_WRITES && body.session !== undefined
+        body.session !== undefined && isProvable(t, card)
           ? h().optional('ownerSessions')?.proofOf(t, {
               deviceId: c.deviceId,
               op: body.clientOpId,

@@ -9,6 +9,38 @@
       "required": ["clientOpId"],
       "properties": { "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" } }
     },
+    "TextWorkCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordered", "order", "state"],
+      "properties": {
+        "ordered": { "type": "boolean" },
+        "order": { "$ref": "helper.json#/$defs/TextWorkOrder" },
+        "state": { "type": "string", "enum": ["pending", "active", "ending"] },
+        "renewal": { "type": "boolean" }
+      }
+    },
+    "TextWorkList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orders"],
+      "properties": { "orders": { "type": "array", "items": { "$ref": "#/$defs/TextWorkCard" } } }
+    },
+    "SignTextWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "signed"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "signed": { "$ref": "helper.json#/$defs/SignedTextWork" }
+      }
+    },
+    "TextWorkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "properties": { "active": { "type": "boolean" } }
+    },
     "SignedOperation": {
       "description": "A mutation whose content is the signed OwnerBody.",
       "type": "object",
@@ -709,6 +741,103 @@
       "properties": {
         "askId": { "type": "string", "maxLength": 64 },
         "place": { "$ref": "#/$defs/PhonePoint" }
+      }
+    },
+    "MeetingStart": {
+      "description": "In the talk threadId, or in a new one with this bot. What this Mac still had open is over with it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "sound", "startedAt"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 200 },
+        "sound": { "$ref": "entities.json#/$defs/MeetingSound" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MeetingAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meeting"],
+      "properties": { "meeting": { "$ref": "entities.json#/$defs/MeetingRecord" } }
+    },
+    "MeetingLines": {
+      "description": "A line whose number is there already stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "lines"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/MeetingLine" },
+          "maxItems": 200
+        }
+      }
+    },
+    "MeetingLinesAnswer": {
+      "description": "state: the owner may have ended it on another device while this Mac could not be reached. stop: they have ended it there, and it waits for the last words of this Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lines", "state"],
+      "properties": {
+        "lines": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/MeetingState" },
+        "stop": { "type": "boolean" }
+      }
+    },
+    "MeetingEnd": {
+      "description": "From the Mac that listens, once its last line is here. From another device it asks that Mac to stop, and ends the meeting itself when the Mac is away.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "endedAt"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "endedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MeetingsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before": { "$ref": "common.json#/$defs/MeetingId" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "MeetingsPage": {
+      "description": "The newest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meetings", "more"],
+      "properties": {
+        "meetings": { "type": "array", "items": { "$ref": "entities.json#/$defs/MeetingRecord" } },
+        "more": { "type": "boolean" }
+      }
+    },
+    "MeetingPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meeting", "transcript"],
+      "properties": {
+        "meeting": { "$ref": "entities.json#/$defs/MeetingRecord" },
+        "transcript": { "type": "array", "items": { "$ref": "entities.json#/$defs/MeetingLine" } }
+      }
+    },
+    "MeetingSaid": {
+      "description": "askId: that of the meeting.asked which it answers. meetingId: the one that has begun or ended. reason: why not. waiting: macOS asks the owner on that Mac at this moment; refused: the owner has not allowed the microphone there; busy: another meeting is being noted; none: there is nothing to stop; unsupported: that Mac cannot write down what is said; failed: the sound did not start.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "meetingId": { "$ref": "common.json#/$defs/MeetingId" },
+        "reason": {
+          "type": "string",
+          "enum": ["waiting", "refused", "busy", "none", "unsupported", "failed"]
+        }
       }
     },
     "NotesAccount": {
@@ -3639,7 +3768,8 @@
         "seen": { "$ref": "#/$defs/EntitiesSeen" },
         "useFormerName": {
           "description": "With seen, take the exact formerName offered in the preview.",
-          "type": "string", "maxLength": 8192
+          "type": "string",
+          "maxLength": 8192
         }
       }
     },
@@ -7082,19 +7212,68 @@
         "after": { "type": "string", "maxLength": 100000 }
       }
     },
+    "VaultGivenPhoto": {
+      "description": "A photo in a message of the owner. `takeOut`: once what stands on it is kept, the photo is erased, and the item stands in its place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "blob", "takeOut"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "takeOut": { "type": "boolean" }
+      }
+    },
+    "VaultGivenScan": {
+      "description": "The text that the device itself has read on a photo of a card or a paper. No picture comes along. The host sorts it into fields (R-522). `photo`: where the photo lies; the item then goes to the space of that chat, and else to `space`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "x-exactlyOne": ["photo", "space"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 65536 },
+        "photo": { "$ref": "#/$defs/VaultGivenPhoto" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "file": { "$ref": "#/$defs/VaultGivenFile" }
+      }
+    },
+    "VaultGivenFile": {
+      "description": "The scan or the paper itself, which the device has sealed and brought as an ordinary upload, `blob`. `key`: 32 bytes in base64url, for this file alone; it is kept inside the envelope of the item. `name`, `mediaType` and `size` are those of the file in the clear. With it `text` can be empty (R-728).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob", "key", "name", "mediaType", "size"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "key": { "$ref": "common.json#/$defs/Base64Url32" },
+        "name": { "type": "string", "maxLength": 200 },
+        "mediaType": { "type": "string", "maxLength": 255 },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultGivenSent": {
+      "description": "A message that somebody else sent, by its account and its id, as the open line `sent_secret` names it. The host reads it again by itself and takes the secret out of it: no value and no word of it comes along (L84b).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["account", "message"],
+      "properties": {
+        "account": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 1024 }
+      }
+    },
     "VaultAddRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
-      "x-exactlyOne": ["item", "words"],
+      "x-exactlyOne": ["item", "words", "scan", "sent"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "item": { "$ref": "#/$defs/VaultGivenItem" },
-        "words": { "$ref": "#/$defs/VaultGivenWords" }
+        "words": { "$ref": "#/$defs/VaultGivenWords" },
+        "scan": { "$ref": "#/$defs/VaultGivenScan" },
+        "sent": { "$ref": "#/$defs/VaultGivenSent" }
       }
     },
     "VaultAddAnswer": {
-      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
+      "description": "Without `chip` it is saved, and only another device can show it, or with `unseen` none can until the owner signs `POST /vault/show`. `isChecked`: of a scan alone, whether the figures passed the check that the card or the paper carries itself. `version`: the version saved by this request, also on a repeat. Without it the device cannot renew a choice. `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written.",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -7104,7 +7283,8 @@
         "version": { "type": "integer", "minimum": 1 },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
-        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 }
+        "leftOut": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "isChecked": { "type": "boolean" }
       }
     },
     "SignInWhy": {
@@ -7146,6 +7326,66 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "entry": { "type": "string", "maxLength": 128 },
         "value": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    "NodesAnswer": {
+      "description": "The further Macs of the owner that help the bot. open: whether one can be added in this version at all.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["open", "nodes"],
+      "properties": {
+        "open": { "type": "boolean" },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/NodeView" }, "maxItems": 3 }
+      }
+    },
+    "NodeView": {
+      "description": "One of them. line: how it is, in one sentence. house: what the owner has signed for the house it stands in; nothing until then. canHouse: it can be there for a house now, and here is the network that would be meant, a hash that names none. What is signed is a thing_setting with the key node:<id>:ns:house and the value {v, name, mark}; null takes it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "online", "lastSeenAt", "line", "canHouse"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 255 },
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
+        "line": { "type": "string", "maxLength": 300 },
+        "canHouse": { "type": "boolean" },
+        "here": { "$ref": "common.json#/$defs/Base64Url32" },
+        "house": { "$ref": "#/$defs/NodeHouse" },
+        "canLend": { "$ref": "#/$defs/NodeLending" },
+        "mayLend": { "$ref": "#/$defs/NodeLending" },
+        "lent": { "$ref": "#/$defs/NodeLentNow" }
+      }
+    },
+    "NodeLending": {
+      "description": "canLend: what is turned on at that Mac. mayLend: what the owner has signed, as the thing_setting node:<id>:ns:desk or node:<id>:ns:shell with the value {v}. desk: one program or the screen. shell: commands in a folder.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["desk", "shell"],
+      "properties": { "desk": { "type": "boolean" }, "shell": { "type": "boolean" } }
+    },
+    "NodeLentNow": {
+      "description": "A piece of work that is going on in that Mac. what: the program, the screen or the folder, in words. held: somebody is at that Mac, so the bot stands still. computer: where the owner sees it, when there is something to see.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "work", "bot", "since", "held"],
+      "properties": {
+        "what": { "type": "string", "maxLength": 300 },
+        "work": { "type": "string", "maxLength": 300 },
+        "bot": { "type": "string", "maxLength": 100 },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "held": { "type": "boolean" },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
+      }
+    },
+    "NodeHouse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "isThere", "devices"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 40 },
+        "isThere": { "description": "That Mac stands in this house now.", "type": "boolean" },
+        "devices": { "type": "integer", "minimum": 0 }
       }
     },
     "SecretOnceRequest": {
@@ -7608,6 +7848,16 @@
         "asOf": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "HouseFindRequest": {
+      "description": "home: look in that house elsewhere, through the Mac there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
     "HouseFindAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -7629,7 +7879,8 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "proof": { "$ref": "#/$defs/HouseProof" },
-        "candidate": { "type": "string", "maxLength": 128 }
+        "candidate": { "type": "string", "maxLength": 128 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HousePairAnswer": {
@@ -7721,14 +7972,15 @@
       }
     },
     "HousePresenceRequest": {
-      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last.",
+      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. unknown: it does not watch any more, or may not. From then on nobody counts as gone because of what it said last. home: of that house elsewhere, and without it of the house of the server.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "state", "at"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "state": { "type": "string", "enum": ["home", "away", "unknown"] },
-        "at": { "$ref": "common.json#/$defs/Millis" }
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseRulePatch": {
@@ -7794,14 +8046,15 @@
       }
     },
     "HouseSceneRequest": {
-      "description": "Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.",
+      "description": "Saves the lights, plugs and blinds of one house as they are now, or those of parts. A scene of this name is made anew. home: in that house elsewhere, and without it in the house of the server; parts say it themselves.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "name"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "name": { "type": "string", "maxLength": 64 },
-        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 500 }
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 500 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
     "HouseSceneAnswer": {
@@ -8161,6 +8414,23 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "$ref": "#/$defs/KeptViewAnswer" }
+    },
+    "GET /text-orders": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/TextWorkList" }
+    },
+    "POST /text-orders/{id}/sign": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SignTextWork" },
+      "response": { "$ref": "#/$defs/TextWorkResult" }
+    },
+    "POST /text-orders/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/TextWorkResult" }
     },
     "POST /drafts/{id}/prepare": {
       "auth": "device",
@@ -9251,6 +9521,41 @@
       "request": { "$ref": "#/$defs/NotesAnswer" },
       "response": { "x-json": true }
     },
+    "GET /meetings": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/MeetingsQuery" },
+      "response": { "$ref": "#/$defs/MeetingsPage" }
+    },
+    "GET /meetings/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/MeetingPage" }
+    },
+    "POST /meetings": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MeetingStart" },
+      "response": { "$ref": "#/$defs/MeetingAnswer" }
+    },
+    "POST /meetings/{id}/lines": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MeetingLines" },
+      "response": { "$ref": "#/$defs/MeetingLinesAnswer" }
+    },
+    "POST /meetings/{id}/end": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/MeetingEnd" },
+      "response": { "$ref": "#/$defs/MeetingAnswer" }
+    },
+    "POST /meetings/answers": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/MeetingSaid" },
+      "response": { "x-json": true }
+    },
     "GET /computers": {
       "auth": "device",
       "mutation": false,
@@ -9458,6 +9763,13 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
+    "GET /nodes": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/NodesAnswer" } },
+    "POST /nodes/{id}/end": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
     "GET /devices": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/DevicesAnswer" } },
     "POST /devices/enrol": {
       "auth": "device",
@@ -9516,7 +9828,7 @@
     "POST /house/find": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/HouseFindRequest" },
       "response": { "$ref": "#/$defs/HouseFindAnswer" }
     },
     "POST /house/pair": {

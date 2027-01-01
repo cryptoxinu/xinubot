@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuSpeech
 import XinuStore
 import XinuSync
 
@@ -15,6 +16,8 @@ public final class MacAround {
   public private(set) var open: OpenAround?
   /// The last number that was known. It may stand in the menu bar behind the lock, and says nothing but itself.
   public private(set) var needsCount = 0
+  /// How the bots are called, for whoever listens for a name on this Mac. They stay while the app has closed itself.
+  public private(set) var names: [WakeName] = []
   /// The pairing is over, or there never was one.
   public private(set) var isUnpaired = false
 
@@ -38,14 +41,21 @@ public final class MacAround {
       let new = OpenAround(workspace: workspace, stage: desk.sharedStage(for: workspace))
       open = new
       following = Task { [weak self] in
-        await new.follow { [weak self] in self?.needsCount = $0 }
+        await new.follow { [weak self] in self?.take($0) }
       }
     case .rest: rest()
     case .forget:
       rest()
-      (needsCount, arrivals, isUnpaired) = (0, [], true)
+      (needsCount, arrivals, names, isUnpaired) = (0, [], [], true)
       desk.forget()
     }
+  }
+
+  private func take(_ roster: RosterModel) {
+    needsCount = roster.needsCount
+    // One that the owner has hidden is not called.
+    let new = (roster.pinned + roster.others).map { WakeName(bot: $0.id, name: $0.face.name) }
+    if roster.isKnown, names != new { names = new }
   }
 
   private func rest() {
@@ -63,6 +73,26 @@ public final class MacAround {
       turn(to: WindowSession(client))
     }
     return open != nil
+  }
+
+  /// The owner called a bot by its name. Opens its talk, where a live talk begins with what they said. False: the app
+  /// stayed locked, or there is no talk and none could be made.
+  public func talk(with call: WakeCall) async -> Bool {
+    if await !unlock(), let workspace = await client.opens() { turn(to: .open(workspace)) }
+    // After a lock the list is read anew.
+    guard let open, await open.read(), open === self.open,
+      case let roster = open.roster, let entry = roster.entry(call.bot),
+      let talk = try? await roster.talk(with: entry)
+    else { return false }
+    desk.go(.thread(talk))
+    // Something is being signed, and that goes first.
+    guard desk.openTalk == talk else { return false }
+    if call.asks {
+      TalkCommand.shared.startLive(in: talk, saying: call.words)
+    } else {
+      TalkCommand.shared.write(call.words, in: talk)
+    }
+    return true
   }
 
   /// Another app handed something over before the app was open.
@@ -98,18 +128,37 @@ public final class OpenAround {
   }
 
   /// Everything comes from the store when it changes. Nothing here asks at intervals.
-  func follow(count: @escaping @MainActor (Int) -> Void) async {
+  func follow(told: @escaping @MainActor (RosterModel) -> Void) async {
     await withTaskGroup { group in
       group.addTask {
         for await content in self.workspace.store.observeRoster() {
           await self.roster.take(content)
-          await count(self.roster.needsCount)
+          await told(self.roster)
         }
       }
       group.addTask {
         for await items in self.workspace.store.observeOutbox() { await self.take(items) }
       }
     }
+  }
+
+  /// The list, once it came from the Mac. Where nothing is kept on the disk it comes anew after each lock, and until then
+  /// an empty one says nothing. False: the app closed meanwhile, or no list came in this time.
+  func read(within limit: Duration = .seconds(5)) async -> Bool {
+    if roster.isKnown { return true }
+    let reading = Task { [workspace, roster] () async -> Bool in
+      for await content in workspace.store.observeRoster() {
+        roster.take(content)
+        if content.isRead { return true }
+      }
+      return false
+    }
+    let ending = Task {
+      try? await Task.sleep(for: limit)
+      reading.cancel()
+    }
+    defer { ending.cancel() }
+    return await reading.value
   }
 
   private func take(_ items: [OutboxItem]) {

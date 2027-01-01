@@ -8,7 +8,11 @@ import type {
   VaultChoiceRequest,
   VaultEnvelope,
   VaultEnvelopeAnswer,
+  VaultGivenFile,
   VaultGivenItem,
+  VaultGivenPhoto,
+  VaultGivenScan,
+  VaultGivenSent,
   VaultItemAnswer,
   VaultItemsAnswer,
   VaultKeysAnswer,
@@ -32,21 +36,31 @@ import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
 import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
+import { sentReader } from '../../connectors/shared/sent.ts';
 import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
-import { withoutSecrets } from '../../vault/left-out.ts';
+import { VAULT_FILES } from '../../vault/files-switch.ts';
+import { type Typed, withoutSecrets } from '../../vault/left-out.ts';
 import { envelopeOf, listItems, readItem, sinceVersion } from '../../vault/list.ts';
+import { endPhotoNotice, hasPhoto, readOff, takeOutPhoto } from '../../vault/photo.ts';
 import { locksAfter, stage } from '../../vault/rekey.ts';
 import { wereAlways } from '../../vault/restore.ts';
+import { VAULT_SCAN } from '../../vault/scan-switch.ts';
+import { sortScan } from '../../vault/scan.ts';
+import { type SealedFile, sealedByDevice } from '../../vault/sealed-file.ts';
+import { VAULT_SENT } from '../../vault/sent-switch.ts';
+import { nameOfFile } from '../../vault/attachments.ts';
+import { endOffer, openOffer } from '../../vault/sent.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
 import { claimTyped, isLost, leftUnseen, showUnseen } from '../../vault/unseen.ts';
 import { chipFits, vaultChanged } from '../../vault/visibility.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
-import { Visibility } from '../private.ts';
+import { Files } from '../files.ts';
+import { Visibility, hidden } from '../private.ts';
 import { onCardAnswer } from '../mount.ts';
 import { visibleCard } from './cards.ts';
-import { threadIn } from './vault.ts';
+import { ownMessage, threadIn } from './vault.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -59,6 +73,11 @@ const signedAs = <K extends OwnerBody['kind']>(
 const cannotOpen = (): XinuError =>
   new XinuError('needs_device', 'This device cannot open the vault. Use one that approves.');
 const gone = (): XinuError => new XinuError('conflict', 'This form is no longer open.');
+
+function requireSpace(space: string): void {
+  if (!(SPACES as readonly string[]).includes(space))
+    throw new XinuError('invalid_argument', 'there is no such space');
+}
 
 /** The site that the owner typed, as every part here writes it. */
 function siteOf(site: string): string {
@@ -289,7 +308,7 @@ export function mountVaultItems(p: Parts): void {
   /** What is kept for a repeat: which item, never what it is called, as that has to go when the item goes (VK-9). */
   type Added = { item: string; threadId?: string } & Pick<
     VaultAddAnswer,
-    'version' | 'messageId' | 'runId' | 'leftOut'
+    'version' | 'messageId' | 'runId' | 'leftOut' | 'isChecked'
   >;
   /** The form that asks, while it is open. */
   const formOf = (r: Reader, cardId: string, c: CallContext) => {
@@ -298,8 +317,68 @@ export function mountVaultItems(p: Parts): void {
     if (card.state !== 'open') throw gone();
     return card;
   };
+  /** The message with the photo, as this device sees it while the photo is there. */
+  const photoIn = (r: Reader, { messageId, blob }: VaultGivenPhoto, c: CallContext) => {
+    const m = ownMessage(r, messageId, c.deviceId);
+    if (!hasPhoto(m.blocks, blob)) throw new XinuError('conflict', 'This photo is no longer there.');
+    return { ...m, space: spaceOf(r, m.threadId, c.deviceId) };
+  };
+  const placeOf = (r: Reader, { photo, space = '' }: VaultGivenScan, c: CallContext) =>
+    photo === undefined ? { space, threadId: '' } : photoIn(r, photo, c);
+  /** A file that this device has sealed and sent up a moment ago. */
+  const fileIn = ({ blob, key, name, mediaType: type, size }: VaultGivenFile, c: CallContext): SealedFile => {
+    if (!VAULT_FILES.open) throw new XinuError('unsupported', 'The vault takes no files in this build yet.');
+    const { store, clock } = h();
+    const isHere = store.readTx(
+      (r) => new Files({ store, r, deviceId: c.deviceId, now: clock.now() }).own(blob) === 'file',
+    );
+    if (!isHere) return hidden('file');
+    return sealedByDevice({ blob, key, name: nameOfFile(name), type, size });
+  };
+  const takeScan = (scan: VaultGivenScan, op: string, c: CallContext): Promise<Taken> => {
+    if (!VAULT_SCAN.open) throw new XinuError('unsupported', 'The vault takes no photos in this build yet.');
+    const { photo } = scan;
+    const file = scan.file === undefined ? undefined : fileIn(scan.file, c);
+    const isRead = scan.text.trim() !== '';
+    if (!isRead && scan.file === undefined)
+      throw new XinuError('invalid_argument', 'Nothing could be read there. Try with more light.');
+    const typed: Typed = isRead
+      ? withoutSecrets(sortScan(scan.text))
+      : { kind: 'note', title: nameOfFile(scan.file?.name ?? ''), fields: [] };
+    if (photo?.takeOut === true) {
+      const { at, ...place } = h().store.readTx((r) => {
+        const { space, threadId, at } = photoIn(r, photo, c);
+        return { space, threadId, at, read: readOff(r, photo.blob) };
+      });
+      requireSpace(place.space);
+      return words.takeOffPhoto({ ...place, op, messageId: photo.messageId, at }, typed, file);
+    }
+    const { space, threadId } = h().store.readTx((r) => placeOf(r, scan, c));
+    requireSpace(space);
+    return words.takeTyped({ space, threadId, op }, typed, file);
+  };
+  /** The line that offers it, as this device sees it while it is open. */
+  const offerOf = (r: Reader, sent: VaultGivenSent, c: CallContext) => {
+    const offer = openOffer(r, sent);
+    if (offer === null || !new Visibility(r, c.deviceId).thread(offer.threadId))
+      throw new XinuError('conflict', 'This is no longer offered.');
+    return { ...offer, space: spaceOf(r, offer.threadId, c.deviceId) };
+  };
+  const takeSent = async (sent: VaultGivenSent, op: string, c: CallContext): Promise<Taken> => {
+    if (!VAULT_SENT.open)
+      throw new XinuError('unsupported', 'The vault keeps nothing that others sent in this build yet.');
+    const { place, space, threadId } = h().store.readTx((r) => offerOf(r, sent, c));
+    const read = await sentReader(place.channel)?.read({ ...place, space });
+    if (read === undefined || read === null)
+      throw new XinuError('not_found', 'This message is gone, or its account cannot be read now.');
+    const taken = await words.takeSent({ space, threadId, op }, read);
+    if (taken === null) throw new XinuError('not_found', 'There is no password in this message any more.');
+    return taken;
+  };
   /** `last`: what the try before this one took. */
   const take = (body: VaultAddRequest, c: CallContext, how: object = {}, last?: Taken): Promise<Taken> => {
+    if (body.scan !== undefined) return takeScan(body.scan, body.clientOpId, c);
+    if (body.sent !== undefined) return takeSent(body.sent, body.clientOpId, c);
     if (body.words !== undefined) {
       const { threadId, before, secret, after } = body.words;
       if (secret.trim() === '') throw new XinuError('invalid_argument', 'There is nothing to keep.');
@@ -315,9 +394,37 @@ export function mountVaultItems(p: Parts): void {
         throw new XinuError('invalid_argument', 'the form asks for another kind');
       return { space: spaceOf(r, card.threadId, c.deviceId), threadId: card.threadId };
     });
-    if (!(SPACES as readonly string[]).includes(space))
-      throw new XinuError('invalid_argument', 'there is no such space');
+    requireSpace(space);
     return words.takeTyped({ space, threadId, op: body.clientOpId }, typedOf(given));
+  };
+  /** Keeps what stood on a photo, and takes the photo out where the owner wants that, in one step. */
+  const keepScan = (t: Tx, scan: VaultGivenScan, taken: Taken, c: CallContext): Omit<Added, 'leftOut'> => {
+    const { photo } = scan;
+    const [its] = words.write(t, c, placeOf(t, scan, c).space, taken);
+    const saved = taken.items[0];
+    if (its === undefined || saved === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+    if (photo?.takeOut === true) {
+      takeOutPhoto(t, {
+        ...{ messageId: photo.messageId, blob: photo.blob, item: its.item, blobs: h().port('blobs') },
+        blocks: photoIn(t, photo, c).blocks,
+      });
+      words.notePhoto(t, photo.messageId, taken);
+    }
+    if (photo !== undefined) endPhotoNotice(t, photo, c.deviceId);
+    vaultChanged(t, its, saved.version);
+    const isChecked = scan.text.trim() !== '' && sortScan(scan.text).isChecked;
+    return { item: its.item, version: saved.version, isChecked };
+  };
+  /** Keeps what somebody else sent, and ends the line that offered it, in one step. */
+  const keepSent = (t: Tx, sent: VaultGivenSent, taken: Taken, c: CallContext): Omit<Added, 'leftOut'> => {
+    const offer = offerOf(t, sent, c);
+    const chips = words.write(t, c, offer.space, taken);
+    const [its] = chips;
+    const saved = taken.items[0];
+    if (its === undefined || saved === undefined) throw new XinuError('tool_failed', 'nothing was kept');
+    endOffer(t, offer, chips, c.deviceId);
+    chips.forEach((x, i) => vaultChanged(t, x, taken.items[i]?.version ?? 1));
+    return { item: its.item, version: saved.version };
   };
   mount<RouteInput<VaultAddRequest>, Added>('POST /secrets/vault', {
     prepare: async ({ body }, c) => take(body, c),
@@ -330,6 +437,16 @@ export function mountVaultItems(p: Parts): void {
     handle(t, { body }, c, prepared) {
       const taken = prepared as Taken;
       const blind = isBlind(taken);
+      if (body.scan !== undefined) {
+        const response = keepScan(t, body.scan, taken, c);
+        p.devices.ownerActed(t, c.deviceId);
+        return { status: 200, response, blind };
+      }
+      if (body.sent !== undefined) {
+        const response = keepSent(t, body.sent, taken, c);
+        p.devices.ownerActed(t, c.deviceId);
+        return { status: 200, response, blind };
+      }
       if (body.words !== undefined) {
         const { threadId } = body.words;
         const { messageId, runId } = words.accept(t, c, { threadId, clientOpId: body.clientOpId }, taken);
@@ -375,7 +492,7 @@ export function mountVaultItems(p: Parts): void {
     after(r) {
       if (r.threadId !== undefined) h().port('engine').notify(r.threadId);
     },
-    present(t, { item, version, messageId, runId, leftOut }, c) {
+    present(t, { item, version, messageId, runId, leftOut, isChecked }, c) {
       const its = chip(t, item);
       if (its === null) throw new XinuError('not_found', 'This was removed from the vault since.');
       // It is saved, whether or not this device may know what the item looks like now.
@@ -386,6 +503,7 @@ export function mountVaultItems(p: Parts): void {
         ...(messageId === undefined ? {} : { messageId }),
         ...(runId === undefined ? {} : { runId }),
         ...(leftOut === undefined ? {} : { leftOut }),
+        ...(isChecked === undefined ? {} : { isChecked }),
       });
     },
   });

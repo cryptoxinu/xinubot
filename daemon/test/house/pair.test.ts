@@ -27,10 +27,13 @@ test('house.pair: a code adds a thing with what it is now, and one card says it 
   thread(h);
   h.driver.codes.set('111', adds(h.driver, 1, 'Lamp', 'Hall'));
   h.driver.codes.set('222', adds(h.driver, 2, 'Hall strip'));
-  assert.deepEqual(await h.house.pair({ code: '111' }), { state: 'added', words: 'Added: Lamp, in Hall.' });
+  assert.deepEqual(await h.house.pair({ code: '111' }), {
+    state: 'added',
+    words: 'Added: “Lamp”, in “Hall”.',
+  });
   assert.deepEqual(await h.house.pair({ code: '222' }), {
     state: 'added',
-    words: 'Added: Hall strip, in Hall.',
+    words: 'Added: “Hall strip”, in “Hall”.',
   });
   assert.equal(h.part(1)?.state[0]?.value, 'on');
   assert.deepEqual(
@@ -44,7 +47,7 @@ test('house.pair: a code adds a thing with what it is now, and one card says it 
   const body = JSON.parse(String(cards[0]?.['body'])) as HouseCard;
   assert.deepEqual(
     [body.line, body.parts.map((p) => [p.name, p.room])],
-    ['Added: Lamp, in Hall.', [['Lamp', 'Hall']]],
+    ['Added: “Lamp”, in “Hall”.', [['Lamp', 'Hall']]],
   );
   assert.match(String(cards[0]?.['labels']), /"untrusted":true/);
 });
@@ -62,9 +65,9 @@ test('house.pair: the adding that makes 80 devices says so once, and a bridge is
   const said: string[] = [];
   for (const code of ['78', '79', '80']) said.push((await h.house.pair({ code })).words);
   assert.deepEqual(said, [
-    'Added: Lamp 78. No room yet.',
-    'Added: Lamp 79. No room yet. Your home has 80 devices now. I am made for 40, so after a restart they can take longer to answer.',
-    'Added: Lamp 80. No room yet.',
+    'Added: “Lamp 78”. No room yet.',
+    'Added: “Lamp 79”. No room yet. Your home has 80 devices now. I am made for 40, so after a restart they can take longer to answer.',
+    'Added: “Lamp 80”. No room yet.',
   ]);
 });
 
@@ -184,7 +187,7 @@ test('house.pair: "Remove the house" leaves no row and no process (rule 34)', as
       )
       .all([]),
   );
-  assert.equal(tables.length, 15);
+  assert.equal(tables.length, 18);
   for (const { name } of tables)
     assert.equal(
       h.store.readTx((r) => r.prepare(`SELECT 1 FROM ${String(name)}`).all([])).length,

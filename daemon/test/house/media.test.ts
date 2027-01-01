@@ -19,7 +19,7 @@ import type { Cause } from '../../src/house/acts.ts';
 import { NOTHING_PLAYS } from '../../src/house/words.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
-import { type FakeDriver, prt } from './support/fake-house.ts';
+import { type FakeDriver, THERE, prt } from './support/fake-house.ts';
 
 const PLAYS: NonNullable<HouseLimits['plays']> = ['next', 'radio', 'together', 'step', 'favourite'];
 const [KITCHEN, LIVING, BATH] = [1, 2, 3].map(prt);
@@ -45,8 +45,12 @@ const withOwn = (house: House, own: Pick<House, 'favourites'>): House =>
     },
   });
 /** The house in a talk, in which code reads what is said of music before anything else does. */
-async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRooms) {
-  const h = await chatHouse(t, has);
+async function musicHouse(
+  t: TestContext,
+  has: (d: FakeDriver) => void = threeRooms,
+  there?: (d: FakeDriver) => void,
+) {
+  const h = await chatHouse(t, has, there);
   /** What is saved in the app of the maker, and how often somebody has said no for Spotify. */
   const saved: { titles: string[]; refused: number } = { titles: [], refused: 0 };
   const noSpotify = (): undefined => {
@@ -287,17 +291,17 @@ test('house.media.talk: the four sentences, one after the other: each knows of w
   });
   assert.equal(await h.hears('Play the radio in the kitchen'), true);
   assert.deepEqual(h.did, [[KITCHEN, 'radio']]);
-  assert.equal(h.last().body.line, 'Kitchen speaker: the radio.');
+  assert.equal(h.last().body.line, '“Kitchen speaker”: the radio.');
   assert.equal(h.last().labels.untrusted, true, 'the title of a station is text from outside');
   assert.equal(await h.hears('quieter'), true);
   assert.deepEqual(h.did.splice(0), [
     [KITCHEN, 'radio'],
     [KITCHEN, { step: -2 }],
   ]);
-  assert.equal(h.last().body.line, 'Kitchen speaker: volume 14.');
+  assert.equal(h.last().body.line, '“Kitchen speaker”: volume 14.');
   assert.equal(await h.hears('the same in the living room'), true);
   assert.deepEqual(h.did.splice(0), [[LIVING, { with: KITCHEN }]]);
-  assert.equal(h.last().body.line, 'Living room speaker: plays along.');
+  assert.equal(h.last().body.line, '“Living room speaker”: plays along.');
   h.is(1, { play: 'playing', volume: 14, with: [LIVING ?? ''] });
   h.is(2, { play: 'playing', with: [KITCHEN ?? ''] });
   h.is(3, { play: 'playing' });
@@ -307,7 +311,7 @@ test('house.media.talk: the four sentences, one after the other: each knows of w
     [KITCHEN, 'paused'],
     [BATH, 'paused'],
   ]);
-  assert.match(h.last().body.line, /Living room speaker plays together with it\.$/);
+  assert.match(h.last().body.line, /“Living room speaker” plays together with it\.$/);
 });
 
 test('house.media.talk: a word that can mean anything is about music only where music was spoken of or is heard', async (t) => {
@@ -440,7 +444,7 @@ test('house.media.loud: a number that the owner names counts as it is, also at n
       assert.deepEqual(await asked({ volume: 90 }, cause), { volume: night ? 25 : 50 }, `${cause} ${when}`);
     assert.equal(await h.hears('set the volume to 90 in the kitchen'), true);
     assert.deepEqual(h.did.at(-1), [KITCHEN, { volume: 90 }]);
-    assert.equal(h.last().body.line, 'Kitchen speaker: volume 90.');
+    assert.equal(h.last().body.line, '“Kitchen speaker”: volume 90.');
   }
   h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { loudest: 80 }));
   assert.deepEqual(await asked({ volume: 70 }, 'rule:one'), { volume: 40 });
@@ -490,6 +494,33 @@ test('house.media.undo: "Undo" of a volume leaves what plays, and that of a paus
   ]);
 });
 
+test('house.elsewhere.media: music is of the speakers of the house that was named, and then of the one last spoken of', async (t) => {
+  const at = (n: number, room: string) => (d: FakeDriver) =>
+    d.has(
+      n,
+      {
+        ...{ name: `${room} speaker`, kind: 'speaker' as const, room, limits: { plays: [...PLAYS] } },
+        told: { media: { play: 'playing', volume: 20, with: [] } },
+      },
+      THERE,
+    );
+  const h = await musicHouse(t, threeRooms, (d) => void at(11, 'Kitchen')(d));
+  const there: string[] = [];
+  const act = h.lake.act.bind(h.lake);
+  h.lake.act = (part, ability, value, o) => {
+    there.push(`${part} ${JSON.stringify(value)}`);
+    return act(part, ability, value, o);
+  };
+  assert.equal(await h.hears('pause the kitchen at the lake house'), true);
+  assert.deepEqual([h.did, there], [[], [`${prt(11)} "paused"`]]);
+  assert.equal(await h.hears('play the radio in the kitchen'), true);
+  assert.deepEqual([h.did, there.at(-1)], [[], `${prt(11)} "radio"`]);
+  // A room that is in one house alone is that one, whatever was spoken of before.
+  assert.equal(await h.hears('play the radio in the bath'), true);
+  assert.deepEqual(h.did, [[BATH, 'radio']]);
+  assert.equal(there.length, 2);
+});
+
 test('house.media.favourite: a name is that of the one that is called so, or of the only one it stands in', () => {
   const titles = [
     'Dinner Jazz',
@@ -537,7 +568,7 @@ test('house.media.favourite: it plays in the room that was named, and what is ca
   h.saved.titles = ['Dinner Jazz'];
   assert.equal(await h.hears('play dinner jazz in the kitchen'), true);
   assert.deepEqual(h.did, [[KITCHEN, { favourite: 'dinner jazz' }]]);
-  assert.match(h.last().body.line, /^Kitchen speaker: “dinner jazz”/);
+  assert.match(h.last().body.line, /^“Kitchen speaker”: “dinner jazz”/);
   assert.equal(await h.hears('play chess with me'), false);
   assert.equal(
     await h.hears('play dinner jazz on Spotify in the bath'),

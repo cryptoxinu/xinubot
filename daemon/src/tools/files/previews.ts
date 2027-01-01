@@ -4,7 +4,8 @@ import { Registry } from '../../registry.ts';
 export interface ShownFile {
   name: string;
   data: Uint8Array;
-  /** Of the chat that it is shown in. */
+  /** The chat that it is shown in, and its space. */
+  threadId: string;
   space: string;
 }
 /** Checks a file and answers the text under its name on the card, or null for none. It throws to refuse the file. */
@@ -29,3 +30,5 @@ export function previewOf(name: string): FilePreview | undefined {
   return suffix === undefined ? undefined : kinds.get(suffix)?.preview;
 }
 export const readerOf = (suffix: string): string | undefined => kinds.get(suffix.toLowerCase())?.readBy;
+/** Whether something here writes down what is said in a recording, though not in one of every kind. */
+export const isListening = (): boolean => readerOf('.m4a') !== undefined;

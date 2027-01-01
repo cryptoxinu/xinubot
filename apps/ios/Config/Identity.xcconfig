@@ -9,6 +9,10 @@ XINU_NOTICES_PROFILE =
 // at Apple.
 XINU_SHARE_PROFILE =
 XINU_WIDGETS_PROFILE =
+// With this one it also has its app for the Apple Watch (`watch.yml`).
+XINU_WATCH_PROFILE =
+// For trial E12 alone: with this one `pnpm ios:device-build` makes the build that the app Passwords can send logins to.
+XINU_CREDENTIALS_PROFILE =
 // Only for the trial in which the iPhone takes in a new device (`pairing.yml`).
 XINU_PAIRING_PROFILE =
 #include? "Identity.local.xcconfig"
@@ -17,6 +21,8 @@ XINU_PHONE_ID = $(XINU_PREFIX).phone
 XINU_NOTICES_ID = $(XINU_PREFIX).phone.notices
 XINU_SHARE_ID = $(XINU_PREFIX).phone.share
 XINU_WIDGETS_ID = $(XINU_PREFIX).phone.widgets
+XINU_WATCH_ID = $(XINU_PREFIX).phone.watchkitapp
+XINU_CREDENTIALS_ID = $(XINU_PREFIX).phone.credentials
 XINU_PAIRING_ID = $(XINU_PREFIX).phone.pairing
 XINU_APP_GROUP = group.$(XINU_PREFIX)
 // The app and its notification extension find the pairing and the key of the pushes here.

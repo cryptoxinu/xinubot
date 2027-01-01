@@ -42,11 +42,14 @@ public struct Notice: Sendable, Equatable {
   public let comesOverApp: Bool
   /// Of one that this device sets by itself: how new the list was that it comes from, as the daemon counts.
   public let version: Int?
+  /// An answer of the owner that nothing else could keep. A tap on the notice sends it.
+  public let unsent: UnsentReply?
 
   public init(
     id: String, title: String, body: String, category: String? = nil, level: Level = .active,
     rings: Bool = false, url: URL? = nil, group: String? = nil, actionId: String? = nil,
-    comesOverApp: Bool = false, version: Int? = nil, picture: Data? = nil
+    comesOverApp: Bool = false, version: Int? = nil, picture: Data? = nil,
+    unsent: UnsentReply? = nil
   ) {
     self.id = id
     self.title = title
@@ -60,6 +63,7 @@ public struct Notice: Sendable, Equatable {
     self.actionId = actionId
     self.comesOverApp = comesOverApp
     self.version = version
+    self.unsent = unsent
   }
 
   /// All that a notice says while the owner has not switched its words on (S2). The daemon and a push that cannot be
@@ -144,8 +148,24 @@ public struct NoticeCategory: Sendable, Equatable {
   }
 }
 
+/// Words that the owner typed into a notice and that could neither be sent nor kept. The system keeps them with the notice.
+public struct UnsentReply: Codable, Sendable, Equatable {
+  /// The same at every try, so the Mac takes them once.
+  public let id: UUID
+  /// The button under which they were typed.
+  public let action: String
+  public let text: String
+
+  public init(id: UUID, action: String, text: String) {
+    (self.id, self.action, self.text) = (id, action, text)
+  }
+}
+
 /// An action that the owner took on a notice.
 public struct NoticeReply: Sendable, Equatable {
+  /// What the owner typed into a notice, held by the notice that took its place.
+  public let unsent: UnsentReply?
+
   /// The tap on the notice itself.
   public static let open = "open"
   /// What the notice says while the answer has not left this device. It names nothing, as it can stand on a locked one.
@@ -164,8 +184,10 @@ public struct NoticeReply: Sendable, Equatable {
 
   public init(
     notice: String, category: String, action: String, text: String? = nil, url: URL? = nil,
-    actionId: String? = nil, title: String? = nil, body: String? = nil
+    actionId: String? = nil, title: String? = nil, body: String? = nil,
+    unsent: UnsentReply? = nil
   ) {
+    self.unsent = unsent
     self.notice = notice
     self.category = category
     self.action = action

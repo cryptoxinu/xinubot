@@ -41,4 +41,4 @@ notice, each with a word that nobody writes by chance.
 - **A relay that lies gets nowhere.** It changes bytes, says packets twice and again later, and puts another host in the
   place of yours. Changed bytes are sent again, a repeated message counts once, and the false host gets no byte.
 
-It needs a Mac with Swift. The library is the one of the spike E22 until the apps carry their own.
+It needs a Mac with Swift. The library is the one that the apps carry, in the same version.

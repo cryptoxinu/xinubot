@@ -31,11 +31,11 @@ import {
   digestAnswer,
   registerBriefGate,
 } from './brief.ts';
-import { convert, offerCode } from './convert-offer.ts';
+import { convert, isStaleTrial, isTrial, isTrialOver, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
-import type { TaskForm } from './forms.ts';
+import type { BeginTask, TaskForm } from './forms.ts';
 import { endOldHolds } from './goes-on.ts';
 import { recoverAsks, replacedWork } from './questions.ts';
 import { Held } from './held.ts';
@@ -89,6 +89,8 @@ declare module '../host.ts' {
     reminders: Reminders;
     /** L89c: which form a taught task has. */
     taskForm: TaskForm;
+    /** L89c: what a run of a model is told that works on one. */
+    beginTask: BeginTask;
   }
 }
 
@@ -411,6 +413,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     modelChoice: () => h.optional('modelChoice'),
     planLeaves: () => planLeaves,
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
+    beginTask: () => h.optional('beginTask'),
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
     cancel: (runId, by) => h.port('engine').cancel(runId, by),
@@ -422,6 +425,11 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
 /** Why a run of an automation may not be taken up now, in the transaction that would (rule 4). */
 function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   const s = run.automation === undefined ? null : findAutomation(t, { bot: run.bot, slug: run.automation });
+  if (s !== null && isTrial(run)) {
+    if (isStaleTrial(t, run, s)) return 'over';
+    const j = judge(p, t, s);
+    return j.ok ? null : j.why;
+  }
   if (s === null || run.occurrenceId === undefined) return 'removed';
   const o = readOccurrence(t, run.occurrenceId);
   if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
@@ -462,14 +470,24 @@ const accountsIn = (p: SchedulerParts, run: Run): string[] => {
 function workOf(
   p: SchedulerParts,
   r: Reader,
-  { bot, automation: slug, occurrenceId }: Pick<Run, 'bot' | 'automation' | 'occurrenceId'>,
+  run: Pick<Run, 'id' | 'bot' | 'automation' | 'occurrenceId' | 'linkTools'>,
 ): AutomationWork | null {
+  const { bot, automation: slug, occurrenceId } = run;
   const s = slug === undefined ? null : findAutomation(r, { bot, slug });
   const a = s === null ? null : inForce(p, r, s);
+  // A trial is of one version of one routine, and stands still with it. Without that it has nothing to go by, not even
+  // what other work has then.
+  if (isTrial(run) && (a === null || isTrialOver(p, r, run, s)))
+    return {
+      ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
+      labels: s?.labels ?? { spaces: [], private: false, untrusted: false, privateSources: [] },
+      isOver: true,
+    };
   if (s === null || a === null) return null;
   const o = occurrenceId === undefined ? [] : foldedIn(r, readOccurrence(r, occurrenceId));
+  const tools = isTrial(run) ? (run.linkTools ?? []) : a.tools;
   return {
-    ...{ tools: a.tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
+    ...{ tools, perRunMicro: a.budget.perRunMicro, model: a.model, models: a.models ?? [] },
     ...(isTimed(a.trigger) ? {} : { isEvent: true }),
     labels: labelsOfAll(o, s.labels),
   };

@@ -4,6 +4,7 @@ import { SEND } from '../outbound/facts.ts';
 import { serverToolsRule } from '../policy/registries.ts';
 import { mcpServer, names } from '../policy/settings.ts';
 import { INVITED, hasStanding } from '../policy/standing-order.ts';
+import { TEXT_WORK } from '../policy/text-work.ts';
 import type { StandingAct } from '../policy/types.ts';
 import { amountText } from '../trackers/values.ts';
 import type { Act, Automation, AutomationId } from './automation.ts';
@@ -17,12 +18,12 @@ const refuse = (what: string, field: string): never => {
 
 /** As the policy keeps and compares it. */
 export const standingIn = ({ acts = [] }: Pick<Automation, 'acts'>): StandingAct[] =>
-  acts.map(({ tool, operation, account = null, to = [], only }) => ({
+  acts.map(({ tool, operation, account = null, to = [], only, text }) => ({
     tool,
     operation,
     account,
     people: to,
-    ...(only === undefined ? {} : { only }),
+    ...(text === undefined ? (only === undefined ? {} : { only }) : { only: { text } }),
   }));
 
 /** The one act whose people nobody knows when it is ordered: they are whoever invites the owner. */
@@ -31,7 +32,13 @@ const answers = ({ tool, operation }: Act): boolean =>
 const sends = ({ tool, operation }: Act): boolean => tool === SEND.tool && operation === SEND.operation;
 /** By which kind of account it is done. */
 const kindOf = (act: Act): string =>
-  sends(act) ? ((act.to ?? []).every((x) => x.includes('@')) ? 'mail' : 'slack') : act.tool;
+  act.text !== undefined
+    ? 'apple_messages'
+    : sends(act)
+      ? (act.to ?? []).every((x) => x.includes('@'))
+        ? 'mail'
+        : 'slack'
+      : act.tool;
 
 /**
  * With the account by its id, as a bot knows it by the name that the owner gave it. Where there is one that can do it, the bot
@@ -39,6 +46,8 @@ const kindOf = (act: Act): string =>
  */
 export function withAccounts(r: Reader, acts: readonly Act[], space: string): Act[] {
   return acts.map((act) => {
+    if (act.text !== undefined && !TEXT_WORK.open)
+      refuse('Scheduled texts are not available yet.', 'acts.text');
     const server = mcpServer(act.tool);
     if (
       act.only !== undefined &&
@@ -75,6 +84,18 @@ export function withAccounts(r: Reader, acts: readonly Act[], space: string): Ac
 export function checkActs({ acts = [], tools }: Pick<Automation, 'acts' | 'tools'>): void {
   for (const act of acts) {
     const { tool, operation, account, to } = act;
+    if (act.text !== undefined) {
+      const { exact, compose, days, times } = act.text;
+      if (
+        !sends(act) ||
+        (exact !== undefined) === (compose === true) ||
+        (days !== undefined && times !== undefined)
+      )
+        refuse(
+          'For Messages give either the exact words or compose, and at most one total in days or times.',
+          'acts.text',
+        );
+    }
     if (!names(tools, tool, operation) && !tools.some((x) => x.split('.', 1)[0] === tool))
       refuse(`${tool} is not among its tools`, 'acts.tool');
     if (tool === SEND.tool && !sends(act)) refuse('a message has the operation send', 'acts.operation');
@@ -105,6 +126,19 @@ export function actWords(r: Reader | undefined, act: Act): string {
   const row = r?.prepare('SELECT label FROM accounts WHERE id = ?').get([account ?? '']);
   const from = typeof row?.['label'] === 'string' ? row['label'] : account;
   const people = to.join(', ');
+  if (act.text !== undefined) {
+    const { exact, days, times, chat } = act.text;
+    return [
+      `Text ${people}`,
+      chat,
+      from,
+      exact === undefined ? 'Xinu Bot writes the message' : `“${exact}”`,
+      days === undefined ? undefined : `for ${days} days`,
+      times === undefined ? undefined : `${times} times`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
   if (sends(act)) return `Write to ${people}${from === undefined ? '' : ` from ${from}`}`;
   if (answers(act)) return `Answer invitations${from === undefined ? '' : ` in ${from}`}`;
   const server = r === undefined ? undefined : serverToolsRule()?.wordsOf(r, tool)?.label;

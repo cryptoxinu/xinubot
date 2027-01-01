@@ -155,6 +155,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
           look: (pictures, x) => reader.look(pictures, x),
           sees: (at) => seesPictures(h.optional('modelControl'), at),
           redactor: h.port('redactor'),
+          fill: (text, by) => h.optional('vaultUse')?.fill(text, by) ?? text,
           labels: h.port('labels'),
           judging: h.port('judging'),
           names: { program: 'ChatGPT', log: 'codex_plan' },
@@ -200,7 +201,16 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
       h.extend('healthParts', (parts) =>
         parts.also(() =>
           unfit === null
-            ? []
+            ? signs.usingBuiltIns()
+              ? [
+                  {
+                    component: 'codex-plan',
+                    title: 'ChatGPT plan',
+                    state: 'degraded',
+                    detail: 'Using the built-in list until ChatGPT sends its models.',
+                  },
+                ]
+              : []
             : [
                 {
                   ...{ component: 'codex-plan', title: 'ChatGPT plan', state: 'degraded' },

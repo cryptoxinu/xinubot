@@ -108,6 +108,7 @@ export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thin
 export interface ChangeRule {
   /** Check a device's selection against its source before staging, outside the write transaction. */
   beforeStage?(item: ChangedItem): Promise<void>;
+  beforeConfirm?(item: ChangedItem): Promise<void>;
   /** Refuses an item before the owner is asked, and again before it comes into force. `all`: those of the same change. */
   check?(t: Tx, item: ChangedItem, all: readonly ChangedItem[]): void;
   /**
@@ -156,6 +157,7 @@ const audiences = new Registry<string, Rule<AudienceRule>>('audience of an effec
 const manifests = new Registry<'manifest', AccessManifest>('manifest of full access');
 const subjects = new Registry<string, Rule<SubjectRule>>('subject rule');
 const gated = new Registry<string, Rule<true>>('helper-gated operation');
+const purchases = new Registry<string, Rule<true>>('operation that pays');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
 const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'groups', ContactGroups>('groups of contacts');
@@ -276,6 +278,8 @@ export interface ServerTools {
   wordsOf(r: Reader, ref: string): ServerWords | null;
   /** What this tool takes, as the server says it now of the tool that the owner has signed. Null when there is no such tool. */
   schemaOf(r: Reader, tool: string): JsonObject | null;
+  /** Whether this tool may move real money, by the list of this build (SEC-194). */
+  movesMoney(r: Reader, tool: string): boolean;
   /** Whether more is allowed with this value of an item `mcp:…` than without it. */
   loosens(key: string, value: Json): boolean;
 }
@@ -351,6 +355,13 @@ export function registerHelperGated(tool: string, operation: string, kind: Accou
   gated.add(placeKey(rule), rule);
 }
 export const isHelperGated = (w: Where): boolean => matching(gated, w).length > 0;
+
+/** The one operation that may pay (R-706). Code reads the page and states the sum; any other payment stays a hard block. */
+export function registerPurchase(tool: string, operation: string): void {
+  const rule = { tool, operation, kind: null, fn: true as const };
+  purchases.add(placeKey(rule), rule);
+}
+export const isPurchase = (w: Where): boolean => matching(purchases, w).length > 0;
 
 /** Answers false when a run that nobody attends may have no effect outside (R-084). `act` is the same for the same act. */
 export function setUnattendedGate(fn: UnattendedGate): void {

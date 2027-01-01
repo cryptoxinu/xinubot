@@ -35,12 +35,16 @@ export function listed(
     ...{ digest: digestOf(files), trusted: o.trusted, labels: { ...NONE, untrusted: !o.trusted } },
     ...{ scripts: scriptsIn(files), declaredTools, spaces, files: files.size, hidden: hiddenIn(files) },
     about: o.trusted
-      ? aboutOf(said, files)
+      ? { ...aboutOf(said, files), ...(isFixed(o.origin, files) ? { isFixed: true as const } : {}) }
       : { title: '', description: line, when: [], notFor: [], body: '' },
     ...(off ? { off } : {}),
     ...(onlyByName ? { onlyByName } : {}),
   };
 }
+
+/** What `skill_admin` refuses to change (`change.ts`): what is of no bot, and what the owner taught. */
+const isFixed = (origin: SkillOrigin, files: SkillFiles): boolean =>
+  (origin !== 'bot' && origin !== 'shared') || files.has('task.json');
 
 /** Of every file that is a text. */
 function hiddenIn(files: SkillFiles): Hidden {

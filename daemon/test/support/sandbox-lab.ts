@@ -38,6 +38,7 @@ export interface Lab {
       proxy?: EgressCredential;
       ports?: number[];
       asksPreferences?: true;
+      listens?: true;
     },
   ): Promise<JobResult & { text: string; folder: string }>;
 }
@@ -87,6 +88,7 @@ export function sandboxLab(
           ...(o.proxy === undefined ? {} : { proxy: o.proxy }),
           ...(o.ports === undefined ? {} : { ports: o.ports }),
           ...(o.asksPreferences === undefined ? {} : { asksPreferences: o.asksPreferences }),
+          ...(o.listens === undefined ? {} : { listens: o.listens }),
           limits: { ...JOB_LIMITS, timeoutMs: 30_000, ...o.limits },
         },
         o.signal ?? new AbortController().signal,

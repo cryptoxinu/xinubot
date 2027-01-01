@@ -192,8 +192,10 @@ test('vault.replaced: only the newest value is taken back', async (t) => {
 });
 
 test('vault.given_twice: after the same new password twice "Undo that" does not say that the older one holds again', async (t) => {
-  const { d, send, items, item } = await fares(t);
+  const { d, thread, send, items, item } = await fares(t);
   await send(`The password for point.me is ${NEW}.`);
+  // Whatever the model takes it for, a value alone teaches nothing, and nobody is asked about it.
+  assert.equal(d.question(thread), null);
   // In another talk, so that "that" is still the first one here.
   const { runId } = await d.phone.send(await d.thread(), `The password for point.me is ${NEW}.`, {});
   assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-6).join(''));

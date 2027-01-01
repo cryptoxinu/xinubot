@@ -386,6 +386,16 @@ export interface HealthParts {
   components(): HealthComponent[];
   dates(): DateRow[];
 }
+export interface Delta {
+  threadId: string;
+  messageId: string;
+  blockIndex: number;
+  text: string;
+  /** Where in its block the text begins. */
+  at?: number;
+  /** Whether the store would take all of the block until now as it is. Asked when the text is sent. */
+  isClean?: () => boolean;
+}
 /** One uninterrupted stretch in the foreground, on one socket. */
 export interface LookScreen {
   id: string;
@@ -395,7 +405,7 @@ export interface LookScreen {
 
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
-  push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+  push(d: Delta): void;
   /** What was sent of this message counts no more, and every device takes it away at once. */
   restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
@@ -403,10 +413,13 @@ export interface DeltaSink {
   lookScreen(deviceId: string): LookScreen | undefined;
 }
 
-/** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */
+/**
+ * Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone, which may wait for
+ * what the first one is still at.
+ */
 export interface TransientHandler<Q> {
   run(q: Q, c: CallContext): Promise<OpAnswer>;
-  present(op: TransientOp, c: CallContext, q: Q): OpAnswer;
+  present(op: TransientOp, c: CallContext, q: Q): OpAnswer | Promise<OpAnswer>;
 }
 
 /** A socket after its signed challenge. */

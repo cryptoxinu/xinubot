@@ -118,6 +118,23 @@ test('always.origin: with “Always” the second time asks nobody, and only whe
   assert.equal(x.uses().at(-1)?.['outcome'], 'flow_changed');
 });
 
+test('always.same_person: where a site shows no name, the login that the owner has confirmed there is them again', async (t) => {
+  const x = await useLab(t, [signsIn(), says('Done.'), signsIn(), says('Done.')]);
+  await x.owner.choose(await x.keep(), 'always', { places: [place] });
+  const first = (await x.d.phone.send(await x.d.thread(), ASK))['runId'] as string;
+  assert.equal(await x.d.settled(first), 'needs_owner');
+  await x.allow();
+  assert.equal(await x.d.settled(first, 'needs_owner'), 'succeeded');
+  // What the owner allowed for this account hangs on its number, so a new one would end all of that.
+  const its = (): unknown =>
+    x.d.rows("SELECT binding, state FROM accounts WHERE kind = 'site'").map((r) => ({ ...r }));
+  const before = its();
+  x.page.showsWho = false;
+  assert.equal(await x.d.ask(await x.d.thread(), ASK), 'succeeded', x.d.lines.slice(-6).join(''));
+  assert.equal(x.uses().at(-1)?.['outcome'], 'ok');
+  assert.deepEqual(its(), before);
+});
+
 test('always.taken_back: “Never” while the login is on its way stops it before the page', async (t) => {
   const x = await useLab(t, [signsIn(), says('Then by hand.')]);
   const item = await x.keep();

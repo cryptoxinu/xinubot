@@ -65,7 +65,7 @@ The brief is right as it stands in rules 1 to 38. Rule 39 is new: the settings h
 |---|---|
 | Composer, outbox, card drawing, signing; the capture matcher; the redactor | L09a; L12; L01 |
 | Quick capture and the share extension | L25c |
-| Hands-free conversation, a wake word, listening in the background or by a global shortcut; a spoken voice for each bot | not built; only the seams below |
+| Hands-free conversation and a spoken voice for each bot; notes of a meeting; a wake word on the Mac | built later on the seams below: CHANGES 1927, 1930 and 1931 |
 | The Mac's windows, menus, key table and quick panel | L35a, L35b. They show the button and the command registered here |
 | Speech-to-speech models, provider speech services, any audio upload | not built; audio stays on the device |
 | Calls, CallKit, Push to Talk framework, CarPlay, Watch | not planned |
@@ -232,6 +232,18 @@ On a Mac a call in another app changes nothing unless the input device is lost, 
     thread were in another language that the device can transcribe, the button offers that language once in one
     line. The settings are also one sentence with pills under "Talking" (DESIGN.md section 9), not a list of
     switches.
+
+### Live talk (R-679)
+40. `LiveTalk` is beside `Talk` and uses the same `SpeechInput`, `SpeechOutput`, `AudioSessionController` and `TurnSink`.
+    Only one of the two has the microphone. The button of rules 1 to 13 works as before while no live talk is on.
+41. A sentence of the owner is over after 700 ms without a word, or after 2 seconds while it is loud around them. Its last
+    words are made certain first, for at most 4 seconds.
+42. `SoundRoom` listens and speaks with one engine, so that the system takes the voice of the bot out of what is heard.
+    Speech is made into memory and never into a file.
+43. After 4 seconds without an answer it says "One moment.", and after 45 seconds that it goes on also when the talk is
+    closed. Three minutes in which nobody speaks end it.
+44. `LiveTalk.firstWord` is the time from the last word of the owner to the first one of the answer. It has the pause of
+    rule 41 in it.
 
 ## Files
 | Path | Holds |

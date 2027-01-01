@@ -28,6 +28,7 @@ export interface SignIn {
   payer?: 'self' | 'operator';
   /** A second model of the same sign-in, for the role `background`. */
   background?: string;
+  writing?: string;
   /** More models of it, which nobody has allowed and which have no price yet. */
   others?: string[];
 }
@@ -42,6 +43,7 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
   const { slug, wire, baseUrl, keyName, allowance, clock, space = 'personal' } = o;
   const models = [
     { model: o.model, ...(o.role === undefined ? {} : { role: o.role }) },
+    ...(o.writing === undefined ? [] : [{ model: o.writing, role: 'writing' }]),
     ...(o.background === undefined ? [] : [{ model: o.background, role: 'background' }]),
   ];
   const provider = {

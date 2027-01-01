@@ -11,6 +11,7 @@ import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { Comparisons } from '../compare/make.ts';
 import { DayRates } from '../compare/rates.ts';
+import { available } from '../pick/available.ts';
 import { taskRunsOf } from '../pick/runs.ts';
 import { SITES, type SiteEntry, siteNamed } from '../sites/list.ts';
 import { taskOf } from '../teach/files.ts';
@@ -42,7 +43,7 @@ export function lookupModule({ ca, sites = SITES }: LookupOptions = {}): DaemonM
       const { clock } = h;
       const store = () => h.store;
       const blobs = () => h.port('blobs');
-      const view = (r: Reader) => h.port('homeRepo').view(r);
+      const view = (r: Reader) => available(r, h.port('homeRepo'));
       const http = new Http({
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(ca === undefined ? {} : { ca }),

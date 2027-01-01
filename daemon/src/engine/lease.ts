@@ -234,7 +234,9 @@ export class Workers {
         endRun(e, t, waiting, { state: 'out_of_budget', reason: this.#limitName(t, waiting) });
         return null;
       }
-      if (isPlanWait(wait.ref) && isReplaced(t, waiting))
+      // What an automation began without a firing has no other look at whether its order still stands.
+      const isTrial = waiting.automation !== undefined && waiting.occurrenceId === undefined;
+      if ((isPlanWait(wait.ref) || isTrial) && isReplaced(t, waiting))
         return { stopped: cancelTree(e, t, waiting, 'outdated') };
       const lane = this.#laneOn(t, waiting, wait, by);
       if (lane === 'stop') {

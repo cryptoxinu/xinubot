@@ -98,6 +98,9 @@ public final class FileWriter: Sendable {
   /// Whether the bytes may lie open anywhere else on the disk.
   public var isSealed: Bool { seal.isOn }
 
+  /// How many bytes it has taken.
+  public var size: Int { state.withLock { $0.size } }
+
   public func write(_ bytes: Data) throws {
     try state.withLock { state in
       state.hash.update(data: bytes)

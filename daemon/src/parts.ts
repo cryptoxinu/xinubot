@@ -8,6 +8,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   'model-control': 'Which model answers',
   'claude-plan': 'Your Claude plan',
   'codex-plan': 'Your ChatGPT plan',
+  'antigravity-plan': 'Your Google plan',
   'core-tools': 'The tools of your bots',
   'core-shell': 'Commands on your Mac',
   house: 'Your home',
@@ -18,11 +19,13 @@ export const PARTS: Readonly<Record<string, string>> = {
   documents: 'Reading and writing documents',
   compose: 'Letters and reports',
   'file-jobs': 'Work on whole PDFs',
+  meetings: 'The notes of your meetings',
   pictures: 'Reading pictures',
   trackers: 'Your trackers',
   money: 'Your money at a glance',
   capture: 'Rows from what you tell',
   'sheet-links': 'Trackers that follow a sheet',
+  'task-routines': 'Work you taught your bot to repeat',
   'task-rules': 'What you said of how work is done',
   tasks: 'What you teach your bots',
   'task-lookup': 'Comparing prices and offers',
@@ -75,6 +78,9 @@ export const PARTS: Readonly<Record<string, string>> = {
   shipped: 'What a new version brings to your bots',
   try: 'The place to try things',
   push: 'Notices to your phone',
+  checkout: 'Paying with a card that you keep',
+  nodes: 'Your other Macs',
+  lent: 'Lending another Mac to a bot',
 };
 
 /** Those that this start ought to have. One that is switched off is not missing. */

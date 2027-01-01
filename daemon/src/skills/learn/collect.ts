@@ -15,7 +15,7 @@ export interface Finding {
   key: string;
   /** Ids of messages and runs, the newest last. */
   refs: string[];
-  /** Of corrections: for each of `refs` the digests of what it is about. It is not kept with the finding. */
+  /** Of corrections: for each of `refs` the digests of what it is about, none for a run. It is not kept with the finding. */
   about?: string[][];
   /** So many cases. */
   count: number;
@@ -85,6 +85,20 @@ export const aboutDigests = (
 /** Of a group: the word for each, and its ids. */
 const ids = (refs: readonly string[]): string => refs.slice(-MOST_REFS).join(', ');
 
+interface Case {
+  runId: string;
+  c: Correction;
+}
+/**
+ * What was corrected after one skill, each matter by itself, so that a no to one of them leaves the others. Those that
+ * have nothing in common say together that the skill does not do.
+ */
+function mattersOf(all: readonly Case[]): Case[][] {
+  const groups = groupsOf(all.map(({ c }) => c)).map((g) => all.filter(({ c }) => g.includes(c)));
+  const rest = all.filter((x) => !groups.some((g) => g.includes(x)));
+  return [...groups, rest].filter((g) => g.length > 1);
+}
+
 function corrected(
   r: Reader,
   at: Place,
@@ -97,7 +111,7 @@ function corrected(
        AND r.parent_id IS NULL AND r.created_at >= ?3 ORDER BY m.n DESC LIMIT 1`,
   );
   const loaded = r.prepare('SELECT skill FROM skill_loads WHERE run_id = ? ORDER BY skill');
-  const bySkill = new Map<string, { runId: string; c: Correction }[]>();
+  const bySkill = new Map<string, Case[]>();
   for (const c of all) {
     const runId = before.get([c.threadId, c.messageId, c.at - HOUR_MS])?.['id'];
     if (typeof runId !== 'string') continue;
@@ -106,15 +120,21 @@ function corrected(
       bySkill.set(key, [...(bySkill.get(key) ?? []), { runId, c }]);
     }
   }
-  const cases = [...bySkill].filter(([key, x]) => SKILL_NAME.test(key) && x.length > 1);
-  const taken = new Set(cases.flatMap(([, x]) => x.map(({ c }) => c.messageId)));
+  const cases = [...bySkill].flatMap(([key, x]) =>
+    SKILL_NAME.test(key) ? mattersOf(x).map((matter) => ({ key, matter })) : [],
+  );
+  const taken = new Set(cases.flatMap(({ matter }) => matter.map(({ c }) => c.messageId)));
   return [
-    ...cases.map(([key, x]): Finding => {
-      const refs = [...new Set(x.flatMap(({ runId, c }) => [runId, c.messageId]))];
+    ...cases.map(({ key, matter }): Finding => {
+      const about = new Map<string, string[]>();
+      for (const { runId, c } of matter) about.set(runId, []).set(c.messageId, aboutDigests(digest, at, c));
+      const refs = [...about.keys()];
       const name = SKILL_NAME.exec(key)?.[1] ?? '';
+      const first = matter[0]?.c.messageId ?? '';
       return {
-        ...{ kind: 'loaded_corrected', key: digest(`loaded_corrected\n${key}`), refs, count: x.length },
-        says: `The skill ${name} was loaded, and then the owner corrected the work, ${x.length} times: ${ids(refs)}`,
+        ...{ kind: 'loaded_corrected', key: digest(`loaded_corrected\n${key}\n${first}`), refs },
+        ...{ about: [...about.values()], count: matter.length },
+        says: `The skill ${name} was loaded, and then the owner corrected the work, ${matter.length} times: ${ids(refs)}`,
       };
     }),
     ...groupsOf(all.filter((c) => !taken.has(c.messageId))).map((g): Finding => {

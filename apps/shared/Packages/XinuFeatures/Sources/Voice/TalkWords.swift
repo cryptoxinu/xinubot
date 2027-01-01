@@ -47,6 +47,34 @@ enum TalkWords {
     }
   }
 
+  static func live(_ state: LiveTalk.State) -> String {
+    switch state {
+    case .off, .failed: ""
+    case .opening, .ending: moment
+    case .listening: listening
+    case .thinking: "At work"
+    case .speaking: "Speaking"
+    case .held(.byOwner): "Paused"
+    case .held(.covered): "Waiting"
+    case .held(.inCall): "Paused for your call"
+    case .held(.interrupted): "Another app took the sound"
+    }
+  }
+
+  static func live(_ note: LiveTalk.Note) -> String {
+    switch note {
+    case .noConnection: "No connection. What you say is kept and goes when it is back."
+    case .inField: "What you said last is in the field."
+    case .notStopped: "Not stopped: no connection"
+    case .noVoice: "There is no voice for your language on this \(device)."
+    case .fellSilent: "Nobody spoke for three minutes, so the live talk ended."
+    case .outLoud: "The rest was not read over the loudspeaker."
+    }
+  }
+
+  static let aboutLive =
+    "In a live talk you speak freely and hear the answers, also over the loudspeaker. Speak over an answer and it stops. The words appear in the talk, and work goes on when you end it. It ends by itself when the screen locks, or when nobody has spoken for three minutes."
+
   static let whyMicrophone =
     "Your words become text on this \(Compat.deviceWord). The sound never leaves it."
   static let inCall = "Not available during a call"

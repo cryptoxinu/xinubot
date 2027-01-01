@@ -20,10 +20,12 @@ import {
   goesUnopened,
   isUnaskedPicture,
   leavesOwner,
+  mayNotComeBack,
   movesRows,
   runsBrought,
   startsByItself,
 } from './kinds.ts';
+import type { HEARD_OPEN } from './heard.ts';
 import { isWithinReplies } from './reply-limits.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
@@ -183,6 +185,7 @@ function inAutomation(c: Case): boolean {
   if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
+  if (work?.isOver === true) return false;
   return (
     work === null ||
     ALWAYS_THERE.has(a.tool) ||
@@ -268,7 +271,14 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture', 'plug_in.add'],
+  ...[
+    'mandate.propose',
+    'skill_admin.learn',
+    'bot_admin.design',
+    'bot_admin.take_task',
+    'picture',
+    'plug_in.add',
+  ],
 ]);
 
 /**
@@ -288,7 +298,7 @@ export const carriesOn = (c: Case): boolean =>
  */
 export function startOf(
   c: Case,
-  doubt: Doubt | typeof WHILE_CLOSED | null,
+  doubt: Doubt | typeof WHILE_CLOSED | typeof HEARD_OPEN | null,
   access: AccessAnswer | null = null,
 ): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;
@@ -303,6 +313,7 @@ export function startOf(
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
   if (movesRows(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.rows')] };
   if (goesUnopened(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.place')] };
+  if (mayNotComeBack(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.not_kept')] };
   if (isUnaskedPicture(c)) return { answer: 'ask', rules: [fired(5, 'picture.unasked')] };
   if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);

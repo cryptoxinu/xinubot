@@ -10,6 +10,11 @@ export interface CostLine {
   monthMicroMax: number;
   words: string;
 }
+/** Of one that nobody can read any more. */
+export const NO_COST: CostLine = {
+  ...{ form: 'code', runsPerMonth: 0, modelRunsPerMonthMax: 0, monthMicroMax: 0 },
+  words: 'It cannot be read, so it does not run.',
+};
 const DAYS = 31;
 const CENT = 10_000;
 

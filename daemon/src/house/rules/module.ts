@@ -24,17 +24,8 @@ export function houseRulesModule(): DaemonModule {
   return {
     name: 'houseRules',
     core: false,
-    requires: [],
-    wants: [
-      'labels',
-      'house',
-      'houseTalk',
-      'triggerHost',
-      'fire',
-      'fireLater',
-      'automations',
-      'sourceChanged',
-    ],
+    requires: ['labels'],
+    wants: ['house', 'houseTalk', 'triggerHost', 'fire', 'fireLater', 'automations', 'sourceChanged'],
     wire(h) {
       const { clock } = h;
       const store = () => h.store;

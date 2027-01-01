@@ -13,12 +13,15 @@ void test('import.only_caller: only the expected modules handle a login or use t
   assert.ok(files.length > 100);
   assert.deepEqual(naming('cred.release_for_fill'), ['credentials/sign-ins.ts']);
   assert.deepEqual(naming("'cred.").toSorted(), ['credentials/sign-ins.ts']);
-  // The lookup of a task hands a sign-in to the owner in the same browser: it neither ends the dark nor says that one worked.
   const both = ['credentials/module.ts', 'vault/use/module.ts'];
-  assert.deepEqual(
-    naming("port('signInBrowser')").toSorted(),
-    [...both, 'tasks/lookup/module.ts'].toSorted(),
-  );
+  // The lookup of a task hands a sign-in to the owner in the same browser: it neither ends the dark nor says that one worked.
+  assert.deepEqual(naming("port('signInBrowser')").toSorted(), [
+    // Pays at a shop, where the owner's bank may ask them something in the same browser.
+    'checkout/module.ts',
+    'credentials/module.ts',
+    'tasks/lookup/module.ts',
+    'vault/use/module.ts',
+  ]);
   for (const word of ['.lighten(', 'challenges.signedIn(', 'challenges.onEnd('])
     assert.deepEqual(
       naming(word).filter((f) => f.startsWith('tasks/')),

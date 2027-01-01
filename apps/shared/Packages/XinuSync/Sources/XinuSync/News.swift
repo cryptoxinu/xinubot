@@ -59,12 +59,16 @@ public final class News {
   public private(set) var exports = 0
   /// Reminders and other work that begins by itself.
   public private(set) var automations = 0
+  /// A text order may have resolved in a talk.
+  public private(set) var textOrders = 0
   /// What a row of the day can come from. There is no event for the day itself.
   public private(set) var today = 0
   /// A system ran, changed or drew a page.
   public private(set) var systems = 0
   /// Rows of a tracker that were added, changed or removed, by the space and the name of the tracker.
   public private(set) var records: [String: Int] = [:]
+  /// A meeting began or ended, or its notes are written.
+  public private(set) var meetings = 0
   /// How far an update is, and a new version that can be had.
   public private(set) var updates = 0
   /// The log of the Mac no longer goes back to what this device heard last, so something may have been deleted for good
@@ -138,10 +142,12 @@ public final class News {
       case .computerChanged: computers += 1
       case .exportState: exports += 1
       case .automationChanged: automations += 1
+      case .threadUpdated: textOrders += 1
       case .systemChanged: systems += 1
       case .recordChanged(let change):
         records["\(change.space)/\(change.collection)", default: 0] += 1
       case .updateState: updates += 1
+      case .meetingChanged: meetings += 1
       case .installationChanged:
         health += 1
         updates += 1

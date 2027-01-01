@@ -306,7 +306,8 @@ export class Pairing implements PairingService {
     if (b.deviceKind === 'mac') {
       throw new XinuError('policy_blocked', 'a Mac pairs by its own offer, not by a code');
     }
-    if (b.deviceKind === 'node') throw new XinuError('unsupported', 'a node cannot pair yet');
+    if (b.deviceKind === 'node')
+      throw new XinuError('policy_blocked', 'a further Mac pairs by its own offer, not by a code');
     const signKeyId = keyIdOf(b.signPub);
     if ([...this.#waiting.values()].some((w) => w.signKeyId === signKeyId))
       throw new XinuError('conflict', 'this device is pairing already');

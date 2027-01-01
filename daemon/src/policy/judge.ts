@@ -2,7 +2,7 @@ import type { ApprovalDecision, Condition, GrantSwitch } from '@xinu/proto';
 import type { Case } from './case.ts';
 import { asksOf } from './asks.ts';
 import { WHILE_CLOSED, isWhileClosed } from './closed-app.ts';
-import { hasWeight } from './free-list.ts';
+import { hasWeight, listens } from './free-list.ts';
 import { floorOf } from './floor.ts';
 import {
   type GrantRow,
@@ -15,6 +15,7 @@ import {
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
+import { HEARD_OPEN, isHeardOpenly } from './heard.ts';
 import {
   type AccessAnswer,
   accessOf,
@@ -22,14 +23,17 @@ import {
   isMet,
   isUnaskedPicture,
   leavesOwner,
+  mayNotComeBack,
   movesRows,
   runsBrought,
   startsByItself,
 } from './kinds.ts';
+import { isPurchase } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { takesPrivate } from './disclosure.ts';
 import { type Asking, answerOf, isAnswered, isByMandate, isSignedAgain, peopleOf } from './owner-order.ts';
 import { PURCHASE, isPaidByRoutine } from './routine-pays.ts';
+import { TEXT_WORK, installedText } from './text-work.ts';
 import { standingOrderOf } from './standing-order.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, isHomeSheet, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -88,11 +92,38 @@ export function judge(
   if (paysFor) return byRoutine(c, alone, asking);
   const { own } = c.a;
   if (o.asIfInSession === true) return asOrdered(c, judged, null);
-  if (own !== undefined && answerOf(c).answer === 'ordered')
-    return isSignedAgain(c) ? signedByApp(c, alone, own) : asOrdered(c, judged, own);
+  const present = own !== undefined && answerOf(c).answer === 'ordered' ? own : null;
+  const signed = isLimited ? null : bySignedText(c, alone, asking, present);
+  if (signed !== null) return signed;
+  if (present !== null)
+    return isSignedAgain(c) ? signedByApp(c, alone, present) : asOrdered(c, judged, present);
   return isLimited ? alone : byRoutine(c, alone, asking);
 }
 const isOfPurchase = ({ ruleId }: Fired): boolean => ruleId === PURCHASE.ruleId;
+
+/** A text whose order already has a signature that Xinu Host holds and checks again (R-734). Null: there is none for it. */
+function bySignedText(
+  c: Case,
+  judged: Judged,
+  asking: readonly Asking[],
+  present: OwnOrder | null,
+): Judged | null {
+  if (
+    !TEXT_WORK.open ||
+    !isSignedAgain(c) ||
+    c.send?.channel !== 'text' ||
+    c.account?.kind !== 'apple_messages' ||
+    c.a.tool !== 'draft_message' ||
+    c.a.operation !== 'send' ||
+    judged.decision.earlier.length > 0
+  )
+    return null;
+  const order = present ?? standingOrderOf(c, asking);
+  if (order === null) return null;
+  if (installedText(c.t, c.run.id, c.send, order.message, c.a.payload, c.now) === null) return null;
+  const by = present === null ? 'order.routine' : 'order.session';
+  return asOrdered(c, judged, { ...order, signedText: true }, by);
+}
 
 function byRoutine(c: Case, judged: Judged, asking: readonly Asking[]): Judged {
   const isRepeat = asking.some((x) => x.ruleId === 'dup.recent');
@@ -169,14 +200,18 @@ function judgeAlone(
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const heard = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
+  const heard = c.external || listens(c.a) ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
   const isClosed = isWhileClosed(c);
-  const doubt = heard ?? (isClosed && hasWeight(c) ? WHILE_CLOSED : null);
+  const errand = isClosed ? null : errandOf(c);
+  const weighs = errand === null && hasWeight(c);
+  const doubt =
+    heard ??
+    (isClosed && weighs ? WHILE_CLOSED : null) ??
+    (weighs && isHeardOpenly(c.t, c.run) ? HEARD_OPEN : null);
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
   const access =
     doubt === null && !isClosed && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const errand = isClosed ? null : errandOf(c);
   const before = tightenersOf(c, access, null, o.mayOpenMore);
   const tight = errand === null ? before : tightenersOf(c, access, errand, o.mayOpenMore);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
@@ -186,7 +221,22 @@ function judgeAlone(
   // The owner signs the one act that something of the vault goes into, with the whole address on the card. No word given
   // before answers that, so what the model wrote into the address is asked about there.
   const isSigned = asking.some((r) => r.ruleId === 'floor.credential_release');
-  if (tight.address !== 'none' && tight.address !== 'logged' && tight.address !== 'place' && !isSigned)
+  // Checkout reads the open tab. No address is composed or opened by this act. The order or
+  // the one payment card below must cover the purchase at this origin.
+  const atCheckout =
+    isPurchase(c.where) &&
+    c.a.risks.includes('purchase') &&
+    c.a.pays !== undefined &&
+    c.a.kept !== undefined &&
+    c.a.address !== undefined &&
+    URL.parse(c.a.address.url)?.origin === c.a.kept.at;
+  if (
+    tight.address !== 'none' &&
+    tight.address !== 'logged' &&
+    tight.address !== 'place' &&
+    !isSigned &&
+    !atCheckout
+  )
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
@@ -226,7 +276,7 @@ function judgeAlone(
     conditions,
   };
   // What runs by itself, runs what others wrote, reaches others through a file, takes rows out online, is a picture that
-  // nobody ordered, or cannot be undone with full access, is asked for each time: no word given before answers it.
+  // nobody ordered, or cannot be undone, is asked for each time: no word given before answers it.
   const isEachTime =
     startsByItself(c) ||
     leavesOwner(c) ||
@@ -234,6 +284,7 @@ function judgeAlone(
     goesUnopened(c) ||
     runsBrought(c) ||
     isUnaskedPicture(c) ||
+    mayNotComeBack(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
   const uncovered =
     tight.typed === 'ask' ||

@@ -30,16 +30,24 @@ place (`src/strangers.ts`). An hour of the live picture at the rate that the app
 
 ## Put it on Railway
 
-You need a paid plan and the Railway command line, signed in (`railway login`). In a clean checkout of a released tag, from an
-empty folder of its own, so that no other project of yours can be linked to it. First copy the key of your Mac in either app: "This Mac",
-"Connection", "Add your own relay".
+You need a paid plan and the Railway command line, signed in (`railway login`). In a clean checkout of a released tag, with
+the key of your Mac, which either app shows and copies ("This Mac", "Connection", "Add your own relay"):
+
+```sh
+node relay/deploy.mjs <the key of your Mac>
+```
+
+It makes the project `xinu-relay`, sets the limits, puts the relay there, and ends well only when the limits hold and
+`/healthz` answers. The last line is the address. Your other projects are not touched. When it stops, it says where; start it again.
+
+What it does, step by step, if you would rather do it by hand, from an empty folder of its own:
 
 ```sh
 relay=<path of this folder>
 railway init --name xinu-relay
 railway add --service relay --variables "PORT=8080" --variables "HOST_KEYS=<the key of your Mac>"
-railway domain --service relay --port 8080          # prints https://<name>
 railway status --json | node $relay/settings.mjs | railway environment edit --message limits --json
+railway domain --service relay --port 8080          # prints https://<name>
 railway up $relay --service relay --path-as-root --ci
 railway status --json | node $relay/settings.mjs --check
 curl -sS -o /dev/null -w '%{http_code}\n' https://<name>/healthz      # 200
@@ -59,11 +67,11 @@ offline.
 
 ## Change something
 
-- **A second host:** `railway variable set --service relay "HOST_KEYS=<first>,<second>"`. This restarts the relay.
+- **A second host:** `node relay/deploy.mjs <first>,<second>`: always the whole list. This restarts the relay.
 - **A new or a lost phone:** nothing. The host tells the relay within a second, and what a removed device has open there is cut or ends
   within 10 seconds. For at most 30 days it may still come to hear that it was removed, with 64 KB a day and no more.
 - **A Mac that was restored** has a new key. Put it into `HOST_KEYS` in place of the old one, as above.
-- **A new version:** change `VERSION` and both digests in the `Dockerfile` in a reviewed change, then `railway up` and the check as above.
+- **A new version:** change `VERSION` and both digests in the `Dockerfile` in a reviewed change, then `node relay/deploy.mjs` without a key.
   Take a release that is at least seven days old, unless it repairs a published fault.
 - **Each deploy or restart** cuts the connections that pass through the relay. Whoever is on it goes over to the free relay by
   itself within about 10 seconds, unless "Our relay only" is chosen; then it connects again when the relay is back. No message is lost or doubled.

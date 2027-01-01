@@ -651,12 +651,13 @@ import XinuSync
   }
 
   @Test func noTwoCompaniesHaveOneColour() {
-    let plans = [("claude-plan", "Claude"), ("codex-plan", "ChatGPT")].map {
-      CompanyFace(ModelDoor(id: $0.0, name: $0.1, asks: [.plan]))
-    }
-    #expect(plans.map(\.letter) == ["C", "C"])
+    let plans = [
+      ("claude-plan", "Claude"), ("codex-plan", "ChatGPT"), ("antigravity-plan", "Google"),
+    ].map { CompanyFace(ModelDoor(id: $0.0, name: $0.1, asks: [.plan])) }
+    #expect(plans.map(\.letter) == ["C", "C", "G"])
     #expect(plans[0].colour != plans[1].colour)
     #expect(plans[1].colour == CompanyFace.colours["openai"])
+    #expect(plans[2].colour == CompanyFace.colours["google"])
     let all = Array(CompanyFace.colours.values) + [CompanyFace.anyOther]
     #expect(Set(all).count == all.count)
   }

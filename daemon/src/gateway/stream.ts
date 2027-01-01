@@ -1,12 +1,20 @@
 import type { EventRow, OwnerStateRow } from '../store/index.ts';
-import type { HouseFrame, HouseNow, JsonObject, MacFileRequest, NotesAsked, PlaceAsked } from '@xinu/proto';
+import type {
+  HouseFrame,
+  HouseNow,
+  JsonObject,
+  MacFileRequest,
+  MeetingAsked,
+  NotesAsked,
+  PlaceAsked,
+} from '@xinu/proto';
 import { validateStreamPresence } from '@xinu/proto/validators';
 import type { RawData, WebSocket } from 'ws';
 import type { Host } from '../host.ts';
-import { Coalescer, type Delta } from './coalesce.ts';
+import { Coalescer } from './coalesce.ts';
 import type { Device, Devices } from './devices.ts';
 import { isApp } from './permissions.ts';
-import type { DeltaSink, LookScreen } from './ports.ts';
+import type { Delta, DeltaSink, LookScreen } from './ports.ts';
 import type { PresenceBook } from './presence.ts';
 import { Visibility, frameFor } from './private.ts';
 import { stateEntry } from './state.ts';
@@ -217,6 +225,7 @@ class Client {
 export type DeviceQuestion =
   | { type: 'files.request'; payload: MacFileRequest; canSend: () => boolean }
   | { type: 'place.asked'; payload: PlaceAsked }
+  | { type: 'meeting.asked'; payload: MeetingAsked }
   | { type: 'notes.asked'; payload: NotesAsked; canSend: () => boolean };
 
 /** All open streams. One commit goes to each, and none waits for another. */
@@ -227,15 +236,18 @@ export class Streams implements DeltaSink {
   readonly #clients = new Set<Client>();
   readonly #text: Coalescer;
   readonly #undo: (() => void)[];
+  readonly #came: (deviceId: string) => void;
   readonly #left: (deviceId: string) => void;
 
-  /** `left`: the last stream of a device has ended. */
+  /** `came`: a device has a stream now. `left`: the last one of a device has ended. */
   constructor(o: {
     host: Host;
     devices: Devices;
     presence: PresenceBook;
+    came?: (deviceId: string) => void;
     left?: (deviceId: string) => void;
   }) {
+    this.#came = o.came ?? (() => undefined);
     this.#left = o.left ?? (() => undefined);
     this.#h = o.host;
     this.#devices = o.devices;
@@ -339,6 +351,7 @@ export class Streams implements DeltaSink {
     // Says that every change of owner state from here on arrives, so that the client can now read those before.
     client.ping(clock.now());
     client.replay();
+    this.#came(device.id);
   }
 
   /** After its first frame a client reports presence and nothing else. */
@@ -385,15 +398,17 @@ export class Streams implements DeltaSink {
 
   #delta(d: Delta, late: ReadonlyMap<object, number>): void {
     const { threadId, messageId, blockIndex } = d;
-    const frame = (text: string): string => {
-      const payload = { messageId, blockIndex, text };
+    // Only what says so may be read aloud before it is stored, and only by whoever has all that came before it.
+    const at = d.isClean?.() === true ? d.at : undefined;
+    const frame = (text: string, from = 0): string => {
+      const payload = { messageId, blockIndex, text, ...(at === undefined ? {} : { cleanFrom: at + from }) };
       return JSON.stringify({ type: 'message.delta', threadId, payload, at: this.#h.clock.now() });
     };
     const whole = frame(d.text);
     this.#each((client, seen) => {
       if (!seen.thread(threadId)) return;
       const from = late.get(client) ?? 0;
-      if (from < d.text.length) client.delta(from === 0 ? whole : frame(d.text.slice(from)));
+      if (from < d.text.length) client.delta(from === 0 ? whole : frame(d.text.slice(from), from));
     });
   }
 

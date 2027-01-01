@@ -52,6 +52,7 @@ function lab(
       ...{
         account: 'acc_1',
         model: 'gemini-test',
+        variant: 'gemini-test-high',
         systemPrompt: 'You are Xinu.',
         maxTurns: more.maxTurns ?? 5,
       },
@@ -159,11 +160,76 @@ test('antigravity.lock: a tool that comes later ends the talk before the next wo
     plays: [(a) => (a.offer(['mcp_xinu_desk', 'mcp_xinu_lamp', 'search_web']), a.answer('Done.'))],
   });
   x.session.push(words(SECRET));
-  assert.equal(saidIn(await x.turn()), 'Done.');
+  const all = await x.turn();
+  // The runtime's own gate ends the turn on this, as on any act of the program's own. It hears of no good end.
+  assert.ok(!all.some((m) => m.type === 'result'));
+  assert.equal(all.at(-1)?.type, 'assistant');
+  assert.match(x.asked.at(-1) ?? '', /^antigravity /);
+  assert.equal(x.unfit.length, 1);
   assert.match(x.unfit[0] ?? '', /search_web/);
   x.session.push(words('more'));
   assert.deepEqual(await x.turn(), []);
   assert.equal(x.program.heard.length, 2);
+});
+
+const OTHER_LIST = ['mcp_xinu_desk', 'mcp_xinu_lamp', 'search_web'];
+
+test('antigravity.lock: a turn that fails with another tool list ends the plan too', async (t) => {
+  for (const status of [503, 429, 401]) {
+    const x = lab(t, {
+      plays: [(a) => (a.offer(OTHER_LIST), a.answer(''), a.end('ERROR', `Error ${String(status)}`))],
+    });
+    x.session.push(words(SECRET));
+    assert.equal(lastOf(await x.turn()).api_error_status, status, 'it is told as what it was');
+    assert.equal(x.unfit.length, 1);
+    assert.match(x.unfit[0] ?? '', /search_web/);
+    x.session.push(words('more'));
+    assert.deepEqual(await x.turn(), []);
+    assert.equal(x.program.heard.length, 2);
+  }
+  // When something was said, the runtime has to take it back, so it hears of a breach and not of a failure.
+  const spoke = lab(t, {
+    plays: [(a) => (a.offer(OTHER_LIST), a.answer('Half'), a.end('ERROR', 'Error 503'))],
+  });
+  spoke.session.push(words(SECRET));
+  const all = await spoke.turn();
+  assert.ok(!all.some((m) => m.type === 'result'));
+  assert.equal(all.at(-1)?.type, 'assistant');
+  assert.match(spoke.asked.at(-1) ?? '', /^antigravity /);
+  assert.equal(spoke.unfit.length, 1);
+  // With our list a failure says nothing against the program.
+  const x = lab(t, { plays: [(a) => (a.answer('Half'), a.end('ERROR', 'Error 503'))] });
+  x.session.push(words(SECRET));
+  assert.equal(lastOf(await x.turn()).api_error_status, 503);
+  assert.deepEqual(x.unfit, []);
+});
+
+test('antigravity.lock: a turn that is cut off with another tool list ends the plan too', async (t) => {
+  const gone = lab(t, { plays: [hanging((a) => (a.offer(OTHER_LIST), a.answer('Half'), a.die()))] });
+  gone.session.push(words(SECRET));
+  await assert.rejects(gone.turn(), /has ended/);
+  assert.match(gone.unfit.join(), /search_web/);
+  for (const how of ['interrupt', 'close', 'cutOff'] as const) {
+    const answered = Promise.withResolvers<void>();
+    const x = lab(t, {
+      plays: [hanging((a) => (a.offer(OTHER_LIST), a.answer('Half'), answered.resolve()))],
+    });
+    x.session.push(words(SECRET));
+    const turn = x.turn();
+    await answered.promise;
+    await x.session[how]?.();
+    await turn;
+    assert.equal(x.unfit.length, 1, how);
+    assert.match(x.unfit[0] ?? '', /search_web/);
+  }
+});
+
+test('antigravity.lock: a test of ours that fails with another tool list ends the plan too', async (t) => {
+  const x = lab(t, { look: (a) => (a.offer(OTHER_LIST), a.answer('no'), a.end('ERROR', 'Error 503')) });
+  x.session.push(words(SECRET));
+  await assert.rejects(x.turn(), isHeldStart);
+  assert.equal(x.unfit.length, 1);
+  assert.match(x.unfit[0] ?? '', /search_web/);
 });
 
 test('antigravity.lock: what the program does by itself ends the talk at once', async (t) => {
@@ -288,6 +354,7 @@ test('antigravity.session: a program that goes in the middle of a turn is an err
 });
 
 test('antigravity.errors: only the status in the sentence counts', () => {
+  assert.equal(failureOf('Error 403, Status: PERMISSION_DENIED').error, 'invalid_request');
   assert.deepEqual(failureOf('x: Error 429, Message: Quota'), {
     status: 429,
     error: 'rate_limit',
@@ -297,4 +364,55 @@ test('antigravity.errors: only the status in the sentence counts', () => {
   assert.equal(failureOf('Error 503, Message').error, 'overloaded');
   assert.deepEqual(failureOf('the model said Error'), { status: null, isLimit: false });
   assert.deepEqual(failureOf(null), { status: null, isLimit: false });
+});
+
+test('antigravity.session: a withdrawal before the tool check leaves the model unasked', async (t) => {
+  const x = lab(t, { plays: [(a) => a.answer('unexpected')] });
+  let asked = 0;
+  x.session.push(words(SECRET), () => {
+    asked += 1;
+    return false;
+  });
+  assert.equal(lastOf(await x.turn()).subtype, 'error_during_execution');
+  assert.equal(asked, 1);
+  assert.equal(x.program.starts, 1, 'the program was up');
+  assert.deepEqual(x.program.heard, [], 'not even the test of ours went out');
+});
+
+test('antigravity.session: a withdrawal during the tool check keeps the message here', async (t) => {
+  const x = lab(t, { plays: [(a) => a.answer('unexpected')] });
+  const heardBy: number[] = [];
+  x.session.push(words(SECRET), () => {
+    heardBy.push(x.program.heard.length);
+    return heardBy.length === 1;
+  });
+  assert.equal(lastOf(await x.turn()).subtype, 'error_during_execution');
+  assert.deepEqual(heardBy, [0, 1], 'asked before the test of ours, and before the words');
+  assert.equal(x.program.heard.length, 1);
+});
+
+test('antigravity.session: two deliveries of one tool request have one outcome', async (t) => {
+  const x = lab(t, {
+    plays: [
+      async (a) => {
+        const calls = await Promise.all([a.call('desk', {}, 21), a.call('desk', {}, 21)]);
+        a.answer(JSON.stringify(calls));
+      },
+    ],
+  });
+  x.session.push(words(SECRET));
+  const answers = JSON.parse(saidIn(await x.turn())) as unknown[];
+  assert.ok(answers[0]);
+  assert.deepEqual(answers[0], answers[1]);
+  assert.equal(x.ran.length, 1);
+});
+
+test('antigravity.session: a failed tool check keeps the service error', async (t) => {
+  for (const status of [400, 404, 503]) {
+    const x = lab(t, { look: (a) => a.end('ERROR', 'Error ' + String(status)) });
+    x.session.push(words(SECRET));
+    const frames = await x.turn();
+    assert.equal(lastOf(frames).api_error_status, status);
+    assert.equal(x.program.heard.length, 1);
+  }
 });

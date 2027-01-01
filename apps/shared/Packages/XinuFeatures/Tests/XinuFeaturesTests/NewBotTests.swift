@@ -83,6 +83,20 @@ import XinuSync
     #expect(NewBotWords.tools([]) == "Nothing yet")
   }
 
+  @Test func whatWasSaidOfItStandsBesideWhatIsOnlyAssumed() throws {
+    let lines = [
+      "What it is for: you said: “dinners”", "Whom it writes to: assumed: nobody but you",
+    ]
+    let listed = lines.joined(separator: "\n· ")
+    let talk = "What you said of it, and what is only assumed:\n· \(listed)\n\n"
+    let text = Self.text().replacing("(loosens)\n\n", with: "(loosens)\n\n\(talk)")
+    let bot = try #require(NewBotText(text))
+    #expect(bot.talk == lines && bot.job == "Plan dinners for the week.")
+    #expect(try #require(NewBotText(Self.text())).talk.isEmpty)
+    // A line that is none of ours leaves no plain words for the rest.
+    #expect(NewBotText(text.replacing("· Whom", with: "Whom")) == nil)
+  }
+
   @Test func aFileHeaderInTheJobIsStillPartOfTheJob() throws {
     let job = "Plan dinners.\n\n--- /dev/null"
     let text = Self.text(job: job)

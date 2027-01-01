@@ -64,11 +64,15 @@
       let file = try await first.attach(data, name: "film.mov", mediaType: "video/quicktime")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
-      let second = try await App(Cuts()).pair(.first, try await server.code())
+      let cuts = Cuts()
+      let second = try await App(cuts).pair(.first, try await server.code())
       try await soon("the message") {
         try await !second.store.thread(talk, limit: 10).messages.isEmpty
       }
+      // The file breaks off twice on its way, and the daemon gives the rest.
+      cuts.breakFiles(after: [1_000_000, 700_000])
       #expect(try await second.blob(file.blob) == data)
+      #expect(cuts.nextBreak() == nil)
       try await soon("the unsent text") {
         try await second.store.composer(talk).text.text == "half a thought"
       }
@@ -808,6 +812,7 @@
       var range: ProtocolRange?
       var underWay = 0
       var holdsAnswers = false
+      var breaks: [Int] = []
     }
     private let state = Mutex(State())
     private let names = Mutex<(brought: [String], noted: Int)>(([], 0))
@@ -844,6 +849,11 @@
 
     var range: ProtocolRange? { state.withLock { $0.range } }
     func greet(as range: ProtocolRange?) { state.withLock { $0.range = range } }
+    /// The next files break off after so many bytes of what comes.
+    func breakFiles(after sizes: [Int]) { state.withLock { $0.breaks = sizes } }
+    func nextBreak() -> Int? {
+      state.withLock { $0.breaks.isEmpty ? nil : $0.breaks.removeFirst() }
+    }
     func loseAnswer() { state.withLock { $0.losses += 1 } }
     func closeAll() {
       let sockets = state.withLock { state in
@@ -904,7 +914,14 @@
       cuts.note()
     }
     func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
-      try await inner.fetch(request, to: file)
+      guard let end = cuts.nextBreak() else { return try await inner.fetch(request, to: file) }
+      let place = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: place) }
+      let answer = try await inner.fetch(request, to: BodyFile(place))
+      #expect(answer.status == (request.headers["Range"] == nil ? 200 : 206))
+      file.begins(answer.status)
+      try file.write(Data(contentsOf: place).prefix(end))
+      throw TransportError.hostSilent
     }
 
     func open(_ request: WireRequest) async throws -> any Socket {

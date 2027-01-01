@@ -30,13 +30,14 @@ export interface SiteConnections {
    * After a sign-in, in the transaction that ends it. With null the site shows no name: the owner confirmed the account, and
    * `binding` rises unless they said that it is the `same` person as before. `from` is the `binding` that the account had when the sign-in began: when it has another one, or belongs
    * to somebody else, nothing is written. Gives the one that stands after it, or null for an account that is another one since.
+   * `attempt`: the owner has confirmed the login that this use of the vault has typed, and no other.
    */
   signedIn(
     t: Tx,
     account: string,
     who: SiteIdentity | null,
     from: number,
-    o?: { same?: boolean },
+    o?: { same?: boolean; attempt?: string | undefined },
   ): number | null;
   /** `rejected`: the site said in clear words that the login is wrong. Both leave the account at `needs_sign_in`. */
   reportFailure(t: Tx, account: string, reason: 'expired' | 'rejected', detail?: string): void;
@@ -75,6 +76,8 @@ export interface Seen {
   who: SiteIdentity | null;
   /** The owner said on the card that it is the person who was signed in there before. */
   same?: boolean;
+  /** The use of the vault that typed the login, when the word of the owner can be about no other one. */
+  attempt?: string;
 }
 /** A sign-in that was noted: the `binding` that the account had when it began, and the one that it has by it. */
 export interface Claimed {
@@ -386,8 +389,8 @@ export class Sites {
     return { account: site.account, binding: site.binding, who };
   }
   /** Notes what was seen, in the transaction that ends the sign-in. Null: the account is another one since. */
-  claim(t: Tx, { account, binding: from, who, same = false }: Seen): Claimed | null {
-    const to = this.#connections().signedIn(t, account, who, from, { same });
+  claim(t: Tx, { account, binding: from, who, same = false, attempt }: Seen): Claimed | null {
+    const to = this.#connections().signedIn(t, account, who, from, { same, attempt });
     if (to === null) return null;
     openOf(t).afterCommit.push(() => {
       this.#seen.set(account, this.#p.clock.elapsed());

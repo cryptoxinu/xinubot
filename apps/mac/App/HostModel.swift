@@ -24,6 +24,8 @@ final class HostModel {
   private(set) var setup: [SetupStep]?
   var stepsLeft: Int? { setup.map { $0.count { $0.state == .open } } }
   var isStopped: Bool { state == .stopped || state == .stopIncomplete }
+  /// This Mac serves a bot on another one only while nobody has stopped it here.
+  private var mayHelp: Bool { !isStopped && state != .stopping }
   /// A relay that the owner chose is being tried.
   private(set) var isConnecting = false
   /// One sentence when something the owner asked for did not work. The app shows it, whether a window is open or not.
@@ -39,6 +41,8 @@ final class HostModel {
   @ObservationIgnored let exports: ExportFlow
   /// The bot's own Mac.
   @ObservationIgnored let mac: OwnMacModel
+  /// This Mac in the service of a bot on another one. Nil while that is off.
+  @ObservationIgnored let helper: HelperDesk?
   @ObservationIgnored private let login: LoginStart
   /// It belongs to another person than this computer.
   var isHosted: Bool { core.service.installation.isHosted }
@@ -49,7 +53,7 @@ final class HostModel {
 
   init(
     core: HostCore, watch: DaemonWatch, backup: BackupModel, ownersCopy: OwnersCopy,
-    exports: ExportFlow, mac: OwnMacModel, login: LoginStart
+    exports: ExportFlow, mac: OwnMacModel, login: LoginStart, helper: HelperDesk? = nil
   ) {
     self.core = core
     self.watch = watch
@@ -58,6 +62,7 @@ final class HostModel {
     self.exports = exports
     self.mac = mac
     self.login = login
+    self.helper = helper
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
@@ -85,6 +90,7 @@ final class HostModel {
       let login = await Task.detached { [login] in await login.status() }.value
       await show(view, login)
       await core.followHost(view.state)
+      await helper?.runs(mayHelp)
       await followBackup()
     }
   }
@@ -133,6 +139,12 @@ final class HostModel {
     let steps =
       view.inputs.isChecked ? setupSteps(view.inputs, startsAtLogin: login == .enabled) : nil
     if setup != steps { setup = steps }
+  }
+
+  /// What was open to another Mac may have died while this one slept.
+  func woke() async {
+    helper?.mac.woke()
+    await look()
   }
 
   /// Looks at the Mac again and shows what it found.

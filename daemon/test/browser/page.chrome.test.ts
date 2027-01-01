@@ -338,6 +338,26 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     );
   });
 
+  test('act.checkout_stop: Stop during the final check prevents a signed press', async () => {
+    const t = await tab('/last-stop', '<button onclick="document.title=\'pressed\'">Pay</button>');
+    const { snapshotId } = await t.snapshot();
+    const stop = new AbortController();
+    await assert.rejects(
+      t.act(
+        snapshotId,
+        { kind: 'click', ref: refOf(t, 'button', 'Pay') },
+        [],
+        () => {
+          stop.abort();
+          return Promise.resolve();
+        },
+        { sends: true, to: [t.origin], signal: stop.signal },
+      ),
+    );
+    assert.equal(stop.signal.aborted, true);
+    assert.equal(await t.title(), '');
+  });
+
   test('act.last_look: a control that changes when the pointer arrives is not pressed', async () => {
     const t = await tab(
       '/swap',

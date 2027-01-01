@@ -371,6 +371,51 @@
       "lane": "L50a"
     },
     {
+      "rowId": "meetings.list",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.read",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.start",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.stop",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W8"
+    },
+    {
+      "rowId": "meetings.write_up",
+      "kind": "operation",
+      "tool": "meeting",
+      "operation": "write_up",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "W8"
+    },
+    {
       "rowId": "compose.start",
       "kind": "operation",
       "tool": "document",
@@ -929,6 +974,15 @@
       "lane": "L20b"
     },
     {
+      "rowId": "mail.trash",
+      "kind": "operation",
+      "tool": "mail",
+      "operation": "trash",
+      "reach": "own",
+      "effect": "external_effect",
+      "lane": "L20b"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",
@@ -1091,6 +1145,15 @@
       "lane": "L11"
     },
     {
+      "rowId": "bots.take_task",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "take_task",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L89c"
+    },
+    {
       "rowId": "bots.bring_over",
       "kind": "operation",
       "tool": "bot_admin",
@@ -1233,6 +1296,15 @@
       "reach": "own",
       "effect": "read",
       "lane": "L82b"
+    },
+    {
+      "rowId": "vault.show",
+      "kind": "operation",
+      "tool": "vault",
+      "operation": "show",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L84a"
     },
     {
       "rowId": "connections.state",
@@ -1760,6 +1832,14 @@
     {
       "what": "vault.use",
       "rule": "R-195"
+    },
+    {
+      "what": "vault.read",
+      "rule": "R-195"
+    },
+    {
+      "what": "buy.checkout",
+      "rule": "R-706"
     },
     {
       "what": "backup",

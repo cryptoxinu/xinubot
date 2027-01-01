@@ -9,9 +9,11 @@ import { HomeSkills } from '../../../src/skills/home-source.ts';
 import { putOffers } from '../../../src/tasks/compare/store.ts';
 import { StepBook, stepsAt, stepsFile } from '../../../src/tasks/learned/book.ts';
 import type { LearnedStep } from '../../../src/tasks/learned/types.ts';
+import { requireInBounds } from '../../../src/tasks/learned/bounds.ts';
 import { closeShapes } from '../../../src/tasks/learned/shape.ts';
 import type { SiteSource } from '../../../src/tasks/lookup/desk.ts';
 import { taskRunsOf } from '../../../src/tasks/pick/runs.ts';
+import type { TaskJson } from '../../../src/tasks/schema/types.ts';
 import { noteOf } from '../../../src/tasks/sheet.ts';
 import { finished } from '../../support/finished-run.ts';
 import { decidesBy, teachDay } from '../../support/teach-day.ts';
@@ -20,8 +22,11 @@ import { TEACHES, TRIP } from '../../support/travel-day.ts';
 // The learned steps in the folder of a task, through a running daemon: whose they are, and what never changes with them.
 
 const ORIGIN = `https://${LARKWING}`;
-const FILE = stepsFile('primary', 'trip-search', ORIGIN);
-const TASK_FILE = 'bots/primary/skills/trip-search/task.json';
+const FOLDER = 'bots/primary/skills/trip-search';
+const FILE = stepsFile(FOLDER, ORIGIN);
+const TASK_FILE = `${FOLDER}/task.json`;
+/** Where it is once all bots have it. */
+const SHARED = 'skills/trip-search';
 const way = (field: string): LearnedStep[] => [
   { do: 'open', path: '/' },
   { do: 'find', ref: 'c1', role: 'textbox', label: field },
@@ -34,20 +39,24 @@ async function taught(t: TestContext) {
     writes: () => TRIP,
     chat: decidesBy((words) => (words.startsWith('When I give you') ? { as: 'task' } : null)),
   });
-  assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', d.lines.slice(-8).join(''));
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, TEACHES), 'succeeded', d.lines.slice(-8).join(''));
   const home = d.host.port('homeRepo');
   const { clock } = d.host;
   const newId = idMaker(clock);
   const book = new StepBook({ clock, home: () => home });
-  const task = () => d.task('trip-search') ?? assert.fail('there is no task');
+  const task = (): TaskJson => {
+    const text = d.file(TASK_FILE) ?? d.file(`${SHARED}/task.json`) ?? assert.fail('there is no task');
+    return JSON.parse(text) as TaskJson;
+  };
   const source = (): SiteSource => {
     const s = task().sources.find((x) => x.origin === ORIGIN) ?? assert.fail('no such place');
     return { ...s, origin: ORIGIN };
   };
   /** A run of the task, so many milliseconds from now, with these prices at the place. */
-  const run = (at: number, prices: string[]): string =>
+  const run = (at: number, prices: string[], bot = 'primary'): string =>
     d.store.tx((tx) => {
-      const id = finished(newId, tx, { bot: 'primary' });
+      const id = finished(newId, tx, { bot });
       const why = prices.length === 0 ? { why: 'nothing_found' } : {};
       const plan: JsonObject = {
         ...{ inputs: [{ name: 'place', value: 'Lisbon', from: 'message' }], missing: [], steps: [] },
@@ -56,8 +65,8 @@ async function taught(t: TestContext) {
       };
       const now = clock.now() + at;
       tx.prepare(
-        "INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, 'primary', ?, '', 1, ?, ?)",
-      ).run([newId('trn'), id, task().id, JSON.stringify(plan), now]);
+        "INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, '', 1, ?, ?)",
+      ).run([newId('trn'), id, bot, task().id, JSON.stringify(plan), now]);
       putOffers(
         tx,
         d.host.port('blobs'),
@@ -74,7 +83,7 @@ async function taught(t: TestContext) {
     return { row: row ?? assert.fail('no such run'), task: task(), source: source() };
   };
   return {
-    ...{ ...d, home, book, task, run, source },
+    ...{ ...d, thread, home, book, task, run, source },
     learns: (runId: string, field: string, origin = ORIGIN): void => {
       d.store.tx((tx) => {
         book.keep(tx, at(tx, runId), { origin, steps: way(field) });
@@ -131,7 +140,7 @@ test('learned.origin: the file says at which origin the way was proved, and only
   const run = d.run(0, ['241 EUR']);
   const originOf = (): string | undefined => {
     const home = d.store.readTx((r) => d.home.view(r));
-    return stepsAt(home, 'primary', 'trip-search', ORIGIN)?.origin;
+    return stepsAt(home, FOLDER, ORIGIN)?.origin;
   };
   d.learns(run, 'Where to', `https://www.${LARKWING}`);
   assert.equal(originOf(), `https://www.${LARKWING}`);
@@ -283,4 +292,64 @@ test('learned.void: steps that led nowhere are good for no later run until they 
   assert.deepEqual([d.usable(third), d.usable(first)], ['Where to', 'Where to']);
   // No proof outlives the notes that could speak against it.
   assert.deepEqual([d.usable(first, 79), d.usable(first, 81)], ['Where to', null]);
+});
+
+test('learned.shared: a task of all bots keeps its ways in its one folder, proved there anew and for all of them', async (t) => {
+  const d = await taught(t);
+  const PRICES = ['241 EUR', '268 EUR', '312 EUR'];
+  const first = d.run(-60_000, PRICES);
+  d.learns(first, 'Where to');
+  assert.equal(await d.ask(d.thread, 'All my bots can do this.'), 'succeeded', d.lines.slice(-8).join(''));
+  const way = stepsFile(SHARED, ORIGIN);
+  assert.notEqual(d.file(`${SHARED}/task.json`), null, d.said(d.thread).text);
+  assert.deepEqual([d.file(FILE), d.file(way), d.usable(first)], [null, null, null], 'it came with the task');
+
+  d.learns(first, 'Where to');
+  assert.equal(d.file(FILE), null, 'a folder of its own would hide the task from this bot');
+  const other = d.run(1, PRICES, 'ada');
+  assert.deepEqual([d.usable(first), d.usable(other)], ['Where to', 'Where to']);
+  const skills = new HomeSkills('shared', { home: () => d.home, store: () => d.store });
+  const skill =
+    (await skills.list('primary')).find((s) => s.name === 'trip-search') ?? assert.fail('no skill');
+  assert.deepEqual([...(await skills.read(skill, 'primary')).keys()].sort(), ['SKILL.md', 'task.json']);
+
+  // A run that is worse since then takes it back there too, and one that led nowhere ends it for every bot.
+  assert.deepEqual(d.closes(first), []);
+  assert.match(d.closes(d.run(60_000, PRICES.slice(0, 1)))[0] ?? '', /I took that change back/);
+  assert.equal(d.file(way), null);
+  d.learns(first, 'Destination');
+  assert.equal(d.usable(first), 'Destination');
+  d.misses(other);
+  assert.deepEqual([d.usable(first), d.usable(other)], [null, null], 'it led nowhere for one of them');
+
+  // With the last word of the owner taken back the task is this bot's own again, and nothing is left behind.
+  await d.phone.change('POST', `/tasks/primary/${d.task().id}/undo`, {});
+  assert.notEqual(d.file(TASK_FILE), null);
+  const left = d.store.readTx((r) => d.home.view(r)?.list(SHARED));
+  assert.deepEqual(left, []);
+});
+
+test('learned.bounds_shared: a bot by itself changes nothing of a task that all bots have either', async (t) => {
+  const d = await taught(t);
+  assert.equal(await d.ask(d.thread, 'All my bots can do this.'), 'succeeded', d.lines.slice(-8).join(''));
+  const path = `${SHARED}/task.json`;
+  assert.notEqual(d.file(path), null, d.said(d.thread).text);
+  const by = { actor: { kind: 'bot', bot: 'primary', runId: d.run(0, []) }, origin: 'agent' } as const;
+  d.store.readTx((r) => {
+    const before = d.home.view(r) ?? assert.fail('there is no home');
+    const without = (text: string | null): typeof before => ({
+      ...before,
+      read: (p) => (p === path ? text : before.read(p)),
+    });
+    const task = d.task();
+    const less = JSON.stringify({ ...task, sources: task.sources.slice(1) });
+    for (const text of [null, less])
+      assert.throws(
+        () => {
+          requireInBounds(by, [path], () => ({ before, after: without(text) }));
+        },
+        { code: 'policy_blocked' },
+      );
+    requireInBounds({ ...by, origin: 'owner' }, [path], () => ({ before, after: without(null) }));
+  });
 });

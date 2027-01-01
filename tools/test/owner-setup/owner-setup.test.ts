@@ -20,7 +20,9 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
 
   const { secrets } = x.github;
   // Every secret that a workflow with an environment reads, but the two model keys that are not used now, the wishes
-  // that the desk keeps, and the orders that nobody has seen: without them that eval takes its open list.
+  // that the desk keeps, and the orders that nobody has seen: without them that eval takes its open list. The approval of
+  // a paid sitting is written anew for each round.
+  // The Watch profile is optional and set up separately by owners who wear one.
   const read = ['live', 'testflight', 'release-mac'].flatMap((file) => {
     const text = readFileSync(join(ROOT, '.github', 'workflows', `${file}.yml`), 'utf8');
     return [...text.matchAll(/secrets\.(XINU_\w+)/g)].map((m) => `${file.replace('-mac', '')}/${m[1]}`);
@@ -30,7 +32,9 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
     'live/XINU_LIVE_GOOGLE_KEY',
     'live/XINU_LIVE_AMBIENT_KEY',
     'live/XINU_SKILLS_SET',
+    'live/XINU_TASK_APPROVAL',
     'live/XINU_TOLD_ORDERS',
+    'testflight/XINU_WATCH_PROFILE',
   ]);
   assert.equal(secrets.size, 3 + 12 + 10);
   assert.deepEqual(

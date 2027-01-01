@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isMarked, placesIn } from '../../src/redact/spellings.ts';
+import { isMarked, placesIn, stopsIn } from '../../src/redact/spellings.ts';
 
 const found = (text: string, words: string): string[] =>
   placesIn(text, words).map(({ start, end }) => text.slice(start, end));
@@ -49,4 +49,49 @@ test('spellings.marked: a word, a name or a small number can stand anywhere by c
     'the dog, of course',
   ])
     assert.ok(!isMarked(s), s);
+});
+
+test('spellings.stops: a text that stops inside of a value says so, however the value is written there', () => {
+  for (const [words, text] of [
+    ['The heron sleeps. Under the lamp', 'Listen. The heron sleeps.'],
+    ['The heron sleeps. Under the lamp', 'Listen. the  heron\nsleeps. Und'],
+    ['4471', 'It is 44'],
+    ['4471', 'It is 4 4 7 '],
+    ['4471', 'It is four four'],
+    ['8830', 'It is 88-'],
+    ['Blue-Door-77', 'It is blue door'],
+  ] as const)
+    assert.ok(stopsIn(text, words), `${words} in ${text}`);
+});
+
+test('spellings.stops: a text that goes on otherwise, or has the whole value behind it, stops in none', () => {
+  for (const [words, text] of [
+    ['The heron sleeps. Under the lamp', 'Listen. The heron sleeps. Over'],
+    ['The heron sleeps. Under the lamp', 'Listen.'],
+    ['marigold', 'We walk in the farm'],
+    ['4471', 'It is 45 now'],
+    ['4471', 'It is 4471, right?'],
+    ['', 'Anything.'],
+  ] as const)
+    assert.ok(!stopsIn(text, words), `${words} in ${text}`);
+});
+
+test('spellings.same_letters: each beginning of what goes in the end is held back, whatever letters count as the same', () => {
+  for (const [words, written] of [
+    // The sigma at the end of a word is another letter than the one inside, and a word that is cut there ends with it.
+    ['Μουσα και φως', 'ΜΟΥΣΑ ΚΑΙ ΦΩΣ'],
+    ['οδος ηλιου', 'οδοσ ηλιου'],
+    ['οδοσ ηλιου', 'Οδος  Ηλιου'],
+    // The long s, and the sign for kelvin.
+    ['sun lamp', '\u017Fun lamp'],
+    ['kite lamp', '\u212Aite lamp'],
+    ['The heron (sleeps). Now', 'the HERON (sleeps).\nnow'],
+  ] as const) {
+    assert.deepEqual(found(`Look: ${written}`, words), [written], `${words} goes`);
+    for (let n = 1; n < written.length; n++) {
+      const text = `Look: ${written.slice(0, n)}`;
+      assert.ok(stopsIn(text, words), `${words} in ${JSON.stringify(text)}`);
+    }
+  }
+  assert.ok(!stopsIn('Look: ΜΟΥΣΕ', 'Μουσα και φως'));
 });

@@ -53,8 +53,9 @@ export function targetsOf(act: RuleAct, except: readonly string[], h: RuleHouse)
     return p !== undefined && can(p, ability, value) ? [{ part, ability, value }] : [];
   }
   const isEverything = group === EVERYTHING;
+  // "Everything" is all of the house of the server: a rule of this home does not go through another one.
   const members = isEverything
-    ? h.parts
+    ? h.parts.filter((p) => p.home === undefined)
     : (groupIn(h, group ?? '')?.members ?? []).flatMap((m) => partIn(h, m.part) ?? []);
   return members
     .filter((p) => !except.includes(p.id) && isAmongMany(p, ability, value, isEverything))

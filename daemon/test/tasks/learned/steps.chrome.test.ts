@@ -31,14 +31,14 @@ import {
 // The second and the third time (L89f), with a real Chrome on the invented travel sites through a running daemon.
 
 const fileOf = (d: TravelDay, host: TravelHost): string | null =>
-  d.file(stepsFile('primary', 'trip-search', `https://${host}`));
+  d.file(stepsFile('bots/primary/skills/trip-search', `https://${host}`));
 const results = (d: TravelDay, host: TravelHost): string[] =>
   d.hitsAt(host).filter((path) => path.startsWith('/results'));
 const changesOf = (d: TravelDay, host: TravelHost): string[] =>
   d
     .rows(
       `SELECT c.actor FROM home_paths p JOIN home_changes c ON c.n = p.n WHERE p.path = ? ORDER BY c.n`,
-      stepsFile('primary', 'trip-search', `https://${host}`),
+      stepsFile('bots/primary/skills/trip-search', `https://${host}`),
     )
     .map((x) => String(x['actor']));
 

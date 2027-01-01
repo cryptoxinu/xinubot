@@ -12,6 +12,7 @@ import {
   type LabelChange,
   type LabelPlan,
   type Moved,
+  type Way,
   type WithLabels,
   holds,
   isSame,
@@ -29,7 +30,10 @@ const GMAIL_ME = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const GOOGLES =
   /^(?:inbox|spam|trash|unread|starred|important|sent|drafts?|chats?|scheduled|snoozed|all mail|category_.*)$/i;
 
-/** At Google the inbox is a label like any other, so a mail is archived by taking that one off. */
+/** What Google calls each place. The archive is no label but the want of both. */
+const LABEL_OF = { inbox: ['INBOX'], archive: [], bin: ['TRASH'] } as const;
+
+/** At Google the inbox and the Trash are labels like any other, so a mail is archived by taking the first one off. */
 export class GmailChanger implements Changer {
   readonly #http: Pick<Http, 'ask'>;
   readonly #gmail: Pick<Gmail, 'labels'>;
@@ -75,9 +79,10 @@ export class GmailChanger implements Changer {
       : null;
     return this.#modify(c, id, { add: add.map(idOf), remove: removeLabelIds }, expected);
   };
-  async move(c: Credentials, id: string, to: 'inbox' | 'archive'): Promise<Moved> {
-    const [add, remove] = to === 'inbox' ? [['INBOX'], []] : [[], ['INBOX']];
-    return { id, isSeen: await this.#modify(c, id, { add, remove }) };
+  async move(c: Credentials, id: string, { from, to }: Way): Promise<Moved> {
+    // One request sets both, so that no mail is ever in the Trash and in the inbox.
+    const change = { add: LABEL_OF[to], remove: LABEL_OF[from] };
+    return { id, isSeen: await this.#modify(c, id, change) };
   }
   async #make(c: Credentials, name: string, taken: ReadonlySet<string>): Promise<string> {
     const made = await this.#post(c, '/labels', { name });
@@ -104,7 +109,8 @@ export class GmailChanger implements Changer {
     const at = await beforeIt(() => idIn(id));
     const body = { addLabelIds: [...change.add], removeLabelIds: [...change.remove] };
     const labels = namesIn(await this.#post(c, `/messages/${at}/modify`, body), 'labelIds');
-    if (expected === null || labels === null || holds(labels, 'TRASH') || holds(labels, 'SPAM')) return false;
+    if (expected === null || labels === null || holds(labels, 'SPAM')) return false;
+    if (holds(labels, 'TRASH') !== expected.add.includes('TRASH')) return false;
     return expected.add.every((l) => labels.includes(l)) && !expected.remove.some((l) => labels.includes(l));
   }
   #post(c: Credentials, path: string, body: JsonObject): Promise<JsonObject> {
@@ -114,6 +120,8 @@ export class GmailChanger implements Changer {
 }
 
 const GRAPH_MAILS = 'https://graph.microsoft.com/v1.0/me/messages';
+/** The names by which Microsoft takes a folder that every mailbox has. */
+const FOLDER_OF = { inbox: 'inbox', archive: 'archive', bin: 'deleteditems' } as const;
 /** At Microsoft a label is a category, and the archive is a folder. */
 export class GraphChanger implements Changer {
   readonly #http: Pick<Http, 'ask'>;
@@ -145,10 +153,11 @@ export class GraphChanger implements Changer {
     );
     return shows(namesIn(now, 'categories'), wanted);
   };
-  async move(c: Credentials, id: string, to: 'inbox' | 'archive', folder?: string): Promise<Moved> {
+  async move(c: Credentials, id: string, { to }: Way, folder?: string): Promise<Moved> {
     const at = await beforeIt(() => idIn(id));
     const q = { url: `${GRAPH_MAILS}/${at}/move`, type: JSON_TYPE, headers: GRAPH.headers };
-    const moved = await askOnce(this.#http, c, { ...q, body: JSON.stringify({ destinationId: to }) }, NEVER);
+    const body = JSON.stringify({ destinationId: FOLDER_OF[to] });
+    const moved = await askOnce(this.#http, c, { ...q, body }, NEVER);
     // The id stays the same across folders. Check both the mail and the destination read before the move.
     const isSeen = textIn(moved, 'id') === id && folder !== '' && textIn(moved, 'parentFolderId') === folder;
     return { id, isSeen };

@@ -590,6 +590,20 @@ export function stopSending(): { tried: () => number; end: () => void } {
   };
 }
 
+/**
+ * Hears whether a person does anything in this document: with a pointer, with the keyboard, or by what is put into a field.
+ * What a script of the page makes up is no hand. What this gives back tells it at any time.
+ */
+export function noteHands(): { isTouched: () => boolean } {
+  let isTouched = false;
+  const touch = (e: { isTrusted: boolean }): void => {
+    isTouched ||= e.isTrusted;
+  };
+  const hands = ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown', 'input', 'paste', 'drop'];
+  for (const name of hands) addEventListener(name, touch, true);
+  return { isTouched: () => isTouched };
+}
+
 export interface RawField {
   label: string;
   help: string;

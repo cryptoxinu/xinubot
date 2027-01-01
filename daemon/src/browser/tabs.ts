@@ -71,6 +71,8 @@ export interface OpenTab {
   codeAt: string | null;
   /** While code goes a learned way: the one origin that anything of it may reach, and it opens no window. */
   within: string | null;
+  /** The use of the vault whose login was typed here, until the owner is asked whether it is them. */
+  typed: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
@@ -92,6 +94,7 @@ export function labelsOfTab({ as, home, space }: Pick<OpenTab, 'as' | 'home' | '
 }
 
 export const NO_FILE = 'no file is taken from it';
+export const NO_PICTURE = 'no picture is made of it: read the page with `snapshot`';
 /** Nobody can take a code out of a picture or a file, so none is made of a page that can show one (rule 35). */
 export function requireNoCode(o: Pick<OpenTab, 'codeAt'>, so: string): void {
   if (o.codeAt !== null)
@@ -182,7 +185,7 @@ export class Tabs {
       },
       ...{
         above: [],
-        ...{ keepsOut: null, covered: null, codeAt: null, within: null, isEnding: false },
+        ...{ keepsOut: null, covered: null, typed: null, codeAt: null, within: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),

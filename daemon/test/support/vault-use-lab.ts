@@ -4,24 +4,32 @@ import type { ApprovalCard, JsonObject, VaultEnvelopeAnswer, VaultOffer } from '
 import { canonicalJson, sha256Hex, verifySignature } from '@xinu/proto/signing';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
+import type { CheckoutOptions } from '../../src/checkout/module.ts';
 import { findRow } from '../../src/connections/rows.ts';
 import { type CodeReader, type SentCode, codeRule, signInOf } from '../../src/connectors/shared/codes.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import type { Reader } from '../../src/engine/rows.ts';
-import type { Host } from '../../src/host.ts';
+import { documentsModule } from '../../src/documents/module.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { coreShellModule } from '../../src/tools/shell/module.ts';
 import { vaultUseModule } from '../../src/vault/use/module.ts';
+import { FixtureChannel } from '../fakes/fixture-channel.ts';
 import { openSites, testChrome } from './browser-lab.ts';
+import type { InventedTexts } from './fake-texts.ts';
 import { textOf as sealedText, wrapOf } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
+import { mayConnect } from './mail-daemon.ts';
+import { PlainRunner } from '../documents/support/runner.ts';
 import { plainRunner } from './plain-runner.ts';
+import { ON_MAC } from './sandbox-lab.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { filesIn, withTables } from './spellings.ts';
 import { fakeTool, words } from './tool-start.ts';
 import { PairOfKeys, sealFor } from './vault-keys.ts';
 import { type VaultOwner, vaultOwner } from './vault-owner.ts';
+import { mailModule, withChannels } from './voices-with-channels.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export const SHOP = 'https://shop.example.com';
@@ -40,12 +48,14 @@ export interface PlayedPage {
   typed: Record<string, string>[];
   /** Its sign-in looks as it did the last time. */
   flow: string[];
+  /** The site shows who is signed in, so nobody has to say it. */
+  showsWho: boolean;
   /** Runs when the login is in the page, before the site answers. */
   sent: () => Promise<void>;
 }
 
 const newPage = (): PlayedPage => ({
-  ...{ answers: 'ok', code: '', typed: [], flow: FLOW, sent: () => Promise.resolve() },
+  ...{ answers: 'ok', code: '', typed: [], flow: FLOW, showsWho: true, sent: () => Promise.resolve() },
 });
 
 /** As `Fill` goes about it: it looks, asks for the login, asks once more whether it may, tells, and types. */
@@ -74,6 +84,7 @@ function played(page: PlayedPage) {
         return next();
       };
       const isIn = (): Filled => {
+        if (!page.showsWho) return over({ result: { ok: false, reason: 'to_confirm' }, flow: page.flow });
         const { account, binding } = o.site;
         return over({
           result: { ok: true, how: 'owner' },
@@ -118,6 +129,10 @@ export const finds = (query = ''): Turn => ({
 });
 export const reads = (text = ''): Turn => ({
   events: [{ tool_call: { name: 'read_test_text', args: { op: 'read', text } } }, { stop: 'tool_calls' }],
+});
+/** The same, of words that somebody else wrote. */
+export const readsOutside = (text: string): Turn => ({
+  events: [{ tool_call: { name: 'read_test_text', args: { op: 'outside', text } } }, { stop: 'tool_calls' }],
 });
 /** The bot looks at a picture of a page. */
 export const PICTURE = 'image/png';
@@ -195,6 +210,7 @@ export async function useLab(
   turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
     isOpen?: boolean;
+    background?: boolean;
     again?: UseLab;
     shows?: () => string | Promise<string>;
     web?: FixtureWeb;
@@ -204,6 +220,18 @@ export async function useLab(
     sandbox?: true;
     /** What came to the owner's phone. It is read behind the same questions as the real messages. */
     texts?: readonly SentCode[];
+    /** Invented mail and Slack, connected in the space `personal`. */
+    channel?: FixtureChannel;
+    /** The Messages of the Mac, with invented texts. */
+    messages?: InventedTexts;
+    /** Files are read and filled in, by a plain child where there is no sandbox. */
+    documents?: true;
+    /** A shop that the test plays. */
+    checkout?: CheckoutOptions;
+    /** More models than the one of `fake`. */
+    signIns?: NonNullable<Parameters<typeof wholeDaemon>[2]>['signIns'];
+    /** Puts another module in the place of one that this lab leaves alone. */
+    swap?: (m: DaemonModule) => DaemonModule;
   } = {},
 ): Promise<UseLab> {
   openSites(t);
@@ -214,6 +242,14 @@ export async function useLab(
     read: {
       does: async ({ text }) =>
         words(typeof text === 'string' && text !== '' ? text : ((await o.shows?.()) ?? '')),
+    },
+    outside: {
+      labels: { readsPrivate: false, returnsUntrusted: true },
+      does: ({ text }) =>
+        words(typeof text === 'string' ? text : '', {
+          origin: 'untrusted',
+          labels: { ...NONE, untrusted: true },
+        }),
     },
     see: {
       async does(_, { blobs }) {
@@ -229,18 +265,28 @@ export async function useLab(
   });
   const d = await wholeDaemon(t, turns, {
     tools: [look],
+    background: o.background ?? false,
+    ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
+    ...(o.checkout === undefined ? {} : { checkout: o.checkout }),
+    ...(o.messages === undefined
+      ? {}
+      : { fixtures: o.messages.fixtures, switches: { 'apple.messages': true }, rules: mayConnect }),
     ...(o.web === undefined
       ? {
           ...(o.internet === undefined ? {} : { web: o.internet }),
           swap: (m, root) =>
             m.name === 'core-shell' && o.sandbox === undefined
               ? coreShellModule({ folder: root, runner: plainRunner })
-              : m.name === 'vault_use'
-                ? vaultUseModule({
-                    ...{ isOpen: o.isOpen ?? true, fill: played(page) },
-                    ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
-                  })
-                : m,
+              : m.name === 'documents' && o.documents === true && ON_MAC.skip
+                ? documentsModule({ folder: root, sandbox: new PlainRunner() })
+                : m.name === 'vault_use'
+                  ? vaultUseModule({
+                      ...{ isOpen: o.isOpen ?? true, fill: played(page) },
+                      ...(o.internet === undefined ? {} : { ca: o.internet.ca }),
+                    })
+                  : o.channel === undefined
+                    ? (o.swap?.(m) ?? m)
+                    : withInvented(m, o.channel),
         }
       : { web: o.web, browser: testChrome(o.web), vaultUse: true as const }),
     ...(before === undefined
@@ -254,6 +300,11 @@ export async function useLab(
     t.mock.method(codes, 'codesSince', reader.codesSince.bind(reader));
   }
   const { phone, mac } = d;
+  if (o.messages !== undefined) {
+    o.messages.vault = mac.vault;
+    o.messages.now = () => d.host.clock.now();
+  }
+  if (o.channel !== undefined) d.store.tx((tx) => FixtureChannel.connect(tx, 'personal', 'Home'));
   if (o.web === undefined) await withoutChrome(d);
   const owner = o.again?.owner ?? vaultOwner(phone, mac.vault);
   if (o.again === undefined) {
@@ -287,6 +338,12 @@ export async function useLab(
     uses: () => d.rows('SELECT * FROM vault_uses ORDER BY rowid').map((r) => ({ ...r })),
   };
   return x;
+}
+
+/** The mail and the Slack that ship make room for the invented ones, which come with the voices. */
+function withInvented(m: DaemonModule, channel: FixtureChannel): DaemonModule {
+  if (m.name === 'voices') return withChannels(m, channel);
+  return ['mail', 'slack', 'apple-messages'].includes(m.name) ? { ...mailModule(), name: m.name } : m;
 }
 
 /** The seam at which a Mac with the owner's messages hangs (`textCodes`). */

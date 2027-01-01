@@ -110,7 +110,7 @@ extension VaultSealer {
       switch place {
       case .site(let site): site.origin
       case .service(let service): service.origin
-      case .person, .command: nil
+      case .person, .command, .document, .reader: nil
       }
     }
     guard (origins + (scope.limit?.shops ?? [])).allSatisfy({ Origin.fault($0) == nil }) else {

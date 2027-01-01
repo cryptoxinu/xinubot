@@ -178,6 +178,11 @@ test('settings: what is signed counts for these bytes and these bots, and off co
     ),
   ] as const)
     await assert.rejects(x.stage(k, v), codeIs(code), JSON.stringify(v));
+  // The sentence is for the owner, so no name of a lane stands in it.
+  await assert.rejects(x.stage(key, { ...on, scripts: { 'a.sh': 'a'.repeat(64) } }), (e: Error) => {
+    assert.match(e.message, /before the bot has a Mac of its own$/);
+    return true;
+  });
 });
 
 test('limits: a bot has 40 skills of its own that are on, and not one more', async (t) => {

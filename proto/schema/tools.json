@@ -133,6 +133,17 @@
         "use": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
     },
+    "buy": {
+      "load": "deferred",
+      "lane": "L83",
+      "labels": ["private", "untrusted"],
+      "operations": {
+        "checkout": {
+          "effect": "external_effect",
+          "floor": "unless the owner has signed Always for this shop and this sum"
+        }
+      }
+    },
     "earlier_assistant": {
       "load": "deferred",
       "lane": "L15",
@@ -244,6 +255,18 @@
         "edit": { "effect": "by_zone" },
         "create": { "effect": "by_zone" },
         "pdf": { "effect": "by_zone" }
+      }
+    },
+    "meeting": {
+      "load": "deferred",
+      "lane": "W8",
+      "labels": ["per_result"],
+      "operations": {
+        "list": { "effect": "read" },
+        "read": { "effect": "read" },
+        "start": { "effect": "internal_write" },
+        "stop": { "effect": "internal_write" },
+        "write_up": { "effect": "internal_write" }
       }
     },
     "file_job": {
@@ -486,6 +509,22 @@
         "open": { "effect": "by_program" },
         "act": { "effect": "by_step" },
         "files": { "effect": "by_call" },
+        "stop": { "effect": "read" }
+      }
+    },
+    "other_mac": {
+      "load": "deferred",
+      "lane": "L30",
+      "labels": ["per_result"],
+      "operations": {
+        "macs": { "effect": "read" },
+        "lend": { "effect": "by_call" },
+        "see": { "effect": "read" },
+        "programs": { "effect": "read" },
+        "open": { "effect": "by_program" },
+        "act": { "effect": "by_step" },
+        "run": { "effect": "internal_write" },
+        "job": { "effect": "by_call" },
         "stop": { "effect": "read" }
       }
     },

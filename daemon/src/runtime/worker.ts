@@ -77,6 +77,7 @@ export interface WorkerParts extends OpeningParts {
   /** The code of what switched it off. */
   codeOff: (module: string) => ErrorBody['code'] | undefined;
   deltas: () => DeltaSink | null;
+  isClosed?: (threadId: string) => boolean;
   pickModels: PickModels;
   /** Tells the owner when another model answers than theirs. */
   choice: () => ModelChoice | null;
@@ -630,7 +631,7 @@ export class Worker implements RunWorker {
    * not sent again unasked.
    */
   #waitsForModel(run: Run, { code, details, retryable }: ErrorBody): boolean {
-    const isAway = AWAY.has(code) || (code === 'provider_error' && retryable);
+    const isAway = (AWAY.has(code) && !isFinal(details)) || (code === 'provider_error' && retryable);
     return isAway && (this.#isLong(run) || !(isBelow(run) || isLost(details?.['reason'])));
   }
 
@@ -856,9 +857,11 @@ const NOBODY: ReadonlySet<string> = new Set([
 ]);
 const hasNobody = ({ code, details }: ErrorBody): boolean =>
   NOBODY.has(code) && !loginChanged(details?.['reason']);
+/** A plan has passed on what no later try of it mends, so without a next model the run ends (R-707, R-714). */
+const isFinal = (details: ErrorBody['details']): boolean => details?.['isFinal'] === true;
 /** Its plan has reached the limit of the vendor, and it waits for the reset. A turn of the owner's waits for its model. */
 const waitsForReset = (run: Run, { code, details }: ErrorBody): boolean =>
-  code === 'provider_quota' && details?.['ownText'] === true && !isOwnersTurn(run);
+  code === 'provider_quota' && details?.['ownText'] === true && !isFinal(details) && !isOwnersTurn(run);
 
 const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
 const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;

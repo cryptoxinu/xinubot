@@ -20,6 +20,8 @@ public struct NewBotText: Equatable, Sendable {
   public private(set) var picture: Sha256?
   /// What else its folder holds, such as notes from somebody else. Whoever shows the bot shows all of it.
   public let brings: [Brought]
+  /// What its owner said of it in the talk that led to it, and what was only assumed, line by line.
+  public let talk: [String]
   /// Lines of its own settings that nothing above tells.
   public private(set) var settings: [String] = []
 
@@ -58,8 +60,9 @@ public struct NewBotText: Equatable, Sendable {
       let name = Self.rest(lines[1], after: "Its name: "),
       let spaces = Self.list(lines[2], "\(slug).spaces"),
       let tools = Self.list(lines[3], "\(slug).tools.allow"), lines[4].isEmpty,
-      let files = Self.files(lines[5...])
+      let (talk, folder) = Self.talk(lines[5...]), let files = Self.files(folder)
     else { return nil }
+    self.talk = talk
     (self.slug, self.name, self.spaces, self.tools) = (slug, name, spaces, tools)
     let root = "bots/\(slug)/"
     guard files.count(where: { $0.path == root + "BOT.yaml" }) == 1 else { return nil }
@@ -135,6 +138,17 @@ public struct NewBotText: Equatable, Sendable {
   }
 
   private static let first = "A new bot: "
+  private static let talkBegins = "What you said of it, and what is only assumed:"
+  private static let says = "· "
+
+  /// The lines of the talk, and what comes after them. A bot that nobody talked about has none.
+  private static func talk(_ lines: ArraySlice<String>) -> ([String], ArraySlice<String>)? {
+    guard lines.first == talkBegins else { return ([], lines) }
+    let said = lines.dropFirst().prefix { $0.hasPrefix(says) }
+    let after = lines.dropFirst(1 + said.count)
+    guard !said.isEmpty, after.first == "" else { return nil }
+    return (said.map { String($0.dropFirst(says.count)) }, after.dropFirst())
+  }
   private static let noEnd = "\\ No newline at end of file"
 
   private static func rest(_ line: String, after start: String) -> String? {

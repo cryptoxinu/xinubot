@@ -5,6 +5,8 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 /** Far enough for the 29th of February over a century that has none. */
 const LONGEST_SEARCH = 366 * 9;
+/** Two days that lie no further apart than this are found one after the other, in whatever zone the search goes on. */
+const FARTHEST_DAYS = LONGEST_SEARCH - 4;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -35,6 +37,12 @@ export interface CronMore {
   step?: Step;
   /** Days on which it does not come: `2027-01-22`, or the first and the last of several, `2027-01-18/2027-01-24`. */
   except?: string[];
+  /**
+   * The first and the last day on which it comes, `2027-01-20`, or the very time of that day, `2027-01-20T12:00`. By the clock
+   * on the wall, so that between them lie the same times wherever its owner is, and each of them comes once at most.
+   */
+  first?: string;
+  last?: string;
   /** Hours at which it comes too, on the same days. Of what its job is asked for (`timesOf`), and never of a file. */
   also?: readonly number[];
 }
@@ -181,7 +189,12 @@ function instants(wall: string, zone: string, kind: Hours): number[] {
   return wholeHour || after === undefined ? [] : [after];
 }
 
-function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due> {
+/** Whether a time on the clock lies between the first and the last one. */
+const isWithin = (wall: string, { first, last }: CronMore): boolean =>
+  (first === undefined || wall.slice(0, first.length) >= first) &&
+  (last === undefined || wall.slice(0, last.length) <= last);
+
+function* onDate(c: Cron, date: Temporal.PlainDate, zone: string, more: CronMore = {}): Generator<Due> {
   const start = date.toZonedDateTime(zone);
   const from = start.epochMilliseconds;
   const plain =
@@ -192,6 +205,7 @@ function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due
   for (const hour of c.hours)
     for (const minute of c.minutes) {
       const wall = wallOf(date, hour, minute);
+      if (!isWithin(wall, more)) continue;
       if (plain) yield { wall, at: from + hour * HOUR + minute * MINUTE };
       else for (const at of instants(wall, zone, c.kind)) found.push({ wall, at });
     }
@@ -204,12 +218,14 @@ function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due
 export function* cronAfter(expr: string, zone: string, after: number, more: CronMore = {}): Generator<Due> {
   const c = withHours(parseCron(expr), more.also);
   let last = after;
+  const end = more.last === undefined ? null : Temporal.PlainDate.from(more.last.slice(0, 10));
   let date = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(zone).toPlainDate();
   // A zone that leaves out a whole day moves that day's times to the next.
   date = date.subtract({ days: 1 });
   for (let without = 0; without < LONGEST_SEARCH; without++, date = date.add({ days: 1 })) {
+    if (end !== null && Temporal.PlainDate.compare(date, end) > 0) return;
     if (!comesOn(c, date, more)) continue;
-    for (const due of onDate(c, date, zone)) {
+    for (const due of onDate(c, date, zone, more)) {
       if (due.at <= last) continue;
       last = due.at;
       without = 0;
@@ -245,10 +261,48 @@ export function nextCron(expr: string, zone: string, after: number, more: CronMo
   return first ?? null;
 }
 
+const YEARS_AHEAD = 100;
+/**
+ * Whether the clock would lose sight of it within a hundred years: after one of its days the next lies further ahead than the
+ * search goes, so it would stop and nobody would be told. `today`: where a rule without steps is looked at from.
+ */
+export function isSparse(expr: string, { nth, step }: CronMore, today: string): boolean {
+  const c = parseCron(expr);
+  const more = { ...(nth === undefined ? {} : { nth }), ...(step === undefined ? {} : { step }) };
+  const byMonths = step?.of === 'month' || step?.of === 'year' ? step : undefined;
+  // In each month of the year some day comes, and 99 weeks are soon over.
+  if (byMonths === undefined && c.months.size === 12) return false;
+  const start = Temporal.PlainDate.from(step?.from ?? today);
+  const end = start.add({ years: YEARS_AHEAD });
+  let before: Temporal.PlainDate | null = null;
+  const isFar = (day: Temporal.PlainDate): boolean =>
+    before !== null && before.until(day).days > FARTHEST_DAYS;
+  for (
+    let month = start.with({ day: 1 });
+    Temporal.PlainDate.compare(month, end) < 0;
+    month = month.add({ months: 1 })
+  ) {
+    if (!c.months.has(month.month)) continue;
+    if (byMonths !== undefined && apart(byMonths.of, start, month) % byMonths.n !== 0) continue;
+    for (let day = month; day.month === month.month; day = day.add({ days: 1 })) {
+      if (!comesOn(c, day, more)) continue;
+      if (isFar(day)) return true;
+      before = day;
+    }
+  }
+  return isFar(end);
+}
+
 /** When that time on the clock comes in this zone, for a firing that has waited while its owner travelled. */
 export const wallAt = (wall: string, zone: string): number =>
   instants(wall, zone, 'fixed')[0] ??
   Temporal.PlainDateTime.from(wall).toZonedDateTime(zone).epochMilliseconds;
+
+/** When the last day of a rule is over in this zone, or the minute of its last time. */
+export const lastMoment = (last: string, zone: string): number =>
+  last.length > 10
+    ? wallAt(last, zone) + MINUTE
+    : Temporal.PlainDate.from(last).add({ days: 1 }).toZonedDateTime(zone).epochMilliseconds;
 
 /** The shortest time between two firings, on clocks that never change. Infinity for one that fires once at most. */
 export function closest(expr: string, more: CronMore = {}): number {

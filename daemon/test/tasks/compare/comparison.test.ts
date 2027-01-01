@@ -9,7 +9,7 @@ import { worthIn } from '../../../src/tasks/compare/stored.ts';
 import { viewOf } from '../../../src/tasks/compare/view.ts';
 import { NOT_CHECKED, type SourceRow, WHY_NOT } from '../../../src/tasks/plan-types.ts';
 import { randomFrom } from '../../support/temp-store.ts';
-import { compared, offersIn, outlineOf, site, taskWith } from './rows.ts';
+import { CELLS, compared, offersIn, outlineOf, site, taskWith } from './rows.ts';
 
 // What a comparison says is code's: each figure is one that a page holds, or a sum that code worked out of such ones.
 
@@ -102,6 +102,58 @@ test('code-dropped: a place whose code is not used says so on each row, and neve
     ['without your code', undefined, 'without your code'],
   );
   assert.match(JSON.stringify(view(c).blocks), /no code of yours counted there\./);
+});
+
+const ROOM = { ...CELLS, room: { label: 'Room' }, rating: { label: 'Rating' }, refund: { label: 'Refund' } };
+test('hotels: rooms are compared as hotels, apart from flights, and keep for a day', () => {
+  const [harbour, kestrel, fares] = [site('Harbour'), site('Kestrel'), site('Farefinch')];
+  const hotels = { kind: 'Hotels', cells: ROOM };
+  const offers = [
+    ...offersIn(
+      outlineOf(
+        [
+          ['Total 812 EUR', 'Room: Double', 'Rating: 8.7', 'Refund: Free until 9 March'],
+          ['Total 640 EUR', 'Room: Twin', 'Rating: 7.9', 'Refund: None'],
+        ],
+        TAXES,
+      ),
+      harbour,
+      hotels,
+    ),
+    // Cheaper at first sight, and the page says that something comes on top.
+    ...offersIn(outlineOf([['Total 598 EUR, taxes not included', 'Room: Double']]), kestrel, hotels),
+    ...offersIn(outlineOf([['Total 241 EUR', 'Cabin: Economy']], TAXES), fares),
+  ];
+  const c = compared(taskWith([harbour, kestrel, fares]), offers);
+  assert.deepEqual(
+    c.groups.map((g) => [g.title, g.rows.map((r) => [r.offer.source, r.offer.total?.amount])]),
+    [
+      [
+        'Hotels',
+        [
+          ['harbour', '640'],
+          ['harbour', '812'],
+          ['kestrel', '598'],
+        ],
+      ],
+      ['Flights', [['farefinch', '241']]],
+    ],
+  );
+  const [rooms] = c.groups;
+  assert.equal(rooms?.pick, rooms?.rows[0]?.offer.id);
+  assert.deepEqual(rooms?.rows[1]?.offer.fields, {
+    total: '812 EUR',
+    room: 'Double',
+    rating: '8.7',
+    refund: 'Free until 9 March',
+  });
+  const said = pickText(c);
+  assert.match(said, /^Hotels: Harbour, 640 EUR/m);
+  assert.match(said, /^Flights: Farefinch, 241 EUR/m);
+  assert.match(JSON.stringify(view(c)), /598 EUR before taxes/);
+  // A room does not change as fast as a fare.
+  const stays = (i: number): number => (offers[i]?.freshUntil ?? 0) - (offers[i]?.seenAt ?? 0);
+  assert.deepEqual([stays(0), stays(3)], [24 * 60 * 60_000, 30 * 60_000]);
 });
 
 const BANK = `<Cube><Cube time='2026-12-27'><Cube currency='USD' rate='1.25'/><Cube currency='GBP' rate='0.8'/></Cube></Cube>`;

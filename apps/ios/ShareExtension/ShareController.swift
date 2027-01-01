@@ -11,6 +11,15 @@ final class ShareController: UIViewController {
     super.viewDidLoad()
     guard let context = extensionContext else { return }
     let session = ShareSession()
+    let toVault: (ShareToVault) -> Void = { [weak self] tap in
+      switch tap {
+      case .ask: session.askPlace()
+      case .back: session.back()
+      case .keep(let space):
+        guard self?.privacy?.canSave == true else { return }
+        session.save(vault: space)
+      }
+    }
     let page = UIHostingController(
       rootView: SessionPage(
         session: session,
@@ -18,6 +27,7 @@ final class ShareController: UIViewController {
           guard self?.privacy?.canSave == true else { return }
           session.save()
         },
+        vault: SharesToVault.isOn ? toVault : nil,
         end: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) }))
     let curtain = UIHostingController(rootView: ShareCurtain())
     privacy = SharePrivacy(
@@ -54,12 +64,13 @@ final class ShareController: UIViewController {
 private struct SessionPage: View {
   @Bindable var session: ShareSession
   let save: () -> Void
+  let vault: ((ShareToVault) -> Void)?
   let end: () -> Void
 
   var body: some View {
     SharePage(
       step: session.step, items: session.items, left: session.left, comment: $session.comment,
-      save: save,
+      save: save, vault: vault,
       close: {
         session.discard()
         end()

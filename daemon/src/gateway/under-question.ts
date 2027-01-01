@@ -40,6 +40,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /cards/{id}/answer': 'named',
   'POST /cards/{id}/notify': 'own',
   'POST /cards/{id}/seen': 'own',
+  'POST /text-orders/{id}/sign': 'refused',
+  'POST /text-orders/{id}/revoke': 'named',
   'POST /drafts/{id}/prepare': 'refused',
   'POST /views/{id}/act': 'named',
   // What the owner keeps, and how it looks, is theirs to say, and a bot learns from it.
@@ -162,6 +164,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // Nor is such a Mac asked for a note.
   'POST /today/device': 'refused',
   'POST /notes/answers': 'own',
+  'POST /meetings/answers': 'own',
+  // What such a Mac says that it heard would be read by a bot. Its app keeps it until the owner has answered.
+  'POST /meetings': 'refused',
+  'POST /meetings/{id}/lines': 'refused',
+  'POST /meetings/{id}/end': 'refused',
   'POST /files/answers': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
@@ -169,10 +176,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
   'WS /notices': 'own',
-  'WS /node': 'refused',
+  // It is a line and no more: such a Mac may do nothing before the owner has signed that on another device (R-683).
+  'WS /node': 'own',
   'WS /computer/{id}': 'refused',
   'POST /computers/{id}/start': 'refused',
   'POST /computers/{id}/stop': 'refused',
+  // The work of a bot in a lent Mac ends. Nothing of it stays, and the owner can lend it again.
+  'POST /nodes/{id}/end': 'own',
   // Connections: whose account it is, only the owner can say.
   'POST /accounts': 'refused',
   'DELETE /accounts/{id}': 'refused',

@@ -9,7 +9,7 @@ import type { SiteSource } from '../lookup/desk.ts';
 import { type TaskRun, taskRunAt, writeNote } from '../pick/runs.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { wasRefused } from '../sites/pace.ts';
-import { folderOf } from '../teach/files.ts';
+import { taskFolder } from '../pick/available.ts';
 import { type LearnedSteps, fileOf, readSteps } from './types.ts';
 
 /** Who makes the commits of this lane, as the history of `home/` names it. */
@@ -66,16 +66,12 @@ export const NO_STEPS: SiteSteps = {
 /** One proof of a place. The same steps that are proved once more are another one. */
 const proofOf = (source: string, { version, provedAt }: LearnedSteps): string =>
   `${source} ${version} ${provedAt}`;
-export const stepsFile = (bot: string, task: string, origin: string): string =>
-  `${folderOf(bot, task)}/${fileOf(new URL(origin).host)}`;
+/** `folder`: where the task is, its bot's own or the one of all bots. */
+export const stepsFile = (folder: string, origin: string): string =>
+  `${folder}/${fileOf(new URL(origin).host)}`;
 /** The steps of a site as its file holds them. A file that somebody else wrote and that is none counts as not there. */
-export function stepsAt(
-  view: HomeView | null,
-  bot: string,
-  task: string,
-  origin: string,
-): LearnedSteps | null {
-  const json = view?.read(stepsFile(bot, task, origin)) ?? null;
+export function stepsAt(view: HomeView | null, folder: string, origin: string): LearnedSteps | null {
+  const json = view?.read(stepsFile(folder, origin)) ?? null;
   if (json === null) return null;
   try {
     const steps = readSteps(json);
@@ -89,15 +85,15 @@ export function stepsAt(
 /** The file for a way that the owner has shown. Nobody has proved it, and code says so in it. */
 export function shownFile(
   view: HomeView | null,
-  at: { bot: string; task: string; origin: string },
+  at: { folder: string; origin: string },
   way: Way,
 ): { path: string; text: string } {
-  const was = stepsAt(view, at.bot, at.task, at.origin);
+  const was = stepsAt(view, at.folder, at.origin);
   const now: LearnedSteps = {
     ...{ v: 1, origin: way.origin, version: (was?.version ?? 0) + 1, provedAt: '' },
     ...{ shown: true, steps: way.steps },
   };
-  return { path: stepsFile(at.bot, at.task, at.origin), text: `${JSON.stringify(now, null, 2)}\n` };
+  return { path: stepsFile(at.folder, at.origin), text: `${JSON.stringify(now, null, 2)}\n` };
 }
 
 /** The steps of the sites of a task, as files in its folder: `sites/<host>.json` (R-381). */
@@ -108,9 +104,13 @@ export class StepBook implements SiteSteps {
     this.#p = p;
   }
 
+  /** A task that all bots have keeps its ways in its one folder, and each of its bots goes by them. */
+  #folder(r: Reader, { row, task }: Pick<AtSite, 'row' | 'task'>): string {
+    return taskFolder(this.#p.home().view(r), row.bot, task.name);
+  }
+
   proved(r: Reader, at: AtSite): LearnedSteps | null {
-    const { row, task, source } = at;
-    const steps = stepsAt(this.#p.home().view(r), row.bot, task.name, source.origin);
+    const steps = stepsAt(this.#p.home().view(r), this.#folder(r, at), at.source.origin);
     return steps === null || steps.provedAt === '' || !this.#isProvedHere(r, at) ? null : steps;
   }
   usable(r: Reader, at: AtSite): LearnedSteps | null {
@@ -131,11 +131,12 @@ export class StepBook implements SiteSteps {
     return this.#runsWith(r, at.row, { list: 'voided', entry: proof, since: 0 }) > 0;
   }
   /** One that came with a task from somewhere else is not theirs, whatever it says of itself (rule 89). */
-  shown(r: Reader, { row, task, source }: AtSite): LearnedSteps | null {
-    const home = this.#p.home();
-    const steps = stepsAt(home.view(r), row.bot, task.name, source.origin);
+  shown(r: Reader, at: AtSite): LearnedSteps | null {
+    const { source } = at;
+    const folder = this.#folder(r, at);
+    const steps = stepsAt(this.#p.home().view(r), folder, source.origin);
     if (steps?.shown !== true || wasRefused(r, source.origin, this.#p.clock.now() - DAY_MS)) return null;
-    const [last] = changesOf(r, stepsFile(row.bot, task.name, source.origin), 1);
+    const [last] = changesOf(r, stepsFile(folder, source.origin), 1);
     const isTheirs = last?.origin === 'owner' && (last.verb === 'create' || last.verb === 'edit');
     return isTheirs ? steps : null;
   }
@@ -159,12 +160,13 @@ export class StepBook implements SiteSteps {
   }
 
   keep(t: Tx, at: AtSite, { origin, steps }: Way): void {
-    const { row, task, source } = at;
+    const { row, source } = at;
     const home = this.#p.home();
-    const path = stepsFile(row.bot, task.name, source.origin);
+    const folder = this.#folder(t, at);
+    const path = stepsFile(folder, source.origin);
     const view = home.view(t);
     const wasProved = this.proved(t, at) !== null;
-    const was = stepsAt(view, row.bot, task.name, source.origin);
+    const was = stepsAt(view, folder, source.origin);
     const now: LearnedSteps = {
       ...{ v: 1, origin, version: (was?.version ?? 0) + 1 },
       ...{ provedAt: new Date(this.#p.clock.now()).toISOString(), steps },
@@ -185,9 +187,9 @@ export class StepBook implements SiteSteps {
    * A file that came with a task from somewhere else, with a copy of a bot or by a hand is not proved, whatever it says of
    * itself (rule 89). One that was brought back is, as code had proved it here before.
    */
-  #isProvedHere(r: Reader, { row, task, source }: AtSite): boolean {
+  #isProvedHere(r: Reader, at: AtSite): boolean {
     const home = this.#p.home();
-    const path = stepsFile(row.bot, task.name, source.origin);
+    const path = stepsFile(this.#folder(r, at), at.source.origin);
     const now = home.view(r)?.read(path) ?? null;
     return changesOf(r, path, VERSIONS).some(
       (c) => c.actor === BY_CODE && c.verb !== 'revert' && home.sides(r, c.changeId).after.read(path) === now,
@@ -196,18 +198,21 @@ export class StepBook implements SiteSteps {
   #wasOver(r: Reader, { row, source }: AtSite, since: number): boolean {
     return this.#runsWith(r, row, { list: 'over', entry: source.id, since }) > 0;
   }
-  /** In how many runs of this task a place, or a proof of it, stands in one of the lists that a run keeps. */
+  /**
+   * In how many runs of this task a place, or a proof of it, stands in one of the lists that a run keeps. Whichever bot went
+   * there: a way that led nowhere for one of them leads nowhere for all that have the task.
+   */
   #runsWith(
     r: Reader,
-    { bot, task }: Pick<TaskRun, 'bot' | 'task'>,
+    { task }: Pick<TaskRun, 'task'>,
     o: { list: 'over' | 'mended' | 'voided'; entry: string; since: number },
   ): number {
     const n = r
       .prepare(
-        `SELECT count(*) AS n FROM task_runs t WHERE t.bot = ? AND t.task = ? AND t.created_at > ?
+        `SELECT count(*) AS n FROM task_runs t WHERE t.task = ? AND t.created_at > ?
            AND EXISTS (SELECT 1 FROM json_each(t.plan, ?) WHERE value = ?)`,
       )
-      .get([bot, task, o.since, `$.look.${o.list}`, o.entry])?.['n'];
+      .get([task, o.since, `$.look.${o.list}`, o.entry])?.['n'];
     return Number(n ?? 0);
   }
   #note(t: Tx, row: TaskRun, list: 'missed' | 'mended' | 'voided', entry: string, isIn: boolean): void {

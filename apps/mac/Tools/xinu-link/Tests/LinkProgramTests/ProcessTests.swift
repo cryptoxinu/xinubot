@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HelperCore
+import LinkReal
 import Synchronization
 import Testing
 import XinuProtocol
@@ -178,8 +179,12 @@ import XinuSync
     process.channel.send(Data("{}".utf8))
     #expect(await process.ended().code == LinkExit.badOrder)
     #expect(await SystemCommands().run(program, ["--other"])?.status == LinkExit.badOrder)
-    // Until the second part of the lane this build has no library, and says so.
-    #expect(await SystemCommands().run(program, [LinkExit.check])?.status == LinkExit.notBuilt)
+    #expect(
+      await SystemCommands().run(program, [LinkExit.check])?.status
+        == (RealCarrier.isBuilt ? LinkExit.done : LinkExit.notBuilt))
+    // Outside its sandbox it ends before it has read who it is.
+    let bare = await SystemCommands().run(program, [])
+    #expect(RealCarrier.isBuilt == (bare?.status == LinkExit.blocked))
   }
 }
 

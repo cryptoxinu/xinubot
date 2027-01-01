@@ -8,6 +8,8 @@ import XinuSync
 @MainActor
 final class MacPresence {
   let around: MacAround
+  let meetings: MeetingDesk?
+  let wake: WakeDesk?
   let kept = KeptWindows()
   private let keepsWindows: Bool
   private(set) lazy var own: OwnWindows = OwnWindows(
@@ -18,7 +20,8 @@ final class MacPresence {
   private(set) lazy var menuBar: MenuBar = MenuBar(around: around) { [weak self] _ in
     MenuActs(
       showMain: { self?.showMain() }, ask: { self?.quick.toggle() }, quit: { NSApp.terminate(nil) },
-      close: { self?.menuBar.close() })
+      close: { self?.menuBar.close() }, meetings: self?.meetings,
+      wake: self?.wake)
   }
   private(set) lazy var quick: QuickPanel = QuickPanel(around: around) { [weak self] in
     self?.showMain()
@@ -32,14 +35,19 @@ final class MacPresence {
     Task { await self.quick.open(with: arrival) }
   }
   private var following: Task<Void, Never>?
+  private var naming: Task<Void, Never>?
   private var closing: (any NSObjectProtocol)?
   /// SwiftUI alone can bring the main window back. It says how when that window is there for the first time.
   private var openMain: (@MainActor () -> Void)?
 
   /// `keepsWindows`: which windows are open is written down for the next start.
-  init(client: Client, desk: Desk, options: MacOptions, keepsWindows: Bool = true) {
+  init(
+    client: Client, desk: Desk, meetings: MeetingDesk? = nil, wake: WakeDesk? = nil,
+    options: MacOptions, keepsWindows: Bool = true
+  ) {
     self.keepsWindows = keepsWindows
     around = MacAround(client: client, desk: desk, options: options)
+    (self.meetings, self.wake) = (meetings, wake)
   }
 
   /// `holdsKeys` is off in a test: the keys and the Services menu belong to the whole Mac.
@@ -58,6 +66,12 @@ final class MacPresence {
       // The window that closes is still there at this moment.
       Task { @MainActor [weak self] in self?.windowClosed() }
     }
+    // Asked for in a talk or in the menu bar, and the reason why not stands on the page of the meetings.
+    meetings?.onProblem = { [weak self] in
+      self?.showMain()
+      self?.around.desk.goToMeetings()
+    }
+    if let wake { listen(with: wake) }
     guard holdsKeys else { return }
     menuBar.start()
     around.options.holdKeys { [hotKeys] in hotKeys.hold($0) }
@@ -65,9 +79,25 @@ final class MacPresence {
     NSApp.servicesProvider = service
   }
 
+  /// It knows the bots as they are called now, and a call opens the window at the talk of the bot.
+  private func listen(with wake: WakeDesk) {
+    wake.onCall = { [weak self] call in
+      guard let self else { return false }
+      self.showMain()
+      return await self.around.talk(with: call)
+    }
+    naming = Task { [around] in
+      for await names in Observations({ around.names }) {
+        guard !Task.isCancelled else { return }
+        wake.know(names)
+      }
+    }
+  }
+
   func stop() {
     following?.cancel()
-    following = nil
+    naming?.cancel()
+    (following, naming) = (nil, nil)
     if let closing { NotificationCenter.default.removeObserver(closing) }
     closing = nil
     menuBar.stop()

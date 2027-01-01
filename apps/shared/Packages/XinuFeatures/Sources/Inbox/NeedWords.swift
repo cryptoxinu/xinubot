@@ -14,6 +14,7 @@ enum NeedWords {
     return switch (content.tool, content.operation) {
     case ("sign_in", _): "Sign in to \(site)?"
     case ("browser", "act"): "Act on \(site)?"
+    case ("buy", "checkout"): "\(ActionWords.title(content)) at \(site)?"
     default: question(card)
     }
   }

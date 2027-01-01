@@ -192,7 +192,8 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
 30. A message that carries a value is sent as it was approved (SEC-168), is stored with the stand-in, and its
     recipient is a place: someone new asks, and "Always for Kim" adds that one handle.
 31. **A file.** The helper's file worker writes the value into the field of a PDF, a document or a workbook. The
-    result is a sealed item of the kind `note` with the file in it, and the thread shows its chip.
+    result is a sealed item of the kind `note` with the file in it, and the thread shows its chip. As built (R-728): code
+    of the document work writes it, the owner reads each place before, and the original stays as it is.
 32. A sealed file is given to no model, indexed by nothing, and attached to a send only under a card that names it.
 
 ### L82a: after a use

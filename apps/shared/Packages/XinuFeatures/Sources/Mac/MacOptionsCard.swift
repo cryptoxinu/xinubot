@@ -5,6 +5,7 @@ import XinuCompat
 /// How the app stands around on this Mac. On the page of the device, and only in the Mac app.
 struct MacOptionsCard: View {
   let options: MacOptions
+  @Environment(\.wakeDesk) private var wake
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
@@ -23,6 +24,17 @@ struct MacOptionsCard: View {
         WordButton("Open System Settings", .ink, id: "mac.login.settings") {
           options.showLoginSettings()
         }
+      }
+      if let wake {
+        Hairline()
+        Toggle(isOn: Binding(get: { wake.isOn }, set: { wake.set(all: $0) })) {
+          words(
+            "Listen for your bots' names",
+            "Say a name and what you want, and a live talk begins. Nothing leaves this Mac before that. For one bot alone: Talking, in the menu of its talk."
+          )
+        }
+        .accessibilityIdentifier("mac.wake")
+        WakeTrouble(desk: wake)
       }
       Hairline()
       HStack(spacing: Space.m) {

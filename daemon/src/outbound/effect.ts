@@ -1,4 +1,4 @@
-import type { CanSend, SendTarget } from '@xinu/proto';
+import type { CanSend, JsonObject, Receipt, SendTarget, SignedAuthority } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { findRow, mustBeSignIn, rootOf, rowOf, signInOf, stateOf } from '../connections/rows.ts';
 import { type Account, mayPass } from '../connections/types.ts';
@@ -11,10 +11,10 @@ import type { AccountKind, Policy } from '../policy/types.ts';
 import type { Store } from '../store/index.ts';
 import { wholeText } from '../voices/card.ts';
 import type { Drafts } from '../voices/drafts.ts';
-import { isAsStated } from '../voices/stated.ts';
+import { isAsStated, statedOf } from '../voices/stated.ts';
 import type { Draft } from '../voices/types.ts';
 import { SEND } from './facts.ts';
-import { holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
+import { type HeldFile, holdBytes, refusalOf, senderOf, waysOf } from './senders.ts';
 import { after, partsOf } from './series.ts';
 
 const TIMEOUT_MS = 60_000;
@@ -77,6 +77,91 @@ function whyNotReady(r: Reader, a: Account): XinuError | null {
   return mayPass(stateOf(root.state === 'ok' ? a : root).reason ?? null)
     ? new XinuError('timeout', 'this account does not answer now: Xinu Bot asks it again by itself')
     : new XinuError('needs_sign_in', 'this account needs you to sign in again');
+}
+
+function handOver(
+  kind: AccountKind,
+  a: Action,
+  o: {
+    key: string;
+    payload: Uint8Array;
+    files?: readonly HeldFile[];
+    authority: SignedAuthority | null;
+    signal: AbortSignal;
+  },
+): Promise<Receipt> {
+  const sender = senderOf(kind);
+  if (sender === null) throw new EffectNotApplied('nobody can send there');
+  holdBytes(a, o.payload, o.files);
+  return sender.send(a, o.key, o.authority, o.signal);
+}
+
+/** Throws when this cannot go there now, or when somebody else gets it by now. */
+async function mustReach(kind: AccountKind, target: SendTarget, text?: Uint8Array): Promise<void> {
+  const ways = waysOf(kind);
+  const refusal = refusalOf(ways === null ? 'unsupported' : ((await ways.canSend?.(target, text)) ?? 'ok'));
+  if (refusal !== null) throw refusal;
+  const live = (await ways?.liveTarget?.(target)) ?? target;
+  if (!sameJson(live, target))
+    throw new XinuError('approval_mismatch', 'who gets this has changed since it was approved');
+}
+
+/** A mail with a file gets as large as one with so much more text. */
+export const withRoomFor = (text: Uint8Array, bytes: number): Uint8Array =>
+  bytes === 0 ? text : new Uint8Array(text.length + bytes);
+
+/** Whether a message of the tool of the vault can go there, asked before the owner is. */
+export async function mustBeAbleTo(
+  store: Store,
+  account: string,
+  target: SendTarget,
+  text: Uint8Array,
+): Promise<void> {
+  const { kind, why } = store.readTx((r) => accountRow(r, account));
+  if (why !== null) throw why;
+  await mustReach(kind, target, text);
+}
+
+/**
+ * One message in which a value of the vault stands (L82b). The act that the owner allowed is the one of the vault, whose
+ * card shows the same words with a stand-in, so there is no draft behind it. `sending` is called when nothing holds it up
+ * any more.
+ */
+export async function sendGiven(
+  store: Store,
+  act: Action,
+  o: {
+    account: string;
+    target: SendTarget;
+    payload: Uint8Array;
+    /** Of the vault. Only a mail takes one. */
+    file?: HeldFile;
+    signal: AbortSignal;
+    sending: () => void;
+  },
+): Promise<Receipt> {
+  const { account, target, payload, file, signal, sending } = o;
+  await mustBeAbleTo(store, account, target, withRoomFor(payload, file?.data.length ?? 0));
+  const { kind, a } = store.readTx((r) => {
+    const { kind, binding, why } = accountRow(r, account);
+    if (why !== null) throw why;
+    if (file !== undefined && kind !== 'mail') throw new EffectNotApplied('only a mail takes this file');
+    const text = new TextDecoder().decode(payload);
+    const shown = statedOf(
+      r,
+      { channel: target.channel, target: target as unknown as JsonObject },
+      text,
+    ).facts;
+    const a: Action = {
+      ...{ ...act, account, binding, target: target as unknown as Action['target'] },
+      ...{ idempotencyKey: act.id, facts: { ...act.facts, shown } },
+    };
+    waysOf(kind)?.mayLeave?.(r, a);
+    return { kind, a };
+  });
+  sending();
+  const files = file === undefined ? [] : [file];
+  return handOver(kind, a, { key: act.id, payload, files, authority: null, signal });
 }
 
 // A binding survives signing in again. A send prepared before the revision was kept needs a new approval too.
@@ -146,10 +231,7 @@ export function sendEffect(o: {
       } catch (e) {
         throw Object.assign(new EffectNotApplied('the sign-in could not be confirmed'), { cause: e });
       }
-      const sender = senderOf(kind);
-      if (sender === null) throw new EffectNotApplied('nobody can send there');
-      holdBytes(a, payload);
-      return sender.send(a, key, o.policy().authority(a.id), signal);
+      return handOver(kind, a, { key, payload, authority: o.policy().authority(a.id), signal });
     },
     async lookup(a) {
       const sender = senderOf(kindOf(a));

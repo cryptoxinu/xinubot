@@ -20,7 +20,7 @@ import { enrol, newSigner } from '../../support/signer.ts';
 import type { Reader } from '../../../src/engine/rows.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
 import { triggersLab } from '../../support/triggers-lab.ts';
-import { FakeDriver, FakeHost, prt } from './fake-house.ts';
+import { FakeDriver, FakeHost, LAKE, oneMac, prt, putLake } from './fake-house.ts';
 import { ownerOf } from './owner.ts';
 import { lines } from './program.ts';
 
@@ -35,7 +35,9 @@ export async function rulesLab(
   up?: Pick<UpRecord, 'known'>,
   /** What a test registers beside. */
   wire?: (h: Host) => void,
+  there?: (d: FakeDriver) => void,
 ) {
+  let lake: FakeDriver | null = null;
   let driver = null as FakeDriver | null;
   let host = null as FakeHost | null;
   /** The things and where the server is outlive the daemon. */
@@ -72,6 +74,25 @@ export async function rulesLab(
       wire(h) {
         h.provide('connections', { inSpace: () => [] } as never);
         if (up !== undefined) h.provide('upRecord', up);
+        if (there !== undefined) {
+          const clock = h.clock as FakeClock;
+          const far = (lake ??= new FakeDriver(clock));
+          if (far.parts.size === 0) there(far);
+          const remote = new FakeHost(
+            'lake',
+            clock,
+            ({ stream }) =>
+              new HouseProgram({
+                stream,
+                signs,
+                drivers: [far],
+                clock,
+                log,
+                authorities: new Authorities(clock),
+              }),
+          );
+          h.provide('nodes', oneMac(remote));
+        }
         wire?.(h);
       },
     },
@@ -92,6 +113,12 @@ export async function rulesLab(
   b.tx((x) => b.port('house').confirm(x, 'home'));
   the(host).moves(mark);
   await ready();
+  if (there !== undefined) {
+    b.tx(putLake);
+    b.port('house').homes.changed(LAKE);
+    await b.port('house').homes.of(LAKE).keeper.settle();
+    await b.port('house').find(LAKE);
+  }
   await b.port('house').find();
   await b.clock.advance(31_000);
   b.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
@@ -151,6 +178,8 @@ export async function rulesLab(
       b.tx((x) => answer.handled(x));
       return houseCards().at(-1) ?? null;
     },
+    /** Of the other house. A lab without one has none. */
+    lake: () => the(lake),
     get driver() {
       return the(driver);
     },

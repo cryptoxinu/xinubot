@@ -7,17 +7,20 @@ import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
+import { interviewRows } from '../../bots/designer/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { deskWorkRows } from '../../desk/work-purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
+import { SAID_OF_MEETINGS, meetingRows } from '../../meetings/purge.ts';
 import { findRows } from '../../finders/purge.ts';
 import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts';
 import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
+import { LABELS_OF_BOOKS, LABELS_OF_STATES, holdsLabels } from '../../systems/book-labels.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
@@ -52,11 +55,21 @@ export interface RowPlace {
   says?: string;
   /** What it says is a value of a few letters, and is looked for as it stands. */
   isValue?: true;
+  /** Rows that no word finds: a condition on `x`. They go only with what they belong to. */
+  unsought?: string;
   /** What a card shows of a row and calls it: expressions. Without them the first words in it, and its kind. */
   shows?: string;
   title?: string;
   remove: string | ((t: Tx, keys: string[], tombstoneId: string, rows: Row[]) => void);
+  /** That call deletes the rows themselves. Of a statement that is read in it, see `leavesNone`. */
+  deletes?: true;
 }
+/**
+ * Whether nothing stays of a row that a purge takes. One that is there under a ref of an earlier purge is another one then, such
+ * as what the same step has saved since. Of the other places an empty row stays, which is not taken again.
+ */
+export const leavesNone = (p: RowPlace): boolean =>
+  p.deletes === true || (typeof p.remove === 'string' && /^\s*DELETE\b/.test(p.remove));
 
 /** What the calls of other lanes do for their own rows. */
 export interface Others {
@@ -188,7 +201,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   // Conversations.
   {
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: own('messages') },
+    ...{ at: 'x.created_at', goes: SAID_OF_MEETINGS, remove: own('messages') },
     // By a checkpoint nothing is looked for: it says much that has nothing to do with this.
     says: `iif(${IS_CHECKPOINT}, NULL, (SELECT group_concat(j.value ->> 'text', char(10)) FROM json_each(x.blocks) j))`,
     title: `CASE WHEN ${IS_CHECKPOINT} THEN 'What was noted in long work' WHEN x.role = 'owner' THEN 'Your message'
@@ -292,6 +305,14 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT 'vlu:' || id AS ref FROM vault_uses WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
     remove: `UPDATE vault_uses SET place = '{}',
                account_id = (SELECT a.id FROM accounts a WHERE a.id = vault_uses.account_id) WHERE id = :key`,
+  },
+  // What was paid stays as a sum, by which the limit of the card counts and nothing is paid twice.
+  {
+    ...{ name: 'purchases.shop purchases.cart purchases.service_ref', table: 'purchases', kind: 'vault' },
+    ...{ ids: 'pay:', key: 'x.id', at: 'x.created_at' },
+    goes: `SELECT 'pay:' || id AS ref FROM purchases WHERE item_id IN ${REFS} OR run_id IN ${RUNS}`,
+    remove:
+      "UPDATE purchases SET shop = '', cart = '{}', service_ref = NULL, account_id = NULL WHERE id = :key",
   },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {
@@ -487,9 +508,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...meetingRows,
   ...deskWorkRows,
   ...composeRows,
   ...systemRows,
+  ...interviewRows,
   ...foundRows,
   ...pictureRows,
   ...wikiRows,
@@ -550,14 +573,21 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },
     ...{ key: "x.account_id || ':' || x.stream", at: 'x.created_at' },
-    // What the button of a card needs goes with the card.
+    // The labels of what a step of a system saved, and of its book on paper, say whose it is, by the names of its sources.
+    // Without them it would pass for nobody's.
+    unsought: holdsLabels('x'),
+    // What the button of a card needs goes with the card. No labels go without their state, and they go with it unless a book
+    // on paper has no others.
     goes: `SELECT 'cur:' || account_id || ':' || stream AS ref FROM cursors
-             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}`,
+             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}
+           UNION SELECT 'cur:' || account_id || ':state' FROM cursors
+             WHERE stream = 'state' AND 'cur:' || account_id || ':state_labels' IN ${REFS}
+           UNION ${LABELS_OF_STATES} UNION ${LABELS_OF_BOOKS}`,
     remove: "DELETE FROM cursors WHERE account_id || ':' || stream = :key",
   },
   {
     ...{ name: 'cache.blob', table: 'cache', kind: 'copy', ids: 'cch:', at: 'x.fetched_at' },
-    ...{ key: (row, digest) => digest(String(row['key'])), blobs: ['blob'] },
+    ...{ key: (row, digest) => digest(String(row['key'])), blobs: ['blob'], deletes: true },
     remove: (t, _, __, rows) =>
       rows.forEach((r) => t.prepare('DELETE FROM cache WHERE key = ?').run([String(r['key'])])),
   },
@@ -600,7 +630,10 @@ export async function searchRows(
   for (let after = 0; ;) {
     const rows = read((r) =>
       r
-        .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE x.rowid > ? ORDER BY x.rowid LIMIT ${PAGE}`)
+        .prepare(
+          `SELECT ${selectOf(p)} FROM ${p.table} x WHERE x.rowid > ? AND NOT (${p.unsought ?? '0'})
+           ORDER BY x.rowid LIMIT ${PAGE}`,
+        )
         .all([after]),
     );
     for (const row of rows) {

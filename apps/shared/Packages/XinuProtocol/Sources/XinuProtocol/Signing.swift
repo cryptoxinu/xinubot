@@ -2996,6 +2996,7 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   public enum DeviceKind: String, Codable, Sendable, CaseIterable {
     case mac = "mac"
     case phone = "phone"
+    case node = "node"
   }
 }
 
@@ -3111,12 +3112,66 @@ public struct CommandPlace: Codable, Sendable, Equatable {
   }
 }
 
+/// A copy of a file of this name, which is kept in the vault itself (R-728).
+public struct DocumentPlace: Codable, Sendable, Equatable {
+  public let kind: String
+  public var name: String
+
+  public init(name: String) {
+    self.kind = "document"
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "document", "kind")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 512, "name")
+  }
+}
+
+/// The model that reads a value aloud for the owner, by its provider (R-728). `name`: what the owner calls the provider.
+public struct ReaderPlace: Codable, Sendable, Equatable {
+  public let kind: String
+  public var provider: String
+  public var name: String
+
+  public init(provider: String, name: String) {
+    self.kind = "reader"
+    self.provider = provider
+    self.name = name
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, provider, name
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "provider", "name"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "reader", "kind")
+    self.provider = try values.decode(String.self, forKey: .provider)
+    try decoder.require(self.provider.utf16.count <= 128, "provider")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 128, "name")
+  }
+}
+
 /// Where an item of the vault may go (R-317).
 public indirect enum VaultPlace: Codable, Sendable, Equatable {
   case site(SitePlace)
   case person(PersonPlace)
   case service(ServicePlace)
   case command(CommandPlace)
+  case document(DocumentPlace)
+  case reader(ReaderPlace)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -3125,6 +3180,8 @@ public indirect enum VaultPlace: Codable, Sendable, Equatable {
     case "person": self = .person(try PersonPlace(from: decoder))
     case "service": self = .service(try ServicePlace(from: decoder))
     case "command": self = .command(try CommandPlace(from: decoder))
+    case "document": self = .document(try DocumentPlace(from: decoder))
+    case "reader": self = .reader(try ReaderPlace(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -3135,6 +3192,8 @@ public indirect enum VaultPlace: Codable, Sendable, Equatable {
     case .person(let value): try value.encode(to: encoder)
     case .service(let value): try value.encode(to: encoder)
     case .command(let value): try value.encode(to: encoder)
+    case .document(let value): try value.encode(to: encoder)
+    case .reader(let value): try value.encode(to: encoder)
     }
   }
 }
@@ -3651,21 +3710,23 @@ public struct VaultUseTarget: Codable, Sendable, Equatable {
   public var fields: [String]
   public var place: VaultPlace
   public var account: String?
+  public var payment: Payment?
 
-  public init(item: String, version: Int, fields: [String], place: VaultPlace, account: String? = nil) {
+  public init(item: String, version: Int, fields: [String], place: VaultPlace, account: String? = nil, payment: Payment? = nil) {
     self.item = item
     self.version = version
     self.fields = fields
     self.place = place
     self.account = account
+    self.payment = payment
   }
 
   private enum CodingKeys: String, CodingKey {
-    case item, version, fields, place, account
+    case item, version, fields, place, account, payment
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["item", "version", "fields", "place", "account"])
+    try decoder.allowOnly(["item", "version", "fields", "place", "account", "payment"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.item = try values.decode(String.self, forKey: .item)
     try decoder.require(self.item.utf16.count <= 128, "item")
@@ -3676,6 +3737,38 @@ public struct VaultUseTarget: Codable, Sendable, Equatable {
     self.place = try values.decode(VaultPlace.self, forKey: .place)
     self.account = try values.decodeIfPresent(String.self, forKey: .account)
     try decoder.require(self.account == nil || (self.account!.utf16.count <= 128), "account")
+    self.payment = try values.decodeIfPresent(Payment.self, forKey: .payment)
+  }
+}
+
+/// What a card pays at the shop that is the place of the use, and nothing but a card has it. `total`: in the smallest unit of `currency`. `intent`: the digest of the run, the shop and the cart, which is paid once. `once`: it is never paid under "Always", as something is charged again or later, or somebody else had a word in it.
+public struct Payment: Codable, Sendable, Equatable {
+  public var intent: String
+  public var total: Int
+  public var currency: String
+  public var once: Bool?
+
+  public init(intent: String, total: Int, currency: String, once: Bool? = nil) {
+    self.intent = intent
+    self.total = total
+    self.currency = currency
+    self.once = once
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case intent, total, currency, once
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["intent", "total", "currency", "once"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.intent = try values.decode(String.self, forKey: .intent)
+    try decoder.require(self.intent.utf16.count <= 64, "intent")
+    self.total = try values.decode(Int.self, forKey: .total)
+    try decoder.require((1...9007199254740991).contains(self.total), "total")
+    self.currency = try values.decode(String.self, forKey: .currency)
+    try decoder.require(self.currency.utf16.count <= 3, "currency")
+    self.once = try values.decodeIfPresent(Bool.self, forKey: .once)
   }
 }
 
@@ -4612,6 +4705,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public enum Kind: String, Codable, Sendable, CaseIterable {
     case phone = "phone"
     case mac = "mac"
+    case node = "node"
   }
 }
 

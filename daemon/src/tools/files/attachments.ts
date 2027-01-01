@@ -9,7 +9,7 @@ import { type KnownFile, knownFile } from '../../store/file-records.ts';
 import { isAsGuest, isForeign } from '../../store/guests.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
-import { readerOf } from './previews.ts';
+import { isListening, readerOf } from './previews.ts';
 
 type Attached = Pick<AttachmentBlock, 'blob' | 'name' | 'mediaType' | 'lost'>;
 /** The newest ones of a thread are at hand; an older file can still be read by its digest. */
@@ -29,10 +29,13 @@ export function whereabouts(b: Attached): string {
   const kind = unreadKind(b.name, b.mediaType);
   if (kind === null) return at;
   const by = readerOf(extname(b.name));
-  if (kind === 'sound')
-    return by === undefined
-      ? `${at}, not read: nothing here can watch a film or listen to a recording yet. Say so, and ask for a still picture of it or for its words`
-      : `${at}, not read; ${by} writes down what is said in it. Nothing here sees the pictures of a film`;
+  if (kind === 'sound') {
+    if (by !== undefined)
+      return `${at}, not read; ${by} writes down what is said in it. Nothing here sees the pictures of a film`;
+    return isListening()
+      ? `${at}, not read: nothing here can watch a film or open a recording of this kind. Say so, and ask for a copy as .m4a or .mp4, for a still picture of it or for its words`
+      : `${at}, not read: nothing here can watch a film or listen to a recording now. Say so, and ask for a still picture of it or for its words`;
+  }
   return `${at}, not read${by === undefined ? ': no tool here can read this kind yet' : `; ${by} reads it`}`;
 }
 

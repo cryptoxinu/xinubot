@@ -57,7 +57,7 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
     name: 'desk-work',
     core: false,
     requires: ['helper', 'toolRegistry', 'linkedRuns', 'quotas'],
-    wants: ['ownMac', 'fileParts', 'egressProxy', 'downloads', 'skills'],
+    wants: ['ownMac', 'fileParts', 'egressProxy', 'downloads', 'skills', 'systemKeys'],
     wire(h) {
       const store = (): Store => h.store;
       let files: FileParts | null = null;
@@ -100,7 +100,7 @@ export function deskWorkModule(o: DeskWorkOptions): DaemonModule {
         );
       if (isOpen) h.extend('toolRegistry', register);
       mountOnce({
-        ...{ store, clock: h.clock, agent: () => agent },
+        ...{ store, clock: h.clock, agent: () => agent, keys: () => h.optional('systemKeys') },
         notify: (threadId) => h.port('engine').notify(threadId),
       });
       registerFacts(OWN_MAC, '*', []);

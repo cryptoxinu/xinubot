@@ -92,6 +92,12 @@ export function mountTalk(p: Parts): void {
     return threadId;
   }
 
+  // A voice in the room can silence playback. Only the owner can end the work.
+  const stopsWork = (threadId: string, blocks: MessageRequest['blocks']): string | null =>
+    blocks.some((b) => b.type === 'text' && (b.heard === 'open' || b.heard === 'name'))
+      ? null
+      : h().port('engine').stopsRun(threadId, blocks);
+
   function said(q: RouteInput<MessageRequest>, c: CallContext, how?: Again, last?: Taken): Promise<Taken> {
     const { clientOpId: op, blocks } = q.body;
     h()
@@ -99,7 +105,7 @@ export function mountTalk(p: Parts): void {
       ?.check(orderOf(q.body, q.params['id'] ?? '', c));
     const m = { ...{ threadId: q.params['id'] ?? '', op }, blocks };
     // A word that stops a run waits for no other message.
-    const isInLine = h().port('engine').stopsRun(m.threadId, blocks) === null;
+    const isInLine = stopsWork(m.threadId, blocks) === null;
     return isInLine ? words.takeInOrder(c, m, how, last) : words.take(c, m, how);
   }
   mount<RouteInput<MessageRequest>, Accepted>('POST /threads/{id}/messages', {
@@ -114,7 +120,7 @@ export function mountTalk(p: Parts): void {
       const taken = prepared as Taken;
       const { clientOpId, composerRev, beside: isBeside = false } = body;
       const sentTo = params['id'] ?? '';
-      const stops = h().port('engine').stopsRun(sentTo, taken.blocks);
+      const stops = stopsWork(sentTo, taken.blocks);
       const { blocks } = taken;
       // A word that stops asks for nothing, so it needs no proof either.
       const { proof } = stops === null ? proofOf(t, body, sentTo, c) : {};

@@ -6,11 +6,18 @@ import type { RunIsOver } from '../../engine/registry.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import type { Tx } from '../../store/index.ts';
-import { type TaskRun, isNotFor, taskRunsOf, waitingIn, writeEnd, writeNote } from '../pick/runs.ts';
+import {
+  type TaskRun,
+  isNotFor,
+  taskOfRun,
+  taskRunsOf,
+  waitingIn,
+  writeEnd,
+  writeNote,
+} from '../pick/runs.ts';
 import { hasOnlyTaught, saysNotThis, wordsThatBegan } from '../pick/not-this.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { codesOf, NO_CODES } from '../teach/codes.ts';
-import { taskOf } from '../teach/files.ts';
 import { meant } from '../teach/words.ts';
 import { ownText } from '../../engine/stop-words.ts';
 import {
@@ -37,7 +44,7 @@ interface AtWork {
 /** The tasks of a run that were begun, by the record. One that a message only spoke of has no rules to report on. */
 const atWork = (r: Reader, view: View, rows: readonly TaskRun[]): AtWork[] =>
   rows.flatMap((row) => {
-    const task = taskOf(view(r), row.bot, row.task);
+    const task = taskOfRun(view(r), row);
     return task === null || row.reached === undefined ? [] : [{ row, task }];
   });
 const tasksIn = (r: Reader, view: View, runId: string): AtWork[] => atWork(r, view, taskRunsOf(r, runId));

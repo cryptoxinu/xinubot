@@ -13,3 +13,17 @@ struct StartTalking: AppIntent {
     return .result()
   }
 }
+
+/// The same for a live talk: the owner speaks freely and hears the answers.
+struct StartLiveTalk: AppIntent {
+  static let title: LocalizedStringResource = "Talk Live"
+  static let description = IntentDescription(
+    "Opens Xinu Bot for a talk by voice. You speak freely and hear the answers.")
+  static let supportedModes: IntentModes = .foreground
+  static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+  @MainActor func perform() async throws -> some IntentResult {
+    TalkCommand.shared.startLive()
+    return .result()
+  }
+}

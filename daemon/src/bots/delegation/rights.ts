@@ -22,7 +22,8 @@ const beginsRuns = (tool: string, operation: string): boolean =>
   tool === 'consult_bot' || tool === 'spawn_task' || (tool === 'task' && operation === 'handoff');
 /** Beside whatever writes: what a bot that was only asked something never touches (rule 6). */
 const NOT_FOR_A_PEER: ReadonlySet<string> = new Set([
-  ...['ask_owner', 'send_card', 'draft_message', 'browser', 'lookup', 'shell', 'computer', 'sign_in'],
+  ...['ask_owner', 'send_card', 'draft_message', 'browser', 'lookup', 'shell', 'computer', 'other_mac'],
+  'sign_in',
 ]);
 /** Only finds tools. What it finds is checked when it is called. */
 const ALWAYS = 'tool_search';

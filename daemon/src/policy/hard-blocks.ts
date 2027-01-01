@@ -2,7 +2,9 @@ import { BlockList, isIP } from 'node:net';
 import { userInfo } from 'node:os';
 import { posix } from 'node:path';
 import type { Json, JsonObject, Subject } from '@xinu/proto';
+import { folded, kindsOf } from '../tools/paths/sensitive.ts';
 import type { Case } from './case.ts';
+import type { JudgedPath } from './types.ts';
 import {
   CONTROL_SITES,
   DESTRUCTIVE_CHORDS,
@@ -19,6 +21,7 @@ import {
   SECRET_FIELDS,
   SYSTEM_SETTINGS,
 } from './hard-blocks.data.ts';
+import { isPurchase as isPurchaseTool } from './registries.ts';
 
 /** Fields that hold words for a reader. They say nothing about where an action goes. */
 const WORDS = new Set([
@@ -84,7 +87,7 @@ export const isPurchase = ({ risks, reach }: Case['a']): boolean =>
 
 function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   const { a } = c;
-  if (isPurchase(a)) yield 'purchase';
+  if (isPurchase(a) && !(isPurchaseTool(c.where) && a.pays !== undefined)) yield 'purchase';
   if (a.risks.includes('sign')) yield 'sign';
   if (a.risks.includes('password_change')) yield 'password_change';
   yield* appBlocks(a.apps ?? []);
@@ -97,13 +100,18 @@ function* blocksOf(c: Case, dataRoot: string): Generator<string> {
   if (c.send !== null) return;
 
   const remote = a.tool.startsWith('mcp:');
-  const texts = [...walk(a.target), ...walk(jsonOf(a.payload))];
-  for (const { key, value } of texts) {
+  const o = { root: dataRoot, runId: a.runId };
+  for (const path of a.paths ?? []) yield* judgedBlocks(path, o);
+  const aims = [...walk(a.target)];
+  const texts = [...aims, ...walk(jsonOf(a.payload))];
+  for (const [n, { key, value }] of texts.entries()) {
     if (FIELD_KEYS.has(key) && SECRET_FIELDS.test(value.trim())) yield 'secret_field';
     if (CHORD_KEYS.has(key) && isDestructive(value)) yield 'key_chord';
     if (WORDS.has(key)) continue;
     if (/^\s*[a-z][a-z0-9+.-]*:/i.test(value)) yield* addressBlocks(value.trim(), { strict: false, home });
-    if (!remote) yield* pathBlocks(value, { root: dataRoot, runId: a.runId });
+    // The target of a file tool holds paths alone, and the guard has judged them. Any other text can be a command.
+    const isJudged = a.paths !== undefined && n < aims.length;
+    if (!remote && !isJudged) yield* pathBlocks(value, o);
   }
   if (isSecure(a.target) || isSecure(jsonOf(a.payload))) yield 'secret_field';
   for (const keys of chordLists(a.target)) if (isDestructive(keys.join('+'))) yield 'key_chord';
@@ -202,6 +210,21 @@ function homeOfAccount(): string {
   }
 }
 
+/**
+ * A path that the guard of the file tools has judged. It is a name on the disk: `%2e%2e` in it is a folder of that name and
+ * leads nowhere up, so nothing is decoded or taken out of it.
+ */
+function* judgedBlocks(
+  { path, isGuarded }: JudgedPath,
+  o: { root: string; runId: string },
+): Generator<string> {
+  const text = folded(path);
+  if (dataBlock(text, o)) yield 'data_folder';
+  const kinds = kindsOf(path);
+  yield* kinds;
+  if ((isGuarded && kinds.length === 0) || text.endsWith('.sb')) yield 'sensitive_path';
+}
+
 /** Looks for guarded paths in a path, and in a command line that holds some. */
 function* pathBlocks(value: string, o: { root: string; runId: string }): Generator<string> {
   const home = homeOfAccount();
@@ -212,10 +235,11 @@ function* pathBlocks(value: string, o: { root: string; runId: string }): Generat
     .replaceAll(/(^|[\s=:,;(])~(?=\/|$)/g, `$1${home}`)
     .replaceAll(/\$(?:HOME\b|\{HOME\})/g, home)
     .replaceAll(/\/(?:\.?\/)+/g, '/');
-  const text = undotted(plain).toLowerCase();
+  // As the guard of the file tools compares: the same letters, and every folder on the way and not the last name alone.
+  const text = folded(undotted(plain));
   if (dataBlock(text, o)) yield 'data_folder';
   for (const [name, list] of Object.entries(GUARDED_PATHS)) if (list.some((p) => holds(text, p))) yield name;
-  if (/\.sb$/.test(text) || text.split(/[\s;|&<>()]+/).some((w) => GUARDED_FILE.test(posix.basename(w))))
+  if (/\.sb$/.test(text) || text.split(/[\s;|&<>()/]+/).some((part) => GUARDED_FILE.test(part)))
     yield 'sensitive_path';
 }
 
@@ -245,7 +269,7 @@ function holds(text: string, segments: string): boolean {
 
 /** The data folder, but for the run's own workspace. */
 function dataBlock(text: string, o: { root: string; runId: string }): boolean {
-  const root = o.root.normalize('NFC').toLowerCase().replace(/\/$/, '');
+  const root = folded(o.root).replace(/\/$/, '');
   const names = [root, root.replace(/^\/private\//, '/'), 'library/application support/xinubot'];
   const own = `/workspaces/${o.runId.toLowerCase()}/`;
   return names.some((name) => {

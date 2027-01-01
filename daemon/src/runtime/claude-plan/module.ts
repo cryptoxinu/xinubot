@@ -204,6 +204,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         const deps: RuntimeDeps = {
           transport,
           redactor: h.port('redactor'),
+          fill: (text, by) => h.optional('vaultUse')?.fill(text, by) ?? text,
           clock: h.clock,
           log: h.log,
           contexts,

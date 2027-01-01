@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Trigger } from '../../src/scheduler/automation.ts';
-import type { Look, SourceName, TriggerSource, Watch } from '../../src/scheduler/triggers/port.ts';
+import { XinuError } from '../../src/errors.ts';
+import {
+  type Look,
+  type SourceName,
+  type TriggerSource,
+  type Watch,
+  sourceOf,
+} from '../../src/scheduler/triggers/port.ts';
+import { wordsFault } from '../../src/tools/not-yet.ts';
 import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, id, tells } from '../support/scheduler-lab.ts';
 import { untilStopped } from '../support/scripted-worker.ts';
@@ -26,21 +34,43 @@ const registered = (name: string, params: JsonObject): Trigger => ({
 const placesWith = (params: JsonObject): Trigger => registered('places', params);
 const places = placesWith({});
 
-test('source.fixtures: without its source it is not switched on, and the lane that brings it is named', async (t) => {
+test('source.fixtures: without its source it is not switched on, and the owner hears in their own words what to do', async (t) => {
   const lab = await triggersLab(t, { 'message:mail': new Feed() });
   await lab.make(watches('mail', byMail));
-  for (const [trigger, lane] of [
-    [bySlack, 'L22'],
-    [calendar, 'L21'],
-    [{ kind: 'tracker', space: 'personal', collection: 'cars', when: { op: 'created' } }, 'L24'],
-    [places, undefined],
+  for (const [trigger, words] of [
+    [bySlack, /^I cannot watch Slack now: .* is off\. The health page shows it\.$/],
+    [calendar, /^I cannot watch calendars now: .* is off\./],
+    [
+      { kind: 'tracker', space: 'personal', collection: 'cars', when: { op: 'created' } },
+      /^I cannot watch trackers now: .* is off\./,
+    ],
+    [places, /^I cannot watch "places" now: /],
   ] as const)
     assert.throws(
       () => lab.propose(watches('other', trigger)),
-      (e: { code?: string; details?: { lane?: string; kind?: string } }) =>
-        e.code === 'unsupported' && e.details?.kind === 'not_built' && e.details.lane === lane,
+      { code: 'unsupported', message: words, details: { kind: 'needs_you', field: 'trigger' } },
       trigger.kind,
     );
+});
+
+test('source.words: an account whose messages nobody reads is said to be one, and never to be on its way', () => {
+  const said = (name: SourceName): string => {
+    try {
+      sourceOf(name);
+    } catch (e) {
+      assert.ok(e instanceof XinuError);
+      assert.deepEqual([e.code, e.details], ['unsupported', { kind: 'needs_you', field: 'trigger' }], name);
+      // No name of ours, no lane and no promise.
+      assert.equal(wordsFault({ kind: 'needs_you', what: e.message }), null, name);
+      assert.doesNotMatch(e.message, /message:|calendar:|\bL\d|\byet\b/, name);
+      return e.message;
+    }
+    return assert.fail(`${name} has a source`);
+  };
+  assert.match(said('message:x'), /^I do not read direct messages on X, .* Choose mail, Slack, Telegram/);
+  assert.match(said('message:github'), /^This account has no messages that I can watch\./);
+  assert.match(said('calendar:mail'), /^This account has no calendar that I can watch\./);
+  assert.match(said('message:apple_messages'), /^I cannot watch Messages on the Mac now: .* is off\./);
 });
 
 test('source.fixtures: what was there before starts nothing, each new thing once, at its pace or when it is told', async (t) => {

@@ -645,3 +645,70 @@ test('learn: asked for in a chat it is a card, and neither the bot nor a program
   assert.equal(lab.stored(LOOP).enabled, true);
   assert.equal(said(await lab.call(w.ctx, 'skill_admin', 'learn'))['status'], 'on');
 });
+
+/** What the owner corrects after the skill was at work, twice. */
+async function correctedTwice(lab: LearnLab, first: string, second: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (const what of [first, second]) {
+    await lab.turn('Get it ready', { loads: ['skill:bot/primary:trips'] });
+    ids.push(lab.messageOf(await lab.turn(what)));
+  }
+  return ids;
+}
+const loadedOnes = (lab: LearnLab) =>
+  lab.b.read((r) => {
+    const now = lab.b.clock.now();
+    const all = collect(r, { ...PLACE, now }, { home: null, spaces: ['personal'] });
+    const of = (found: typeof all): string[][] =>
+      found.filter((f) => f.kind === 'loaded_corrected').map((f) => f.refs);
+    return { all: of(all), wanted: of(wantedOnes(r, PLACE, all, now)) };
+  });
+
+test('learn-rejected: a no to one matter of a skill leaves the other things that were corrected with it', async (t) => {
+  const lab = await learnLab(t);
+  await threeFindings(lab);
+  const shoes = await correctedTwice(lab, 'No, the red shoes', 'Wrong, I said red shoes');
+  const curtains = await correctedTwice(lab, 'No, the blue curtains', 'Wrong, I said blue curtains');
+  await inLoop(lab, async (propose) => {
+    assert.equal(said(await propose(create(shoes, 'my-shoes')))['status'], 'queued');
+  });
+  await lab.b.reject(lab.b.proposals('skill')[0]?.id ?? '');
+  const { wanted } = loadedOnes(lab);
+  const has = (ids: string[]): boolean => ids.some((id) => wanted.some((refs) => refs.includes(id)));
+  assert.deepEqual({ shoes: has(shoes), curtains: has(curtains) }, { shoes: false, curtains: true });
+});
+
+test('learn-rejected: a no holds for the same matter, whichever kind of finding brings it', async (t) => {
+  const lab = await learnLab(t);
+  await threeFindings(lab);
+  await inLoop(lab, async (propose) => {
+    assert.equal(said(await propose(create(casesOf(lab))))['status'], 'queued');
+  });
+  await lab.b.reject(lab.b.proposals('skill')[0]?.id ?? '');
+  await lab.leap(29 * DAY);
+  const again = ['Wrong, the hotel has no parking', 'No, a hotel with parking please'] as const;
+  await correctedTwice(lab, ...again);
+  const { all, wanted } = loadedOnes(lab);
+  assert.deepEqual([all.length, wanted.length], [1, 0], 'found once more after a skill, and left alone');
+});
+
+test('learn-rejected: a no to what was corrected with a skill holds without the skill too', async (t) => {
+  const lab = await learnLab(t);
+  await threeFindings(lab);
+  const shoes = await correctedTwice(lab, 'No, the red shoes', 'Wrong, I said red shoes');
+  await inLoop(lab, async (propose) => {
+    assert.equal(said(await propose(create(shoes, 'my-shoes')))['status'], 'queued');
+  });
+  await lab.b.reject(lab.b.proposals('skill')[0]?.id ?? '');
+  await lab.leap(29 * DAY);
+  for (const what of ['No, the red shoes again', 'Wrong, I said the red shoes']) {
+    await lab.turn('Get it ready');
+    await lab.turn(what);
+  }
+  const now = lab.b.clock.now();
+  const [all, wanted] = lab.b.read((r) => {
+    const found = collect(r, { ...PLACE, now }, { home: null, spaces: ['personal'] });
+    return [found, wantedOnes(r, PLACE, found, now)].map((x) => x.map((f) => f.kind));
+  });
+  assert.deepEqual([all, wanted], [['corrected'], []]);
+});

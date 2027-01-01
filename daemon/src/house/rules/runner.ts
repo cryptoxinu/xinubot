@@ -40,6 +40,7 @@ import {
   notAsked,
   notNamed,
   notSure,
+  partName,
   waitsForSignature,
 } from '../words.ts';
 import { checkRule } from './check.ts';
@@ -208,6 +209,17 @@ export class Runs {
     // Done, and with something that the owner hears: a room beside it was silent or was turned down.
     const noted: Happened[] = [];
     let skips: string[] = [];
+    if (hasBegun)
+      failed.push(
+        ...store()
+          .readTx((r) => this.#unsaid(r, i.occurrenceId))
+          .filter(
+            (h) =>
+              h.part.home !== undefined &&
+              h.outcome?.result === 'no_answer' &&
+              !failed.some((f) => f.part.id === h.part.id && f.ability === h.ability),
+          ),
+      );
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
@@ -238,9 +250,12 @@ export class Runs {
         ended: started.steps.flatMap(({ target, outcome, row }): Happened[] => {
           const part = readPart(r, target.part);
           const end = outcome ?? (row === null ? null : house.acts.outcomeOf(row, r));
-          return part === null || end === null
-            ? []
-            : [{ part, ability: target.ability, value: target.value, outcome: end }];
+          if (part === null || end === null) return [];
+          const result =
+            end.result === 'away' && end.words !== undefined
+              ? { ...end, words: `Held ${partName(part)}. ${end.words}` }
+              : end;
+          return [{ part, ability: target.ability, value: target.value, outcome: result }];
         }),
         isSkipped: hasSkipped(r, cause, skips),
       }));
@@ -248,7 +263,8 @@ export class Runs {
         outcome?.result === 'no_answer' || outcome?.result === 'away';
       const isFailed = ({ outcome }: Happened): boolean =>
         outcome?.result === 'refused' || outcome?.result === 'failed';
-      const isLeft = (h: Happened): boolean => isNext(h) && isSkipped;
+      const isLeft = (h: Happened): boolean =>
+        (isNext(h) && isSkipped) || (h.part.home !== undefined && h.outcome?.result === 'no_answer');
       silent = ended.filter((h) => isSilent(h) && !isLeft(h));
       failed.push(...ended.filter((h) => isFailed(h) || (isSilent(h) && isLeft(h))));
       noted.push(...ended.filter((h) => h.outcome?.result === 'confirmed' && h.outcome.words !== undefined));
@@ -296,9 +312,9 @@ export class Runs {
         if (part === null) return [];
         const { ability, asked: value } = askedIn(row);
         if (acts.hasSaid(part, { ability, value }, Number(row['at']))) return [];
-        const { name, kind, limits } = part;
+        const { kind, limits } = part;
         const words = didNot({
-          ...{ name, kind, ability, value },
+          ...{ name: partName(part), kind, ability, value },
           isWatched: needsItsWord(kind, ability, value, limits),
         });
         const outcome = acts.outcomeOf(Number(row['id']), r) ?? {
@@ -364,8 +380,8 @@ export class Runs {
       targets.map((x) => x.part),
     );
     const done = t.prepare(
-      `SELECT 1 AS n FROM house_log
-       WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
+      `SELECT 1 AS n FROM house_log WHERE cause = ? AND part_id = ? AND ability = ?
+       AND (result = 'confirmed' OR (? = 1 AND result IN ('sent', 'no_answer')))`,
     );
     const isSkipped = hasSkipped(t, cause, skips);
     const since = t.prepare(
@@ -373,7 +389,9 @@ export class Runs {
          AND ability IN (SELECT value FROM json_each(?3)) AND cause NOT IN (SELECT value FROM json_each(?4)) LIMIT 1`,
     );
     return targets.filter(({ part, ability, value }) => {
-      if (isNext({ value }) ? isSkipped : done.get([cause, part, ability]) !== undefined) return false;
+      if (isNext({ value }) && isSkipped) return false;
+      if (done.get([cause, part, ability, readPart(t, part)?.home === undefined ? 0 : 1]) !== undefined)
+        return false;
       const from = idsOf(t, own, part);
       if (from === null) return true;
       const alike = LIGHT.includes(ability) ? LIGHT : [ability];
