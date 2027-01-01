@@ -105,6 +105,9 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   });
 }
 
+const newestCard = (r: Reader): string =>
+  String(r.prepare('SELECT id FROM cards ORDER BY rowid DESC LIMIT 1').get()?.['id'] ?? '');
+
 /** In the transaction that signs a mandate: the errands whose terms were on it go on by what was signed. */
 export function onSigned(p: ErrandParts, t: Tx): void {
   for (const e of errandsWhere(
@@ -121,7 +124,10 @@ export function onSigned(p: ErrandParts, t: Tx): void {
     const { mandateId, deviceId } = signed;
     const { chat } = e.plan;
     // Whatever stands in its window now is what they have signed for.
-    const talk = chat === undefined ? {} : { chat: { ...chat, since: p.clock.now(), isOther: undefined } };
+    const talk =
+      chat === undefined
+        ? {}
+        : { chat: { ...chat, since: p.clock.now(), after: newestCard(t), isOther: undefined } };
     if (deviceId !== null) learn(p, t, e, deviceId);
     set(p, t, e, 'running', 'working', {
       ...{ mandateId, signedRev: e.rev, pendingId: undefined, plan: { ...e.plan, ...talk, signed: record } },
