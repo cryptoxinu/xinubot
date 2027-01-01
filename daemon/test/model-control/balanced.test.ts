@@ -37,6 +37,20 @@ test('balanced: a small difference moves nothing, and two plans of one vendor do
   assert.equal(names(plans), 'key plan-1 plan-2');
 });
 
+test('balanced: where one plan may take over from another, the one that can be used stands for both', () => {
+  const plans = [
+    at('plan-1', { plan: 'claude', usable: false }),
+    at('plan-2', { plan: 'claude', room: 90 }),
+    at('key', { room: 40 }),
+  ];
+  const order = (switches: boolean): string =>
+    balancedOrder(plans, undefined, switches)
+      .map((r) => r.model)
+      .join(' ');
+  assert.equal(order(true), 'plan-2 key plan-1');
+  assert.equal(order(false), 'key plan-2 plan-1');
+});
+
 test('balanced: any candidates have one order, and no pair of them stands otherwise when the others are away', () => {
   const random = randomFrom(40);
   for (let n = 0; n < 2_000; n++) {

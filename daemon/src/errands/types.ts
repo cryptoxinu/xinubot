@@ -199,6 +199,8 @@ export interface Chat {
   isOther?: true | undefined;
   /** Since when its cost is counted: a talk of days is signed for more than once. */
   since?: number;
+  /** The newest card when the owner signed last. What they answer on a later one is said for this chat. */
+  after?: string;
 }
 /** What the owner is still to decide of the errand, and what was read for it. Kept in one column. */
 export interface Plan {

@@ -164,12 +164,26 @@ extension WindowTests {
     try await app.wait("with its file") { presence.around.open?.quick.fileNames.count == 1 }
   }
 
-  /// Files are taken, and the system never opens one with this app by itself.
-  @Test func theAppIsOfferedForNoFile() throws {
+  /// Files are taken, and the system never opens one with this app by itself. Only a shared bot is the app's own.
+  @Test func theAppIsOfferedForNoFileButASharedBot() throws {
     let all = try #require(
       Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]])
-    #expect(all.count == 1 && all.first?["LSHandlerRank"] as? String == "None")
+    #expect(all.count == 2 && all.first?["LSHandlerRank"] as? String == "None")
     #expect(all.first?["LSItemContentTypes"] as? [String] == ["public.data"])
+    #expect(all.last?["LSItemContentTypes"] as? [String] == ["dev.example.xinubot.bot"])
+    let bot = try #require(UTType("dev.example.xinubot.bot"))
+    #expect(bot.preferredFilenameExtension == "xinubot" && bot.conforms(to: .json))
+  }
+
+  @Test func aSharedBotOpensInTheWindowAndNotInAQuestion() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    // Without a file there the page only says that it cannot be read.
+    let file = URL(filePath: "/Volumes/None/Airfare.xinubot")
+    presence.take(files: [file])
+    #expect(presence.around.client.destination == .sharedBot(.file(file)))
+    #expect(!presence.quick.panel.isShown)
   }
 
   /// Else a bot that is let go over a field would be taken for a file.

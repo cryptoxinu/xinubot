@@ -37,6 +37,10 @@ export async function editBook(
   book: Book,
   o: { changes: readonly LocalChange[]; formulasAsText: boolean; onSigned?: OwnersWord; signs?: true },
 ): Promise<EditedBook> {
+  if (book.kind === 'ofx')
+    throw wrong(
+      'this is an export of a bank or a broker. It is read and never changed: put what the owner wants changed into a tracker or a new file',
+    );
   const added = rowsOf(o.changes);
   if (added !== null) {
     if (o.changes.length > 1)

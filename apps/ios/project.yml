@@ -88,7 +88,21 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
-            CFBundleURLSchemes: [xinubot]
+            # `xinu` is only for the link of a bot that somebody shared.
+            CFBundleURLSchemes: [xinubot, xinu]
+        # A bot that somebody shared as a file. The app gets a copy of it, reads that once and removes it.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Shared bot
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [dev.example.xinubot.bot]
+        LSSupportsOpeningDocumentsInPlace: false
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: dev.example.xinubot.bot
+            UTTypeDescription: Shared bot of Xinu Bot
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [xinubot]
         UIBackgroundModes: [fetch, remote-notification]
         # Without it the system sets no alarm at all (AlarmKit). It needs no entitlement.
         NSAlarmKitUsageDescription: A reminder for which you ask for a real alarm sounds also when this phone is silent.

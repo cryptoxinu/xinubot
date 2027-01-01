@@ -155,6 +155,20 @@ function rowsAt(r: Reader, space: string, origin: string): Row[] {
     });
 }
 
+/**
+ * The accounts at a site that a bot may use, and those that the owner added in Connections and gave to nobody yet: naming
+ * one of these gives it to the bot that is told so (`chooseSite`). `isMine`: it may use this one already.
+ */
+export const accountsFor = (
+  r: Reader,
+  { space, bot, origin }: { space: string; bot: string; origin: string },
+): (NamedAccount & { isMine: boolean })[] =>
+  rowsAt(r, space, origin).flatMap(({ account, label, bots, hasList, isPaused, wasUsed, endedFor }) => {
+    const isMine = bots.includes(bot);
+    const isFree = !hasList && bots.length === 0 && !isPaused && (!wasUsed || endedFor.includes(bot));
+    return isMine || isFree ? [{ account, label, isMine }] : [];
+  });
+
 const textOf = (all: readonly OwnMessage[]): string => all.map((m) => m.text).join('\n');
 
 /**

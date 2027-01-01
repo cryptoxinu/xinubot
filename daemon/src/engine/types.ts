@@ -410,6 +410,8 @@ export interface EngineSignals {
   replaced(t: Tx, actionId: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
+  /** In the transaction that lets another account answer: what waits for a model looks once more, and not at its time. */
+  modelsBack(t: Tx): void;
   /**
    * In the transaction in which the owner gives a computer back. Nothing else ends the wait `owner_takeover` of that run,
    * except a cancel or a stop. It may come before the run waits.

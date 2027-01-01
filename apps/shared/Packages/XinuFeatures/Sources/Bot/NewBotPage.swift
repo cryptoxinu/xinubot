@@ -11,6 +11,7 @@ struct NewBotPage: View {
   let stage: Stage
   /// The new bot takes the place of this page.
   let open: (Place) -> Void
+  let go: (Place) -> Void
   @State private var starters = Reading<StartersAnswer>()
   @State private var model: NewBotModel
   @State private var choice: Choice?
@@ -24,12 +25,14 @@ struct NewBotPage: View {
   }
 
   init(
-    workspace: Workspace, roster: RosterModel, stage: Stage, open: @escaping (Place) -> Void
+    workspace: Workspace, roster: RosterModel, stage: Stage, open: @escaping (Place) -> Void,
+    go: @escaping (Place) -> Void
   ) {
     self.workspace = workspace
     self.roster = roster
     self.stage = stage
     self.open = open
+    self.go = go
     _model = State(initialValue: NewBotModel(workspace))
   }
 
@@ -57,6 +60,7 @@ struct NewBotPage: View {
       }
     } buttons: {
       Pill("Make your own", size: .large, id: "new_bot.own") { begin(.own) }
+      Pill("Add a shared bot", .pale, size: .large, id: "new_bot.shared") { go(.addShared(nil)) }
     }
   }
 

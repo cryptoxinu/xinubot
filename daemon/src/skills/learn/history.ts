@@ -3,6 +3,7 @@ import { type LoggedChange, changesOf } from '../../bots/home-log.ts';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { shownIn, spacesOfSkillText } from '../../bots/skill-front.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { isLearned } from '../../tasks/learned/types.ts';
 import { taskAt } from '../../tasks/teach/files.ts';
 import { SKILL_FILE, plainLine } from '../folder.ts';
 import { lineFromName } from '../listed.ts';
@@ -20,7 +21,8 @@ interface Place {
 }
 function placesIn(paths: readonly string[], bot: string): Place[] {
   const all = new Map<string, Place>();
-  for (const path of paths)
+  // The steps of a site are a line of their task and not a skill of their own.
+  for (const path of paths.filter((p) => !isLearned(p)))
     for (const [root, isShared] of [
       [`bots/${bot}/skills/`, false],
       ['skills/', true],

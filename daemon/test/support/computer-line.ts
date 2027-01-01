@@ -53,10 +53,10 @@ export class Line {
     return until(() => this.last('control')?.control.holder === holder, `the holder is ${holder}`);
   }
   /** The whole computer, signed with the face. */
-  take(takeId: string): void {
+  take(takeId: string, record = false): void {
     const gen = this.last('control')?.control.gen ?? 0;
     const resumeHash = createHash('sha256').update(randomBytes(32)).digest('hex');
-    const body = { computer: this.#id, takeId, gen, force: false, scope: 'full', record: false, resumeHash };
+    const body = { computer: this.#id, takeId, gen, force: false, scope: 'full', record, resumeHash };
     this.say({ kind: 'take', owner: this.#device.own({ kind: 'takeover', ...body }) });
   }
 }

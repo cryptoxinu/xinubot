@@ -3,8 +3,8 @@ import { headOf } from '../inputs/resolve.ts';
 import {
   type Comparison,
   type Group,
-  CODES_LATER,
-  WITHOUT_CODE,
+  OPEN_RATES,
+  codeWords,
   costOf,
   guestText,
   restText,
@@ -23,6 +23,11 @@ const fieldsOf = ({ rows }: Group): string[] =>
   [...new Set(rows.flatMap((r) => Object.keys(r.offer.fields)))]
     .filter((f) => ![TOTAL, POINTS, CASH].includes(f))
     .slice(0, MOST_FIELDS);
+
+const tagOf = (offer: Parameters<typeof codeWords>[0]): { tag?: string } => {
+  const tag = codeWords(offer);
+  return tag === null ? {} : { tag };
+};
 
 function tableOf(group: Group, n: number, c: Comparison, timeOf: (at: number) => string): TableBlock {
   const fields = fieldsOf(group);
@@ -44,7 +49,7 @@ function tableOf(group: Group, n: number, c: Comparison, timeOf: (at: number) =>
         price: cut(costOf(row), 200),
       },
       readAt: timeOf(row.offer.seenAt),
-      ...(row.offer.code === 'no' ? { tag: WITHOUT_CODE } : {}),
+      ...tagOf(row.offer),
       ...(row.offer.id === group.pick ? { pick: true } : {}),
     })),
     ...(left > 0 ? { more: `${left} more were read and stand behind these.` } : {}),
@@ -62,7 +67,7 @@ export function viewOf(
 ): Omit<View, 'v' | 'id' | 'rev'> {
   const groups = c.groups.filter((g) => g.rows.length > 0);
   const said = [...new Set(c.said.map(({ words }) => capital(words)))].map((w) => `${w}.`);
-  const codes = groups.some((g) => g.rows.some((r) => r.offer.code === 'no')) ? [CODES_LATER] : [];
+  const codes = groups.some((g) => g.rows.some((r) => r.offer.code === 'no')) ? [OPEN_RATES] : [];
   // What was not checked has rows of its own below.
   const notes = [...guestText(c), ...restText({ ...c, notChecked: [] }), ...said, ...codes];
   const blocks: Block[] = [

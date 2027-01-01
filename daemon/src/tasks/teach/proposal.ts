@@ -1,4 +1,5 @@
 import { XinuError } from '../../errors.ts';
+import { type AccountsAt, accountRule, withAccounts } from '../accounts/named.ts';
 import { idFor } from './names.ts';
 import { LIMITS, ruleCheck, withActs } from '../schema/check.ts';
 import {
@@ -52,6 +53,8 @@ export interface Places {
    * `isGuess`: only a search has found it, so it is asked and not bound.
    */
   siteOf(name: string): { origin: string; connection?: string; isGuess?: true } | null;
+  /** The owner's accounts at a site, by name. Missing: nobody here knows them. */
+  accountsAt?: AccountsAt;
 }
 export interface Made {
   task: TaskJson;
@@ -270,16 +273,18 @@ function assembled(
     });
   }
   const rules: TaskRule[] = [];
+  const { accountsAt } = o.places;
+  const about = { fields, sources, ...(accountsAt === undefined ? {} : { accountsAt }) };
   for (const r of p.rules) {
     const quote = quoted(r.words, 'the rule');
     const at = quote === null ? null : (refusalAt(said, quote) ?? quote);
     if (at === null || rules.some((x) => x.from.start === at.start && x.from.messageId === at.messageId))
       continue;
-    rules.push(ruleAt(said, at, { fields, sources, proposed: r.check, id: `r${rules.length + 1}` }));
+    rules.push(ruleAt(said, at, { ...about, proposed: r.check, id: `r${rules.length + 1}` }));
   }
   for (const at of refused)
     if (!rules.some((x) => overlap(x.from, at)))
-      rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
+      rules.push(ruleAt(said, at, { ...about, id: `r${rules.length + 1}` }));
   used.push(...rules.map((r) => r.from));
   const named = [...p.inputs.flatMap((i) => [i.assume ?? '', ...(i.choices ?? [])]), ...p.result.fields];
   used.push(...named.flatMap((w) => placeOf(said, w) ?? []));
@@ -288,8 +293,7 @@ function assembled(
   const whole = o.whole === undefined ? [] : [...o.whole, ...besideIt(said, o.whole, placed)];
   const missed = leftOut(said, whole, used);
   for (const at of missed) {
-    if (isRule(wordsAt(said, at)))
-      rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
+    if (isRule(wordsAt(said, at))) rules.push(ruleAt(said, at, { ...about, id: `r${rules.length + 1}` }));
     else {
       const step = { n: 0, text: short(wordsAt(said, at), LIMITS.text), from: [at] };
       const next = steps.findIndex((s) => (s.from[0]?.start ?? 0) > at.start);
@@ -341,7 +345,7 @@ function assembled(
     result: { form, ...(fields.length === 0 ? {} : { fields }) },
     ...{ madeBy: o.madeBy, taughtAt: new Date(o.at).toISOString() },
   };
-  return { task, notSure, missed: missed.map((at) => wordsAt(said, at)) };
+  return { task: withAccounts(task, accountsAt), notSure, missed: missed.map((at) => wordsAt(said, at)) };
 }
 /** Keep the exact path in the teaching sentence. A host suggested by the writer is not a page. */
 function pricePage(said: readonly Said[], at: Span, origin: string, whole?: readonly Span[]): string | null {
@@ -395,10 +399,19 @@ const firstWords = (said: readonly Said[]): string =>
 export function ruleAt(
   said: readonly Said[],
   at: Span,
-  o: { fields: string[]; sources: readonly TaskSource[]; proposed?: unknown; id: string },
+  o: {
+    fields: string[];
+    sources: readonly TaskSource[];
+    proposed?: unknown;
+    id: string;
+    accountsAt?: AccountsAt;
+  },
 ): TaskRule {
   const words = wordsAt(said, at);
-  const check = checkFor(words, o.sources) ?? provenCheck(o.proposed, words, o.fields, o.sources);
+  const check =
+    checkFor(words, o.sources) ??
+    provenCheck(o.proposed, words, o.fields, o.sources) ??
+    (o.accountsAt === undefined ? undefined : accountRule(words, o.sources, o.accountsAt));
   if (check !== undefined) for (const f of fieldsOf(check)) if (!o.fields.includes(f)) o.fields.push(f);
   return { id: o.id, words, from: at, ...(check === undefined ? {} : { check }) };
 }
@@ -464,7 +477,7 @@ function provenCheck(
     }
     case 'ask_site':
       return at(c.origin) ? c : undefined;
-    // Which account is meant is L89e's to find.
+    // No model knows the id of an account. Code finds it by the name that the owner says (`accountRule`).
     case 'account_at':
       return undefined;
     case 'leave_out':

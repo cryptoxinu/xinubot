@@ -8,6 +8,8 @@ import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { isHosted } from '../installation/payer.ts';
 import { idMaker } from '../ids.ts';
+import { readBounds } from '../model-control/bounds.ts';
+import { pickedAt } from '../model-control/chosen-at.ts';
 import { speaksFor } from '../model-control/labels.ts';
 import type { Resolved } from '../model-control/types.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
@@ -17,7 +19,8 @@ import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
 import { aloneChain, withSignIns } from './alone-chain.ts';
 import { Checkpoints } from './checkpoint.ts';
-import { Contexts } from './context.ts';
+import { CodeWorks } from './code-work.ts';
+import { Contexts, sameModel } from './context.ts';
 import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
 import { planQuestions } from './noticing.ts';
@@ -33,12 +36,14 @@ import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
 import { aloneWork, astray, modelPicker, modelResolver } from './resolve-models.ts';
 import { type PlanLane, planLanes, registerRuntime } from './runtimes.ts';
+import { hasActed, staying } from './same-account.ts';
 import { Sessions } from './session.ts';
 import { judgeStillOpen } from './still-open.ts';
 import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
 
 export { registerPlanLane, registerRuntime } from './runtimes.ts';
+export { registerCodeWork } from './code-work.ts';
 export { registerTurnHandler } from './turn-handlers.ts';
 export * from './types.ts';
 
@@ -169,6 +174,26 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       /** Those of its chain that nothing stands against now. One whose sign-ins are all paused names none of them. */
       const openOf = ({ chain, skipped }: Pick<Resolved, 'chain' | 'skipped'>): ModelRef[] =>
         chain.filter((r) => !skipped.some((s) => speaksFor(r, s.ref)));
+      /** Once the run has acted, each plan of its chain is the one that it was at, and no other of that company (R-148). */
+      const stayingFor = (
+        run: Run,
+        found: Resolved | null,
+        chain: readonly ModelRef[],
+      ): ((refs: readonly ModelRef[]) => ModelRef[]) =>
+        store().readTx((r) => {
+          const { firstPlans } = readBounds(r);
+          const { bot, space, threadId, id: runId } = run;
+          // A choice for the message itself is as old as the run.
+          const isNone = found === null || found.from === 'message';
+          const picked = isNone ? 0 : pickedAt(r, found, { bot, space, threadId, runId });
+          const named = found?.isNamed === true ? found.chain : null;
+          return staying(r, runId, chain, {
+            // Another account than the one that the bot is kept to, or that was named for this message, is none to stay at.
+            mayStay: (ref) => mayAsk(bot, ref) && (named === null || named.some((x) => sameModel(x, ref))),
+            runtimeOf: (ref) => control()?.runtimeOf(ref) ?? null,
+            chosenAt: (runtime) => Math.max(picked, firstPlans[runtime]?.at ?? 0),
+          });
+        });
       /** The plans among the models of a run that nobody waits for, whatever a leave allows them today. */
       const allowedFor = (run: Run, readyOnly: boolean): ModelRef[] => {
         const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
@@ -185,11 +210,14 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           itself: true,
           alone: { plans: true, budgetMicro },
         } as const;
-        const found = h.optional('modelChoice')?.resolve(work.role, where, policy);
+        const found = h.optional('modelChoice')?.resolve(work.role, where, policy) ?? null;
+        const own = withSignIns(control(), work.own, space).filter((ref) => mayAsk(bot, ref));
+        const all = found?.chain ?? [];
+        const stays = stayingFor(run, found, [...own, ...all]);
         const chain = aloneChain(
           control(),
-          withSignIns(control(), work.own, space).filter((ref) => mayAsk(bot, ref)),
-          found?.chain ?? [],
+          stays(own),
+          stays(all),
           (account) => !readyOnly || planLeaves.probe(run, account),
         );
         if (!readyOnly) return chain.filter(canRun);
@@ -211,13 +239,21 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         );
         const where = { bot, space, threadId, runId, itself: true, isNext } as const;
         const found = h.optional('modelChoice')?.resolve(work?.role ?? 'talk', where, policy) ?? null;
-        if (found === null || work === null) return found;
+        if (found === null) return found;
         // Nobody waits for it: those that it asks are the ones that its automation names, then those chosen for that
         // kind of work, and no plan without a leave for that sign-in. The same chain as `modelPicker` gives the run.
-        const own = withSignIns(control(), work.own, space).filter((ref) => mayAsk(bot, ref));
-        const chain = aloneChain(control(), own, found.chain, (account) =>
-          planLeaves.probe({ id: runId, attended }, account),
-        );
+        const own = withSignIns(control(), work?.own ?? [], space).filter((ref) => mayAsk(bot, ref));
+        const stays = stayingFor(run, found, [...own, ...found.chain]);
+        const chain =
+          work === null
+            ? stays(found.chain)
+            : aloneChain(control(), stays(own), stays(found.chain), (account) =>
+                planLeaves.probe({ id: runId, attended }, account),
+              );
+        const isAsFound =
+          chain.length === found.chain.length &&
+          chain.every((ref, i) => sameModel(ref, found.chain[i] ?? null));
+        if (work === null && isAsFound) return found;
         const skipped = (control()?.choices(chain, policy) ?? []).flatMap((c) => c.skipped ?? []);
         const { outcome, why, chosen, role, from, mode } = found;
         const as = { why, chosen, role, from, mode, chain, skipped };
@@ -289,16 +325,32 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           plan: (run, chain, isNext) => {
             const now = laneModel(run, isNext);
             if (now !== null && planOf(now) === null) return null;
-            const ref = now !== null && canRun(now) ? now : chain[0];
+            // What has acted is not begun at the first plan either, where that is another account.
+            const isBound = store().readTx((r) => hasActed(r, run.id));
+            const own = isBound
+              ? (resolvedFor(run, isNext)?.chain ?? stayingFor(run, null, chain)(chain))
+              : chain;
+            const ref = now !== null && canRun(now) ? now : own[0];
             const lane = ref === undefined ? null : planOf(ref);
             return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
           waitsForPlan: (run) => planLeaves.waitForPlan(run, plansOf(run)),
+          allHeld: (run) => {
+            const resolved = resolvedFor(run, false);
+            if (resolved?.outcome !== 'exhausted') return null;
+            const all = store().readTx((r) => h.optional('accountPool')?.held(r, resolved.skipped) ?? null);
+            if (all === null) return null;
+            return { message: all.message, ...(all.earliest === undefined ? {} : { at: all.earliest.at }) };
+          },
           wouldWaitForPlan: (run) => planLeaves.wouldWait(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           astray: isAstray,
           handlers: new TurnHandlers({ clock, log, store }),
+          codeWorks: new CodeWorks({
+            ...{ log, store, executor },
+            isForOne: (r, id, space) => choice()?.isForOne(r, id, space) ?? false,
+          }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           codeOff: (module) => h.health().find((x) => x.module === module)?.code,

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelChoice } from '../../src/model-control/module.ts';
 import type { Resolved } from '../../src/model-control/types.ts';
-import type { ModelControl, ModelRef } from '../../src/models/types.ts';
+import type { Choice, ModelControl, ModelRef, Skipped } from '../../src/models/types.ts';
 import type { PromptSources } from '../../src/prompt/types.ts';
 import type { Store } from '../../src/store/index.ts';
+import { firstInUse } from '../../src/runtime/alone-chain.ts';
 import { modelPicker } from '../../src/runtime/resolve-models.ts';
 
 const ref = (model: string, profile?: string): ModelRef => ({
@@ -112,6 +113,18 @@ const forRun = (
       }) as unknown as Store,
   })('talk', { ...scope, id: 'run_1' });
 };
+
+test('models.first_in_use: one that is refused beside a paused one does not stand there without it', () => {
+  const as = (profile: string, why?: Skipped['why']): Choice => {
+    const own = ref('opus', profile);
+    return { ref: own, ...(why === undefined ? {} : { skipped: { ref: own, why, detail: '' } }) };
+  };
+  const first = (...all: Choice[]): string | undefined => firstInUse(all)?.profile;
+  assert.equal(first(as('a', 'paused'), as('b')), 'b');
+  assert.equal(first(as('a', 'auth'), as('b', 'policy')), 'a');
+  assert.equal(first(as('a', 'paused'), as('b', 'policy')), 'a');
+  assert.equal(first(as('a', 'paused'), as('b', 'paused')), undefined);
+});
 
 test('plan.unattended: what nobody waits for is never asked of the plan of the owner', async () => {
   assert.deepEqual((await forRun({ attended: 1 })).chain, [plan, key]);

@@ -14,7 +14,7 @@ import { isApp } from '../gateway/permissions.ts';
 import type { Logger } from '../log.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import { type RouteInput, mount } from '../routes.ts';
-import type { Store } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { botAgent } from './agents.ts';
 import { allowItems } from './allow.ts';
 import type { Changes } from './changes.ts';
@@ -32,6 +32,8 @@ export interface PickerRouteParts extends PickerParts {
   policy: () => Pick<PolicyChanges, 'stage'>;
   /** Comes back when the programs of the plans have been looked at, so that each says how it is and not that it is gone. */
   plansKnown: () => Promise<void>;
+  /** What waits for a model looks again, as another account may answer now. */
+  modelsBack: (t: Tx) => void;
 }
 
 /** So long the program of a plan may take before the page shows how far it is. It goes on behind that. */
@@ -73,6 +75,7 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   mount<RouteInput<ModelAutomaticRequest>, Json>('POST /models/automatic', {
     handle(t, { body }, c) {
       setBounds(t, p, body, c.deviceId);
+      if (body.switching === 'automatic' || body.firstAccount !== undefined) p.modelsBack(t);
       return ok(automaticOf(t, p, { space: HOME_SPACE }, isAutomatic(t)));
     },
   });
@@ -90,7 +93,10 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
       return signIns.look(read(signIns.waiting));
     },
     handle: (t, _, c, looked) =>
-      ok({ signIns: signIns.list(t, c.deviceId, looked as Looked), doors: signIns.doors() }),
+      ok({
+        ...{ signIns: signIns.list(t, c.deviceId, looked as Looked), doors: signIns.doors(t) },
+        accounts: signIns.accounts(t),
+      }),
   });
 
   // What is kept with the operation is the id alone: a code for signing in is nothing to keep.

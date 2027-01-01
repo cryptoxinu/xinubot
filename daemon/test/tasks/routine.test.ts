@@ -4,6 +4,7 @@ import type { Automation, Watch } from '../../src/scheduler/automation.ts';
 import type { RuleCheck, TaskJson } from '../../src/tasks/schema/types.ts';
 import { revise } from '../../src/tasks/pick/runs.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
+import { justTaught } from '../../src/tasks/teach/last.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
@@ -132,6 +133,66 @@ test('watch-change-by-code, tool-by-hand: only the named change is told, once, a
   await y.fires('watch');
   assert.equal(y.told().length, 2);
   assert.equal(y.d.script.seen.length, requests);
+});
+
+/** The bot has just said in its chat that it learnt the task, and the owner has written there again. Gives what they can add to. */
+async function justLearnt(y: Day): Promise<() => string | null> {
+  const { d, thread } = y;
+  const ownersLast = (): Record<string, unknown> =>
+    d.rows(
+      "SELECT id, run_id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC",
+      thread,
+    )[0] ?? {};
+  d.store.tx((tx) => {
+    tx.putMessage({
+      ...{ threadId: thread, runId: String(ownersLast()['run_id']) },
+      ...{ role: 'bot', source: 'bot', origin: 'agent' },
+      blocks: [{ type: 'receipt', change: 'learnt', task: task().id, lines: [] }],
+    });
+  });
+  assert.equal(await d.ask(thread, 'What is the capital of Peru?'), 'succeeded', logOf(d));
+  const messageId = String(ownersLast()['id']);
+  const taught = (): string | null => d.store.readTx((r) => justTaught(r, thread, messageId));
+  assert.equal(taught(), task().id);
+  return taught;
+}
+
+test('a task is no longer just taught once its routine has done it, by code alone too', async (t) => {
+  const y = await day(t, [says('Lima.')]);
+  await y.app.on(ofTask('watch', { field: 'price', only: 'down' }));
+  const taught = await justLearnt(y);
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(y.d));
+  assert.deepEqual(y.d.rows('SELECT id FROM task_runs'), [], 'no model was asked');
+  assert.equal(taught(), null);
+});
+
+test('a routine that does another task by now has still done the one before', async (t) => {
+  const y = await day(t, [says('Lima.')]);
+  const watch = { field: 'price', only: 'down' } as const;
+  await y.app.on(ofTask('watch', watch));
+  const oats = { id: `tsk-${'2'.repeat(26)}`, name: 'oats', title: 'Oat prices' };
+  y.teach(task({ ...oats, when: 'Whenever I ask for oats' }));
+  // Its card comes into this very chat, and after the receipt it would be an answer of its own. So it waits there before.
+  await y.app.put(ofTask('watch', undefined, { task: { name: 'oats', inputs: {}, watch } }));
+  const { waiting } = await y.app.one('watch');
+  assert.ok(waiting);
+  const cards = () =>
+    y.d.rows("SELECT id, kind FROM cards WHERE thread_id = ? AND kind <> 'notice'", y.thread);
+  const before = cards();
+  const taught = await justLearnt(y);
+  assert.equal((await y.fires('watch'))['state'], 'nothing_to_do', logOf(y.d));
+
+  await y.app.enable(waiting.ref);
+  const [now] = y.d.rows(
+    "SELECT position FROM cursors WHERE account_id = 'aut:primary/watch' AND stream = 'task'",
+  );
+  assert.ok(String(now?.['position']).startsWith(oats.id), 'it does the other one from now on');
+  assert.deepEqual(
+    [cards(), y.d.rows('SELECT id FROM task_runs')],
+    [before, []],
+    'only the firing can say so',
+  );
+  assert.equal(taught(), null);
 });
 
 test('a price that could not be checked is no match or disappearance, and the last good price stays', async (t) => {

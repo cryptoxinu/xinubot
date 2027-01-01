@@ -24,6 +24,7 @@ import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
+import { switchMode } from './switch-policy.ts';
 import type {
   AllowedChain,
   ModelClient,
@@ -101,6 +102,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
         (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
         () => isOffered(h, 'local_model'),
         isHealthOn,
+        profiles.isSecondPlan,
       );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
@@ -117,6 +119,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
         ...{ ...parts, catalogue, secrets },
         // The lane that would run it answers this, by what it holds each turn to.
         isPlanOnly: ({ runtime, profile }) => planLanes.get(runtime)?.billingSafe(profile) ?? true,
+        switching: () => store().readTx(switchMode),
       });
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },

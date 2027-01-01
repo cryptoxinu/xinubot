@@ -123,6 +123,7 @@ function bench(t: TestContext, set: Set) {
     ...{ clock: s.clock, places, roster: () => roster, control: () => control, facts: () => facts },
     leaveCovers: () => set.hasLeave === true,
     isVaultRead: () => set.isVaultRead === true,
+    pool: { lined: (_, refs) => [...refs], held: () => null, instead: () => null },
   });
   const where: Where = { space: 'work', bot: 'main', threadId, runId };
   return {

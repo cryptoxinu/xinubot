@@ -30,6 +30,8 @@ export const CODE = /^[!-"$-~]{4,2000}#[!-"$-~]{4,2000}$/;
 /** Who is signed in, as far as the program says. */
 export interface Who {
   email?: string;
+  /** When the sign-in is expected to end, as the program wrote it. */
+  ends?: Json;
 }
 export interface SignInParts {
   logins: Pick<PlanLogins, 'begins' | 'folder'>;
@@ -271,7 +273,11 @@ export function whoIn(text: string): Who | null {
   const said = objectIn(text);
   if (said === null) throw new XinuError('tool_failed', 'its program did not say who is signed in');
   if (said['loggedIn'] !== true || said['authMethod'] !== 'claude.ai') return null;
-  return typeof said['email'] === 'string' ? { email: said['email'] } : {};
+  const ends = said['loginExpiresAt'] ?? null;
+  return {
+    ...(typeof said['email'] === 'string' ? { email: said['email'] } : {}),
+    ...(ends === null ? {} : { ends }),
+  };
 }
 function objectIn(text: string): Record<string, Json> | null {
   try {

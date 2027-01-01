@@ -289,9 +289,9 @@ export class Client {
     return this.#call('GET', path) as Promise<T>;
   }
 
-  /** A POST without a body, for the few routes that take none and change nothing that a repeat would do twice. */
-  post<T = JsonObject>(path: string): Promise<T> {
-    return this.#call('POST', path) as Promise<T>;
+  /** A POST that is no change to the daemon, so it has no id, and it is sent once. */
+  post<T = JsonObject>(path: string, body?: JsonObject): Promise<T> {
+    return this.#call('POST', path, body) as Promise<T>;
   }
 
   /** Sent again with the same id while the connection fails, so it is done once whatever happens. */

@@ -11,6 +11,7 @@ import type { RuleRow, RunEnd, SourceRow } from '../plan-types.ts';
 import type { Reached } from '../rules/progress.ts';
 import type { KeptRates } from '../compare/rates.ts';
 import type { Used } from '../lookup/planned.ts';
+import type { Shape } from '../learned/shape.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { pathOfTask } from './available.ts';
 import { spaceOf, taskAt, taskOf, tasksOf } from '../teach/files.ts';
@@ -24,6 +25,13 @@ export interface Look {
   used: Record<string, Used[]>;
   /** The places that sent the browser away: nothing opens them again until the owner says to go on. */
   over: string[];
+  /** The places where the learned steps led nowhere in this run, and those for which it has learned new ones (R-381). */
+  missed?: string[];
+  mended?: string[];
+  /** The proofs whose steps led nowhere in this run. They are good for no later one either, whatever was found there then. */
+  voided?: string[];
+  /** What the run brought, for the next ones to be held against (rule 90). */
+  shape?: Shape;
   /** The rates of the bank with which its rows were held against each other. */
   rates?: KeptRates;
 }

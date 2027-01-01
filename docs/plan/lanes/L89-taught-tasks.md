@@ -214,7 +214,7 @@ type LearnedStep =
   | { do: 'wait'; forRole: string; forLabel: string; seconds: number }
   | { do: 'read'; into: string; rowRole: string; cells: Record<string, { role: string; label: string }> }
   | { do: 'expect'; role: string; label: string };
-interface LearnedSteps { v: 1; host: string; version: number; provedAt: string; steps: LearnedStep[];
+interface LearnedSteps { v: 1; origin: string; version: number; provedAt: string; steps: LearnedStep[];
   codeApplied?: { role: string; label: string }; notes: { text: string; fails: number }[] }
 ```
 
@@ -362,7 +362,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | # | Rule |
 |---|---|
 | 75 | A source's `items` and `account` are ids. The plan lists them; in the note, the line that names one opens the vault's own control of three. A code is shown by its last two characters and never more. |
-| 76 | Before any site is opened, the run asks L82a for every item it will need. Items on "Ask me" raise their cards together; the sources whose items were approved go first; one unanswered makes its source `needs_you`. |
+| 76 | Before any site is opened, the run asks L82a for every item it will need. Items on "Ask me" raise their cards together; the sources whose items were approved go first; one unanswered makes its source `needs_you`. As built (1954) a code is asked for when its field is reached, not before the first site is opened, and for each use: "Always" does not cover typing one into a page (1957). No other page of the run may be open then, unless it is kept to one site too, and where the owner is signed in none is typed (1958). |
 | 77 | "Always at [site]" under the receipt is L82a's `vault_choice` for the items of the task at their own places: one sheet, one Face ID where E15 allows it. A task holds no choice of its own. |
 | 78 | A code is filled by L82a only into its company's site. A code that is not kept, or that came from content and was not kept by the owner, is never used. |
 | 79 | Code refuses a sign-in at a source's site with any account but the one named, and reads L17's identity check before the first read. |
@@ -376,9 +376,9 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | # | Rule |
 |---|---|
 | 83 | After a lookup whose rows passed rules 68 to 72, code builds `LearnedSteps` from the run's records: the elements acted on by role and label, the inputs typed, the cells read. Positions, ids made by scripts and text of the page are not kept. |
-| 84 | The interpreter runs steps through `locate`, `act` and `text` only, for the origin of the file's host, with a check after each step. A step outside `LearnedStep`, another origin or a control off the search list stops it: `page_changed`. |
-| 85 | With every source on learned steps, interfaces or a tool, the run makes no model request: the pick and its sentence are code's. |
-| 86 | A failed check hands that source to the model once, inside 0.25 USD; its rows are checked as always. One repair for a site in a run and two in a week; after that the site shows "needs a look". |
+| 84 | The interpreter runs steps through `locate`, `act` and `text` only, for the exact origin that the file names, with a check after each step; before a press each field still shows its value of the plan (1957), read live, the control leads nowhere else, and until the way is gone nothing of the page reaches another origin (1958). Only in a tab without an account, whose context can have no service worker and has no shared worker at that moment, and only if no other page of the run is open when it begins, but for one that is kept to the same origin, and none opens the site until it is done; where the owner is signed in no way is learned or gone, and a model searches. A step outside `LearnedStep`, another origin or a control off the search list stops it: `page_changed`. |
+| 85 | With every source on learned steps, interfaces or a tool, the run makes no model request: the pick and its sentence are code's. A source at which the owner signs in has no learned steps (1958), so a run with one asks a model. |
+| 86 | A failed check hands that source to the model once, inside 0.25 USD; its rows are checked as always. One repair for a site in a run and two in a week; after that the site shows "needs a look". The failed proof counts for no later run, whatever the model finds, and none counts for longer than 80 days (1958). |
 | 87 | New steps replace the old only after code alone ran them on the live page and read rows equal to the model's in count and in every field. The old version is kept; "Bring back" restores it. The commit has actor `system`. |
 | 88 | A note is at most 300 characters, at most 5 for a site, `untrusted`, loaded only in a run on that site inside the untrusted wrapper. Two failures drop it. A note is never shown as a rule and never reaches the block of rule 26. |
 | 89 | A steps file that came with an imported task is unproved: it is not run until rule 87 has passed here. |
@@ -397,8 +397,8 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 97 | "Show me" starts L54's take with `record: true` and the scope `full` in the signed body: one Face ID, the same as any take. The bar "Recording steps" with "Stop" is drawn by the view for as long as it lasts (L54 rule 46). This slice registers the one recorder (`registerRecorder`); with the module `tasks` off there is none and the button is not drawn. |
 | 98 | The recorder takes what the judge hands it and reads nothing else: for the one tab of the take, each of the owner's applied acts as origin, path, role, label and kind of act, and the text of a field only when the source did not mark it secret (L54 rule 44). It asks the browser for nothing and sees no frame. |
 | 99 | Never recorded: a frame; a password, code or card field; another tab, window or origin he opened; the clipboard; timing; pointer paths. A sign-in is one step, "signs in", bound to `sign_in(account)`. |
-| 100 | The recording lives in memory and in one sealed row for at most 30 minutes after the take, and is deleted when the task is made or the time is up. |
-| 101 | When he stops, `write` runs with the recording as a run record; typed examples become inputs and are shown on his device only. The answer asks for what is missing. |
+| 100 | The recording lives in memory alone for at most 30 minutes after the take, and is dropped when the task is made, the owner says no or the time is up (1956). A restart loses it, and the card then says so. |
+| 101 | When he stops, code turns the recording into a task with no model request; typed examples become inputs and are shown nowhere (1956). One card names what would be kept, and nothing is kept before his yes. The receipt asks for what is missing. |
 | 102 | Steps he showed are unproved learned steps: rule 87 applies at the first run. |
 | 103 | A take without `record` records nothing, as today. |
 

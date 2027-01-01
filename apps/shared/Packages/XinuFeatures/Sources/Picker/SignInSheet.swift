@@ -53,6 +53,9 @@ struct SignInParts {
         HeroWords(
           title: Text(verbatim: "Remove \(signIn.label)?").exactly(),
           line: Text(verbatim: PickerWords.removal(signIn)).exactly())
+      case .name:
+        head(signIn)
+        naming("What you call it")
       case .aside:
         head(signIn)
         Say(
@@ -92,6 +95,10 @@ struct SignInParts {
         BigPill("Remove", .danger, id: "sign_in.remove_now") { await flow.remove() }
           .disabled(!flow.isLive)
         BigPill("Keep", .pale, id: "sign_in.keep") { flow.show(.start) }
+      case .name:
+        BigPill("Save", id: "sign_in.rename_now") { await flow.rename() }
+          .disabled(!flow.canRename)
+        WordButton("Back", id: "sign_in.back") { flow.show(.start) }
       case .aside: BigPill("Got it", id: "sign_in.ok") { flow.close() }
       }
     } else if let door = flow.door {
@@ -121,15 +128,16 @@ struct SignInParts {
 
   @ViewBuilder private func opening(_ door: ModelDoor) -> some View {
     VaultFace(of: door)
-    HeroWords(title: door.title, line: nil)
+    HeroWords(title: flow.isAnother ? door.another : door.title, line: nil)
     if door.asks.contains(.plan) {
       Say(
         "You sign in at the company itself, and your Mac never sees your password. The plan answers when you write. Whether routines may use it too, you say on the page Models."
       )
     }
     if door.asks.contains(.name) {
-      TextField("What you call it", text: $flow.name, prompt: hint("What you call it")).entryLook()
-        .accessibilityIdentifier("sign_in.name")
+      naming("What you call it")
+    } else if flow.isAnother {
+      naming("What you call it, if you like")
     }
     if door.asks.contains(.address) {
       TextField(
@@ -146,6 +154,11 @@ struct SignInParts {
         }
       }
     }
+  }
+
+  private func naming(_ words: LocalizedStringKey) -> some View {
+    TextField(words, text: $flow.name, prompt: hint(words)).entryLook()
+      .accessibilityIdentifier("sign_in.name")
   }
 
   private func hint(_ words: LocalizedStringKey) -> Text {
@@ -169,11 +182,19 @@ struct SignInParts {
     }
     if let use = PickerWords.use(signIn) { Say(use) }
     if let whose = PickerWords.whose(signIn) { Say(whose, font: Letters.second) }
+    if let account = signIn.account {
+      if let ends = PickerWords.ends(account, now: .now) { Say(ends, colour: Tint.ink) }
+      Say(PickerWords.month(account), font: Letters.second)
+        .accessibilityIdentifier("sign_in.month")
+    }
   }
 
   @ViewBuilder private func acts(_ signIn: ModelSignIn) -> some View {
     let isPlan = signIn.paid == .plan
     Group {
+      if flow.model.mayUse(signIn) {
+        BigPill("Use this account", id: "sign_in.use") { await flow.use() }
+      }
       switch signIn.state {
       case .waiting:
         if signIn.takesCode == true, !flow.code.isEmpty {
@@ -203,7 +224,19 @@ struct SignInParts {
         if signIn.keyName != nil {
           BigPill("Another key", .pale, id: "sign_in.key") { flow.show(.key) }
         }
+      case .paused where signIn.account != nil:
+        BigPill("Resume", id: "sign_in.resume") { await flow.resume() }
       case .gettingReady, .paused, .unknown: EmptyView()
+      }
+      if let account = signIn.account {
+        ButtonRow {
+          Pill("Rename", .pale, id: "sign_in.rename") { flow.beginRename() }
+            .frame(maxWidth: .infinity)
+          if account.status != .paused {
+            Pill("Pause", .pale, id: "sign_in.pause") { Task { await flow.pause() } }
+              .frame(maxWidth: .infinity)
+          }
+        }
       }
     }
     .disabled(!flow.isLive)

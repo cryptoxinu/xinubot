@@ -130,6 +130,7 @@ function hitOf(account: Account, f: FoundFile, one: Question, q: Asked): SourceH
 const TYPES: Readonly<Record<string, string>> = {
   ...{ pdf: 'application/pdf', doc: 'application/msword', docx: 'application/msword', odt: 'text/plain' },
   ...{ xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.ms-excel', csv: 'text/csv' },
+  ...{ ofx: 'application/x-ofx', qfx: 'application/x-ofx' },
   ...{ ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.ms-powerpoint' },
   ...{ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', zip: 'application/zip' },
 };

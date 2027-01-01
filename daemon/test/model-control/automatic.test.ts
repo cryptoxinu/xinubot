@@ -221,6 +221,26 @@ function chance(seed: number): () => number {
   };
 }
 
+test('automatic.barred: a plan that may be the account that is out is in no chain, also when nobody else is left', () => {
+  const gone = { why: 'auth', detail: 'it needs a new sign-in' } as const;
+  const first = onPlan('a', 'middle', { out: gone });
+  const other = (s: Strength): Candidate =>
+    onPlan('a', s, {
+      ref: { provider: 'a', model: s, profile: 'a-other' },
+      out: { why: 'policy', detail: 'may be the same' },
+      isBarred: true,
+    });
+  const chainOf = (all: Candidate[], o: Partial<Facts> = {}): string[] | undefined =>
+    decide(facts(o), all, null)?.chain.map(nameOf);
+  assert.deepEqual(chainOf([first, other('middle'), other('strong')]), ['a-plan/middle']);
+  // It is what hard work would like best, and still no reason to go there.
+  assert.deepEqual(chainOf([first, other('strong')], { ask: said('Compare these two offers for me') }), [
+    'a-plan/middle',
+  ]);
+  assert.equal(chainOf([other('middle')]), undefined);
+  assert.deepEqual(chainOf([other('middle'), model('b', 'middle')]), ['b/middle']);
+});
+
 test('automatic.outside: with text from outside no run goes to another company, nor behind its first to a dearer model', () => {
   const next = chance(7);
   const of = <T>(all: readonly T[]): T => all[Math.floor(next() * all.length)] as T;

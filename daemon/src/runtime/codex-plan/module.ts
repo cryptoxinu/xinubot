@@ -15,7 +15,13 @@ import { seesPictures } from '../../models/control.ts';
 import { registerPlanDoor } from '../../models/plan-door.ts';
 import { planSignInOf } from '../../models/profiles.ts';
 import type { ModelRef } from '../../models/types.ts';
-import { hasPlanAt, isOtherAccount, rememberAccount, signedBilling } from '../claude-plan/billing.ts';
+import {
+  hasPlanAt,
+  isOtherAccount,
+  lastAccount,
+  rememberAccount,
+  signedBilling,
+} from '../claude-plan/billing.ts';
 import { planHolds } from '../claude-plan/holds.ts';
 import { type FetchTarball, type Pins, programEntry, thisPlatform } from '../claude-plan/install.ts';
 import { Installer, guardedFetch } from '../claude-plan/installer.ts';
@@ -245,6 +251,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
         removeBy: 'open the settings of ChatGPT, go to Security, and end the session of Codex there.',
         models: (account) => signs.models(account),
         room: (account) => signs.room(account),
+        account: (account) => h.store.readTx((r) => lastAccount(r, account)?.email ?? null),
         training: {
           ask: '"Improve the model for everyone" is off in my ChatGPT account',
           where:

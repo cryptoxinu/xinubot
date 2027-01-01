@@ -9,11 +9,22 @@ import type { ProposalApplier, Proposals } from './proposals.ts';
 import type { Skipped } from './recipe.ts';
 import type { FromStarter } from './shipped.ts';
 
+/** A bot that came by a link or a file of `bots/share/`, and which wish of which device brought it. */
+export interface FromShare {
+  deviceId: string;
+  wish: string;
+}
 /** Asks for a bot that came as a recipe. The owner reads all of its folder, and signs that. */
 export function queueRecipe(
   t: Tx,
   o: Makers & { proposals: () => Proposals },
-  r: { bot: NewBot; spaces: readonly string[]; blob: string; skipped: readonly Skipped[] },
+  r: {
+    bot: NewBot;
+    spaces: readonly string[];
+    skipped: readonly Skipped[];
+    /** The file that it came as. One that was shared is kept nowhere. */
+    from: { blob: string } | FromShare;
+  },
 ): string {
   requireNew(t, o, r.bot);
   const labels: Labels = {
@@ -23,10 +34,19 @@ export function queueRecipe(
   const { name } = readBot(r.bot.files.find((f) => f.path.endsWith('/BOT.yaml'))?.text ?? '').file;
   return o.proposals().queue(t, {
     ...{ kind: 'recipe', target: `bots/${r.bot.slug}`, diff: text, short: shortOfNew(r.bot) },
-    ...{ origin: 'imported', tainted: true, labels, change: { recipeBlob: r.blob, text }, same: text },
+    ...{ origin: 'imported', tainted: true, labels },
+    ...('blob' in r.from
+      ? { change: { recipeBlob: r.from.blob, text }, same: text }
+      : // The owner may want today what they turned down yesterday.
+        { change: { text }, same: { text, wish: r.from.wish } }),
     spaces: spacesOfFiles(t, { home: o.home(), roster: o.roster }, r.bot.files, r.spaces),
-    source: { import: 'recipe', recipeBlob: r.blob, leftOut: r.skipped as unknown as Json },
-    oneLine: `A new bot from a file: ${r.bot.slug}, with the name ${name}`,
+    source: {
+      ...('blob' in r.from
+        ? { import: 'recipe', recipeBlob: r.from.blob }
+        : { import: 'shared', deviceId: r.from.deviceId }),
+      leftOut: r.skipped as unknown as Json,
+    },
+    oneLine: `${'blob' in r.from ? 'A new bot from a file' : 'A shared bot'}: ${r.bot.slug}, with the name ${name}`,
   });
 }
 

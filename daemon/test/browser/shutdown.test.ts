@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { ChromeGroup } from '../../src/browser/chrome/group.ts';
+import { hasNoWorkers } from '../../src/browser/chrome/no-workers.ts';
 import type { Proc } from '../../src/browser/chrome/system.ts';
 import { systemClock } from '../../src/clock.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -50,7 +51,7 @@ async function opened(t: TestContext, o: { hangs?: true } = {}) {
   const executable = join(app, 'Contents', 'MacOS', 'Google Chrome');
   mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
   writeFileSync(executable, '');
-  const state = { ps: [] as Proc[], isSilent: false, pid: 0 };
+  const state = { ps: [] as Proc[], isSilent: false, pid: 0, made: [] as object[] };
   // Before the daemon's own end, for after an end that fails no other one is asked.
   t.after(() => clear(state.pid));
   const born = Promise.withResolvers<void>();
@@ -97,6 +98,14 @@ async function opened(t: TestContext, o: { hangs?: true } = {}) {
     return {
       on: () => undefined,
       addInitScript: done,
+      serviceWorkers: () => [],
+      browser: () => ({
+        newContext: (how: object) => {
+          state.made.push(how);
+          const newPage = () => Promise.resolve(page);
+          return Promise.resolve({ addInitScript: done, newPage, close: done, serviceWorkers: () => [] });
+        },
+      }),
       pages: () => [page],
       newPage: () => Promise.resolve(page),
       close() {
@@ -117,6 +126,18 @@ async function opened(t: TestContext, o: { hangs?: true } = {}) {
 }
 const failures = (lines: readonly string[]): string[] =>
   lines.filter((l) => l.includes('stop.failed') && l.includes('browser'));
+
+test('code-stays: a page without an account opens where no worker of a site can begin, and the signed-in profile is no such place', async (t) => {
+  const { d, state } = await opened(t);
+  const chrome = d.host.port('signInBrowser').running.chrome ?? assert.fail('there is no browser');
+  const own = await chrome.publicFor('run_1');
+  assert.deepEqual(
+    state.made.map((how) => (how as { serviceWorkers?: string }).serviceWorkers),
+    ['block'],
+  );
+  assert.deepEqual([hasNoWorkers(own), hasNoWorkers(chrome.profile)], [true, false]);
+  await d.stop();
+});
 
 test('lifecycle.shutdown: neither a page nor a deaf Chrome keeps the daemon from ending all of it', async (t) => {
   const { d, state, record } = await opened(t);

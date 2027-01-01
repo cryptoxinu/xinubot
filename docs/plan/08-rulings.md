@@ -1488,30 +1488,64 @@ context size are read per model from L04 and honoured (no effort a model lacks; 
 right context size per model; an answer empty because reasoning spent the budget is not a success; a health check must
 not itself spend quota; a second hop on the same exhausted account is useless and refused).
 
-**Switching between the owner's own sign-ins is allowed, in an order the owner sets, but a reached usage limit is never
-a reason to move to another sign-in of the same vendor, nor to a profile that shares the same allowance** (read
-2026-12-23; this refines the earlier "no automatic rotation between accounts" limit). The matrix returns one of three
-results for a hop, and turns on *why* the current profile is being left:
+**Switching between the owner's own sign-ins is allowed, in an order the owner sets. Whether a reached usage limit moves
+it to another plan of the same vendor is the owner's setting: `Manual`, which holds until they choose, or `Automatic`**
+(the owner's decision, 2026-12-31: "Add manual and or automatic switching and allow me to pick either setting and make
+sure the settings are easy to seee and built cleanly In the app"). It changes the rule of 2026-12-23, by which a limit was
+never such a reason, whatever the owner said. What the vendors' terms say has not changed: they still bar several accounts
+used to get around a limit. So `Manual` stays the preset, the page says that in one line beside `Automatic`, and nobody but
+the owner turns it on. Nobody hops to a profile that shares the same allowance, in either setting.
+
+- **`Manual`:** nothing moves at a limit. The owner puts another plan first with one tap ("Use this account"), which is a
+  setting and no hop: it holds from the next turn for every choice made before it, and a model picked with a sign-in after
+  it counts more.
+- **`Automatic`:** at a limit, or when a plan cannot be reached, the same model goes on at another plan of the same vendor,
+  the one with the most room first and then in the owner's order. Each turn asks anew, so the first one comes back once its
+  time of reset has passed. Claude and ChatGPT only: Google's terms allow one plan and no move between two (R-714). So no
+  second one is made, and one that a restore brings is not asked while the first is there, paused or not.
+- **Two logins that are known to be two.** `Automatic` goes only to a plan whose login its program has named, from one
+  whose login is known as well, and only when they differ. Two sign-ins with one login, or with one named limit, are one
+  account. That holds at a limit and for a plan that cannot be reached alike. What is not known is taken for the same.
+  The plan that was asked before stays in the comparison when it is paused or signed out. It is the same rule where the
+  model is left to Automatic too: one that may not take over is in no chain, also when nobody else is left, and the owner
+  reads why. A plan is compared only with those that are asked before it, so the first one is compared with none. When all
+  of them are at their limits it stays, and the run waits for its time of reset. What a run has asked already stands before
+  what it has not, wherever the order has it: when its model led to the second plan first, the first plan may take over only
+  by this rule too. A plan counts as asked before its program is started, also when that never becomes ready. What the owner puts first after that stands before all of them.
+- **What neither setting lifts:** the next plan must be allowed by signature for that space, which on the computer of
+  another person means the person's own (R-248). It must carry the signed word that nothing is paid beside it. It is never a
+  key that is paid by use: that stands in the owner's list or is not asked. It is signed in, not paused, and its program is
+  in place (R-714). It has one turn at a time, and work that nobody began needs a signed leave for that very plan (R-637).
+  And it takes over only between turns, or in a turn of which nothing was shown and no tool has run.
+- **What has acted stays with its account.** Once a tool of a run has begun, in a turn of the model or because the owner
+  has approved it, the run goes on with the plan that it was at and waits for its time of reset, however long it is and
+  after any restart. Only the owner moves it, with a choice that they make after that. The owner's next model at another
+  company, or a key that they have listed, goes on with long work as before (LN-29): that is no change of account.
+- When nothing in the owner's list can answer and all of it are plans of one vendor at their limits, nothing is tried in
+  their place. The owner reads one sentence that names the one that is back first, and the run waits for that time.
+
+The matrix returns one of three results for a hop, and turns on *why* the current profile is being left; it reads as
+`Manual` has it:
 
 - A **limit** (quota or spend exhausted): a hop to another subscription login of the same vendor, or to any profile
   that shares the same allowance (two API keys of one organisation are one allowance, not extra capacity), is
-  **`not_allowed`**. The AUP and the SIWC terms forbid rotating accounts to bypass usage limits, and an owner tap
-  cannot override that. The owner is offered instead a wait with the reset time, or the next allowed entry of the
+  **`not_allowed`**; `Automatic` makes the first of the two **automatic**. The AUP and the SIWC terms forbid rotating accounts
+  to bypass usage limits, which the page says where the owner chooses. Under `Manual` the owner is offered instead a wait with the reset time, or the next allowed entry of the
   chain: another vendor, or an owner-approved API profile with its own budget. That next-entry switch may be automatic
   when the owner set the order up so.
 - An **outage** (the vendor is down): ordinary availability failover, kept apart from limit avoidance. A hop to a
   different allowance is automatic; a hop to another of the owner's subscription accounts of the same vendor is at most
-  a one-tap card, never silent.
+  a one-tap card, never silent, and automatic under `Automatic` where the two are known to be two logins.
 
-Choosing which account a bot uses is a **setting** the owner makes on the Models screen, applied at the next turn, not
-a remedy for a limit; no limit card points to it.
+Choosing which account a bot uses is a **setting** the owner makes on the Models screen, applied at the next turn. Under
+`Manual` the sentence about a limit names another plan that still has room, and that page.
 
 | Profile kind | At a reached limit | For an outage, or the owner's deliberate choice | Basis (read 2026-12-23) |
 |---|---|---|---|
 | Any **API key** (Claude, OpenAI, Gemini, Ambient) | **automatic** to a different allowance; **`not_allowed`** to a key of the same organisation allowance | **automatic** | API is the authorized automated channel; OpenAI, Google and Ambient terms bar configuring around usage limits, so two keys of one organisation are load to balance, not extra capacity |
-| **Claude plan** (L39) to another Claude plan | **`not_allowed`** (wait, or the next allowed entry) | **one-tap card** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others |
+| **Claude plan** (L39) to another Claude plan | `Manual`: **`not_allowed`** (wait, or the next allowed entry); `Automatic`: **automatic** | **one-tap card**; `Automatic`: **automatic** | AUP (`anthropic.com/legal/aup`, eff. 2026-12-08) bars bypassing "restrictions … or guardrails"; Consumer Terms bar making the account available to others |
 | Claude plan to Claude API, or to another provider | **automatic** (a different allowance, owner-approved budget) | **automatic** | moving to a different authorized channel is not account rotation |
-| **OpenAI "Sign in with ChatGPT"** to another ChatGPT plan | **`not_allowed`** | **one-tap card** | SIWC Terms (`openai.com/policies/sign-in-with-chatgpt-terms`, eff. 2026-11-04) §3.1: must not enable "Creating multiple accounts, splitting usage, rotating accounts, or otherwise bypassing usage limits"; express consent before background use; the user's plan only for the app connected |
+| **OpenAI "Sign in with ChatGPT"** to another ChatGPT plan | `Manual`: **`not_allowed`**; `Automatic`: **automatic** | **one-tap card**; `Automatic`: **automatic** | SIWC Terms (`openai.com/policies/sign-in-with-chatgpt-terms`, eff. 2026-11-04) §3.1: must not enable "Creating multiple accounts, splitting usage, rotating accounts, or otherwise bypassing usage limits"; express consent before background use; the user's plan only for the app connected |
 | **Gemini** API key | **automatic** to a different allowance; **`not_allowed`** if it shares the project allowance | **automatic** | per-project limits apply across keys; **the Gemini direct API is enabled only for a space the owner marks professional, and is off for Personal** (Additional Terms eff. 2026-03-23: "professional or business purposes, not for consumer use") |
 | **Antigravity** plan | **not a profile here; runtime-only, one-tap** | **one-tap** (through L32) | its terms (clause 6) permit driving the unmodified harness via its own CLI/ACP but forbid using its OAuth tokens "outside the official Antigravity runtime", so it is reachable only through L32, never as a key/token this lane holds |
 | **Ambient** (key + custom OpenAI-compatible address) | **automatic** to a different allowance; **`not_allowed`** if it shares the allowance | **automatic** | the owner's own endpoint and key; Ambient §§5 and 10 (eff. 2025-12-15) bar bypassing rate limits or access controls |
@@ -9428,7 +9462,7 @@ first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the docum
    stand-in of ours, a call that was never offered must do nothing, and the real thread must confirm its isolation. Any
    doubt ends the program.
 4. **Never credits, never a second plan.** A turn that would draw on paid credits is refused, and no move from one ChatGPT
-   sign-in to another happens by itself.
+   sign-in to another happens by itself unless the owner chose `Automatic` for that (R-148).
 5. **A conversation waits for the owner's word** that "Improve the model for everyone" is off (R-114). Until it is signed,
    the plan gets public data alone, so in a space of the owner the next model answers. It is asked once, while signing
    in. The program cannot confirm it.
@@ -10206,8 +10240,9 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
 11. **The owner comes first.** One turn by a leave at a time for each sign-in, from its reservation on; it waits while a
     message of the owner is answered. The children of that very answer do not wait for it.
 12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits (how:
-    R-718). Never a
-    second plan of the same company (R-148), never paid credits or overage.
+    R-718). A
+    second plan of the same company only where the owner chose `Automatic` for that (R-148) and signed a leave for that
+    plan too; never paid credits or overage.
 13. **Idle costs nothing.** Finders, gates and looks at health use no plan; the still day stays at 0 requests (R-167).
 14. **A no of the company ends the leave,** and the owner is told once.
 15. The rest stays: the company's own unmodified program, no token touched, R-114 before every prompt. A hosted
@@ -12233,7 +12268,9 @@ card tests the private reader before replacing it and reminds its operator a wee
 1. **Only means only.** It holds for the talk, for writing to others, for background work, pictures, automations and
    parts of the work that the bot splits off. When that sign-in is gone, signed out, paused, at its limit or shut on
    this daemon (R-714), the bot says which one it needs and why. No other agent and no paid key is asked. Only
-   `elsewhere` opens the way to what would have answered without `only`. A choice for everyone or for a space does not
+   `elsewhere` opens the way to what would have answered without `only`. Another account of the same company is another
+   agent here, also where the owner lets accounts take over from each other (R-148). The one that is named in `only` is
+   the owner's choice, so it takes over from nobody, and the limit of an account before it does not bar it. A choice for everyone or for a space does not
    go past it, and a choice for the bot or a talk that names another agent is refused. A part of the work of such a bot
    goes to the same bot, or to one that is kept as strictly to the same agent. Any other bot is refused for it
    (`policy_blocked`, `agent`). This is asked once more when the work on the part begins: when the owner has changed
@@ -12261,6 +12298,9 @@ card tests the private reader before replacing it and reminds its operator a wee
    without a new message goes to the one that was named for it, also when that one had answered a part of it, and to the
    very model that was asked the first time. When it cannot be had by then, or its name leads nowhere or to another one,
    the owner reads so and nobody is asked. Only one thing gives the order to another: the owner's tap on that other model, after the named one has turned the order down (R-547).
+   A name says which model and not which account (R-148): the account that the owner has put first is asked first, and
+   another one of the same company goes on with the same model only where they let it take over. What code has learned to
+   do by itself it does not do for an order that names somebody.
 3. **Sparing.** The router of R-563 reads in code what the work is: a plain thing to do with a text goes to a small
    model, and code, a review or what health, money or a right hangs on goes to a strong one. Hard work goes to a company
    that has a strong model before one that has none. A paid key never takes the work of a plan for it. A model that

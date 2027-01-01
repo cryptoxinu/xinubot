@@ -218,6 +218,9 @@ export interface RuntimeDeps {
   /** Until when a reached plan limit of this sign-in holds it back, read before a child starts so a held plan is not
    * asked again on a continued run but handed to the owner's next model at once (LN-31). Absent: no pre-start check. */
   planLimited?: ((profile: string) => number | null) | undefined;
+  /** What the program says of the allowance and of the end of the sign-in, for the page of the accounts (R-148). */
+  noteLimits?: ((profile: string, info: LimitInfo) => void) | undefined;
+  noteSignInEnd?: ((profile: string, endsAt: string) => void) | undefined;
   /** The pinned Claude Code version the init frame must report; when set, a different version breaks the session (LN-12). */
   programVersion?: string | undefined;
   /** The owner's time zone, for the plan-limit reset time shown to them (LN-6). Absent: the host zone. */
@@ -261,6 +264,10 @@ function normalizeReset(resetsAt: number | undefined, now: number): number | und
   const at = resetsAt < RESET_MS_FLOOR ? Math.round(resetsAt * 1000) : resetsAt;
   return Number.isSafeInteger(at) && at > now && at <= now + 7 * 86_400_000 ? at : undefined;
 }
+
+/** When the limit of this frame is full again, where it says so and that can be. */
+export const resetIn = (info: LimitInfo, now: number): number | undefined =>
+  normalizeReset(info.resetsAt, now);
 
 /**
  * Carries what this run has asked and not answered out of the handover record and into the live prompt (EN-18, CHANGES
@@ -423,7 +430,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#log = deps.names?.log ?? 'claude_plan';
     // What a child still says of a sign-in that is gone would hold it back, or name its owner, once more.
     const { signal } = this.#left;
-    const { rememberAccount, reportBillingLapsed, reportModelRefused } = deps;
+    const { rememberAccount, reportBillingLapsed, reportModelRefused, noteLimits, noteSignInEnd } = deps;
     this.#deps = {
       ...deps,
       reportLimit: (p, resetsAt) => {
@@ -440,6 +447,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       },
       rememberAccount: (profile, account) => {
         if (!signal.aborted) rememberAccount?.(profile, account);
+      },
+      noteLimits: (profile, info) => {
+        if (!signal.aborted) noteLimits?.(profile, info);
+      },
+      noteSignInEnd: (profile, endsAt) => {
+        if (!signal.aborted) noteSignInEnd?.(profile, endsAt);
       },
     };
   }
@@ -515,6 +528,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
           } else if (m.type === 'rate_limit_event') {
             const info = m.rate_limit_info;
             if (this.#paidUse(profile, info)) return null;
+            this.#deps.noteLimits?.(profile, info);
             if (info.status === 'rejected') {
               this.#holdLimit(profile, info.resetsAt);
               return null;
@@ -1702,6 +1716,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
           );
           return;
         }
+        if (paid === null) this.#deps.noteLimits?.(plan.profile, info);
         if (paid === 'credits' || info.status === 'rejected') {
           this.#creditsRequired = paid === 'credits';
           this.#limit = info;
@@ -1726,6 +1741,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       case 'result':
         this.#clearLimitWait(); // the result arrived, so the limit-wait is moot (LN-33)
         this.#turnTotalCostUsd = msg.total_cost_usd ?? null;
+        if (typeof msg.credential_expires_at === 'string')
+          this.#deps.noteSignInEnd?.(this.#here().plan.profile, msg.credential_expires_at);
         if (typeof msg.stop_reason === 'string') this.#isRefused = msg.stop_reason === REFUSAL;
         this.#queue.push({ type: 'usage', ref: this.#here2ref(), usage: mapUsage(msg), costMicro: 0 });
         this.#queue.push(this.#terminal(msg));

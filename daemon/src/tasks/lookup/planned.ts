@@ -46,6 +46,24 @@ export function spelt(value: string, part?: Part, as: Way = 'iso'): string | nul
   if (DAY.test(value)) return part === 'to' ? null : dayAs(value, as);
   return part === undefined ? value : null;
 }
+const folded = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+/**
+ * Whether a field that was given this input shows it: the same text, or the same day in a spelling that can be read in one
+ * way alone. "03/04/2027" for the third of April is none, for it can be the fourth of March.
+ */
+export function shows(now: string, u: Used, value: string): boolean {
+  if (folded(now) === folded(u.text)) return true;
+  const day = spelt(value, u.part);
+  if (day === null || !DAY.test(day)) return false;
+  const ways: Way[] = [
+    'iso',
+    'dots',
+    'long',
+    'short',
+    ...(Number(day.slice(8)) > 12 ? (['dmy', 'mdy'] as const) : []),
+  ];
+  return ways.some((way) => folded(dayAs(day, way)) === folded(now));
+}
 /** Every text that code may type for an input. */
 const textsOf = (value: string): string[] =>
   [undefined, ...PARTS].flatMap((part) => WAYS.flatMap((way) => spelt(value, part, way) ?? []));

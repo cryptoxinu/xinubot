@@ -162,7 +162,7 @@ function roleOf(job: string): string {
 }
 
 /** The short name that a folder and an address need. The owner never sees it, so a taken one gets a number. */
-function freeSlug(r: Reader, o: OwnBotParts, name: string): string {
+export function freeSlug(r: Reader, o: Pick<OwnBotParts, 'repo' | 'roster'>, name: string): string {
   const stem =
     name
       .normalize('NFKD')

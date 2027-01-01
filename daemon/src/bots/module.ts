@@ -9,6 +9,7 @@ import { findServer, isInForce } from '../mcp/rows.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import { Owners } from '../gateway/owners.ts';
 import { mountBotPictures } from '../gateway/routes/bot-pictures.ts';
+import { mountBotShare } from '../gateway/routes/bot-share.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
@@ -315,6 +316,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
   });
   mountBotPictures(h, dir.blobs);
   mountNewBots({ ...makers, repo, queue, blobs, agents: () => h.optional('modelChoice')?.agents ?? null });
+  mountBotShare({ ...makers, repo, queue, redactor });
   mountHome({ home: repo, edits, ends, words });
   mountProposals({
     ...{ store, queue, words },

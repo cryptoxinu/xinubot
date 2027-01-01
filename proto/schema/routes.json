@@ -2613,6 +2613,84 @@
         "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }
       }
     },
+    "SharedBotSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "SharedBotRoutine": {
+      "description": "when: in plain words. It is off until the owner switches it on with a signature of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "when", "prompt"],
+      "properties": {
+        "name": { "type": "string" },
+        "when": { "type": "string" },
+        "prompt": { "type": "string" }
+      }
+    },
+    "SharedBot": {
+      "description": "All that a shared bot holds, as somebody reads it before they send or add it. model: a name alone, which nothing sets.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "role", "look", "instructions", "starters", "tools", "skills", "routines"],
+      "properties": {
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "look": { "$ref": "entities.json#/$defs/BotLook" },
+        "instructions": { "type": "string" },
+        "model": { "type": "string" },
+        "starters": { "type": "array", "items": { "type": "string" } },
+        "tools": { "type": "array", "items": { "type": "string" } },
+        "skills": { "type": "array", "items": { "$ref": "#/$defs/SharedBotSkill" } },
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/SharedBotRoutine" } }
+      }
+    },
+    "BotShareAnswer": {
+      "description": "link holds the whole bot, and is missing for one that is too large for it. file holds the same. leftOut says in plain words what stays here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "file", "fileName", "leftOut"],
+      "properties": {
+        "bot": { "$ref": "#/$defs/SharedBot" },
+        "link": { "type": "string" },
+        "webLink": { "type": "string" },
+        "file": { "type": "string" },
+        "fileName": { "type": "string" },
+        "leftOut": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "SharedBotPreviewRequest": {
+      "description": "text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 400000 }
+      }
+    },
+    "SharedBotPreviewAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "warnings"],
+      "properties": {
+        "bot": { "$ref": "#/$defs/SharedBot" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "SharedBotAddRequest": {
+      "description": "name: in the place of its own. Without one, a name that another bot has gets a number.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "text", "spaces"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "text": { "type": "string", "maxLength": 400000 },
+        "name": { "type": "string", "maxLength": 200 },
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 2 }
+      }
+    },
     "FileEditRequest": {
       "description": "A text of null removes the file.",
       "type": "object",
@@ -6204,6 +6282,11 @@
         "ref": { "$ref": "cards.json#/$defs/ModelRef" }
       }
     },
+    "AccountSwitching": {
+      "description": "Several plans of one company, when one has reached its limit (R-148). manual: nothing moves until the owner does it; automatic: another one that may answer goes on, and the first comes back once it is full again. It never goes to a key that is paid by use.",
+      "type": "string",
+      "enum": ["manual", "automatic"]
+    },
     "AutomaticState": {
       "description": "Automatic and its bounds (R-563). carefulFromMicro: from this spending of the day on only small models and plans; missing without a limit of the day and without an amount of the owner's.",
       "type": "object",
@@ -6218,7 +6301,8 @@
         "carefulIsPreset": { "type": "boolean" },
         "dayLimitMicro": { "type": "integer", "minimum": 0 },
         "isCareful": { "type": "boolean" },
-        "strongToday": { "type": "boolean" }
+        "strongToday": { "type": "boolean" },
+        "switching": { "$ref": "#/$defs/AccountSwitching" }
       }
     },
     "ModelPickerAnswer": {
@@ -6306,7 +6390,12 @@
         "off": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 50 },
         "askFirst": { "type": "string", "maxLength": 64, "x-nullable": true },
         "carefulFromMicro": { "type": "integer", "minimum": 0, "x-nullable": true },
-        "strongToday": { "type": "boolean" }
+        "strongToday": { "type": "boolean" },
+        "switching": { "$ref": "#/$defs/AccountSwitching" },
+        "firstAccount": {
+          "description": "This plan is asked first at its company from now on.",
+          "$ref": "common.json#/$defs/AccountId"
+        }
       }
     },
     "ModelAllowRequest": {
@@ -6338,6 +6427,64 @@
       "type": "object",
       "additionalProperties": false,
       "properties": { "pendingId": { "type": "string" } }
+    },
+    "ModelAccountStatus": {
+      "description": "available and near_limit: it answers. cooling_down: it rests for a moment, and nobody has named a time of reset. exhausted: its limit is reached. expired: its company has ended the sign-in. disabled: its program is not there, or the word is missing that nothing is paid beside it.",
+      "type": "string",
+      "enum": [
+        "available",
+        "near_limit",
+        "cooling_down",
+        "exhausted",
+        "expired",
+        "signed_out",
+        "disabled",
+        "paused"
+      ]
+    },
+    "ModelAccountUse": {
+      "description": "What an account has left and what it was used for this month. What nobody has said is left out. leftPct: of its tightest limit. resetsAt: when that is full again. authExpiresAt: when its sign-in is expected to end. role: among several of one company, whether it is the one that is asked now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "words", "requests", "inputTokens", "outputTokens", "costMicro"],
+      "properties": {
+        "status": { "$ref": "#/$defs/ModelAccountStatus" },
+        "words": { "type": "string" },
+        "leftPct": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "resetsAt": { "$ref": "common.json#/$defs/Millis" },
+        "cooldownUntil": { "$ref": "common.json#/$defs/Millis" },
+        "authExpiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "requests": { "type": "integer", "minimum": 0 },
+        "inputTokens": { "type": "integer", "minimum": 0 },
+        "outputTokens": { "type": "integer", "minimum": 0 },
+        "costMicro": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string", "enum": ["active", "backup"] }
+      }
+    },
+    "ModelAccountGroup": {
+      "description": "The accounts at one company. door: the way to another one (`POST /models/doors/{id}`). maySwitch: whether one may take over from another there; not says why it may not.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "accounts", "maySwitch"],
+      "properties": {
+        "name": { "type": "string" },
+        "accounts": { "type": "array", "items": { "$ref": "common.json#/$defs/AccountId" } },
+        "door": { "type": "string" },
+        "maySwitch": { "type": "boolean" },
+        "not": { "type": "string" }
+      }
+    },
+    "ModelAccounts": {
+      "description": "Several accounts at one company: what the owner chose, what its terms say about automatic, the groups, and one line about all of them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["switching", "terms", "groups", "summary"],
+      "properties": {
+        "switching": { "$ref": "#/$defs/AccountSwitching" },
+        "terms": { "type": "string" },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/ModelAccountGroup" } },
+        "summary": { "type": "string" }
+      }
     },
     "ModelSignIn": {
       "description": "One sign-in at a provider and where it stands. usedPct and fullAgainAt: what the program of a plan says of its allowance. userCode is typed at verificationUrl on any device.",
@@ -6414,7 +6561,8 @@
         "keyName": {
           "description": "Under which name its key is handed over (`POST /secrets/{name}`).",
           "type": "string"
-        }
+        },
+        "account": { "$ref": "#/$defs/ModelAccountUse" }
       }
     },
     "ModelDoor": {
@@ -6510,7 +6658,8 @@
       "required": ["signIns", "doors"],
       "properties": {
         "signIns": { "type": "array", "items": { "$ref": "#/$defs/ModelSignIn" } },
-        "doors": { "type": "array", "items": { "$ref": "#/$defs/ModelDoor" } }
+        "doors": { "type": "array", "items": { "$ref": "#/$defs/ModelDoor" } },
+        "accounts": { "$ref": "#/$defs/ModelAccounts" }
       }
     },
     "ModelDoorRequest": {
@@ -6526,14 +6675,15 @@
       }
     },
     "ModelSignInRequest": {
-      "description": "start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it.",
+      "description": "start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it; rename: gives any sign-in the name in `label`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "act"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "act": { "type": "string", "enum": ["start", "code", "cancel", "sign_out"] },
-        "code": { "type": "string", "maxLength": 4100 }
+        "act": { "type": "string", "enum": ["start", "code", "cancel", "sign_out", "rename"] },
+        "code": { "type": "string", "maxLength": 4100 },
+        "label": { "type": "string", "maxLength": 60 }
       }
     },
     "ModelSignInAnswer": {
@@ -8635,6 +8785,23 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/NewBotRequest" },
+      "response": { "$ref": "#/$defs/NewBotAnswer" }
+    },
+    "GET /bots/{slug}/share": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/BotShareAnswer" }
+    },
+    "POST /shared-bots/preview": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/SharedBotPreviewRequest" },
+      "response": { "$ref": "#/$defs/SharedBotPreviewAnswer" }
+    },
+    "POST /shared-bots": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SharedBotAddRequest" },
       "response": { "$ref": "#/$defs/NewBotAnswer" }
     },
     "POST /bots/{slug}/files": {

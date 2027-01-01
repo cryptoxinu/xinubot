@@ -76,6 +76,9 @@ public enum Place: Hashable, Sendable {
   case library(Slug?)
   /// The way to a new bot.
   case newBot
+  /// A bot for somebody else, and one that somebody else shared, with what it came in.
+  case shareBot(Slug)
+  case addShared(SharedBotSource?)
   case update
   /// All of one space in a file for the owner.
   case export
@@ -283,6 +286,8 @@ struct PhoneShell: View {
       case "folder": return .folder
       case "kept": return .kept
       case "new_bot": return .newBot
+      case "shared_bot": return .addShared(nil)
+      case _ where name.hasPrefix("share."): return .shareBot(String(name.dropFirst(6)))
       case "update": return .update
       case "export": return .export
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
@@ -297,7 +302,8 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot",
+    /// "shared_bot", "share.<slug>", "inbox", "rooms",
     /// "today", "held_back", "activity", "you", "mandates", "mac", "log", "connection",
     /// "relay", "from_phone", "near_me", "device", "vault",
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
@@ -461,7 +467,10 @@ struct PlaceView: View {
       )
       .id(bot).id(ObjectIdentifier(workspace))
     case .newBot:
-      NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
+      NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace, go: go)
+    case .shareBot(let bot): ShareBotPage(bot: bot, workspace: workspace, stage: stage).id(bot)
+    case .addShared(let source):
+      SharedBotPage(source, workspace: workspace, stage: stage, open: replace).id(source)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .rules(let bot): RulesPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .rule(.limit(let limit, let run, let now)):

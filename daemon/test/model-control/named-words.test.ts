@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { registerCodeWork } from '../../src/runtime/code-work.ts';
 import { entriesFromRows } from '../../src/runtime/input.ts';
 import { SEEN } from '../../src/tools/session-search/index.ts';
 import { signed } from '../support/engine-start.ts';
@@ -322,5 +323,31 @@ test('named.again: one that the named model turned down goes to another only whe
     all(d, (s) => s.model === 'main'),
     /boat/,
   );
+  d.script.check();
+});
+
+test('named.code: work that code has learned to do is not done by it for somebody else who was named', async (t) => {
+  const offered: string[] = [];
+  const d = await threeModels(t, [by('main'), by('grand-1')], {
+    swap: (m) =>
+      m.name !== 'agent-loop'
+        ? m
+        : {
+            ...m,
+            wire(h) {
+              m.wire(h);
+              registerCodeWork('of_the_test', ({ words }) => {
+                offered.push(words);
+                return Promise.resolve(null);
+              });
+            },
+          },
+  });
+  d.script.script.answer = nothingToKeep;
+  await says(d, await d.thread(), BOAT, 'succeeded');
+  assert.equal(offered.length, 1, 'code is asked before a model');
+  await says(d, await d.thread(), NAMED, 'succeeded');
+  assert.equal(offered.length, 1, 'the owner has said who is to answer');
+  assert.deepEqual(talked(d), ['main', 'grand-1']);
   d.script.check();
 });

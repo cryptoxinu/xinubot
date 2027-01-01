@@ -15,17 +15,20 @@ import type {
 import { EXTRA_USE_OPEN } from '../models/plan-door.ts';
 import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
+import { firstInUse } from '../runtime/alone-chain.ts';
 import { type AtWork, atWork, ownVoiceOf } from '../runtime/input.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { seesPictures } from '../models/control.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
+import type { AccountPool } from './account-pool.ts';
 import { askOf } from './ask.ts';
 import { type Candidate, decide, isAbove, isDearer } from './automatic.ts';
 import { type Wanted, gather, planOut } from './automatic-facts.ts';
 import { because, causeWords, shownName } from './automatic-words.ts';
 import { balancedOrder, roomOf } from './balanced.ts';
-import { isGivenToAnother } from './chosen-at.ts';
+import { readBounds } from './bounds.ts';
+import { isGivenToAnother, pickedAt } from './chosen-at.ts';
 import {
   FROM_WORDS,
   ROLE_WORDS,
@@ -77,11 +80,15 @@ export interface ResolverParts {
   leaveCovers?: (r: Reader, run: { id: string; attended: boolean }) => boolean;
   /** Whether a model has a value of the vault in its memory in this talk (R-728). */
   isVaultRead?: (threadId: string) => boolean;
+  /** The owner's several accounts at one company, and which of them may take over. */
+  pool: Pick<AccountPool, 'lined' | 'held' | 'instead'>;
 }
 /** The models of one layer, and of one that Automatic fills what it says of them. */
 interface Written {
   refs: ModelRef[];
   by?: ByAutomatic;
+  /** Why Automatic leaves out the last one that there would be. Then `refs` is empty. */
+  none?: string;
   /** Who does this work in the place of the first of them. */
   light?: ModelRef;
 }
@@ -96,19 +103,31 @@ const isOf = (within: Within | undefined, { ref, vendor }: Pick<Candidate, 'ref'
   (within?.only === undefined || isWithin(within.only, ref)) &&
   (within?.vendor === undefined || within.vendor === vendor);
 /** What stands in the way of one model by itself, its plan too. */
-function outNow(control: ModelControl, k: KnownKind, policy: ContextPolicy): Skipped | undefined {
+function outNow(
+  control: ModelControl,
+  k: KnownKind,
+  { policy, now }: { policy: ContextPolicy; now: number },
+): Skipped | undefined {
   const skipped = control.choices([k.ref], policy)[0]?.skipped;
-  const plan = planOut(control, k);
+  const plan = planOut(control, k, now);
   return skipped ?? (plan === null || plan === 'gone' ? undefined : { ref: k.ref, ...plan });
 }
-/** Why a model cannot be used now behind all the others: a limit that one of them has reached is not gone around. */
+/**
+ * Why a model cannot be used now among all the others: a limit that one of them has reached is not gone around, and an
+ * account does not take over from one before it that may be the same.
+ */
 export function behind(
   control: ModelControl,
   others: readonly ModelRef[],
   ref: ModelRef,
   policy: ContextPolicy,
 ): Skipped | undefined {
-  return control.choices([...others.filter((x) => !sameRef(x, ref)), ref], policy).at(-1)?.skipped;
+  const last = (before: readonly ModelRef[]): Skipped | undefined =>
+    control.choices([...before.filter((x) => !sameRef(x, ref)), ref], policy).at(-1)?.skipped;
+  const no = last(others);
+  const at = others.findIndex((x) => sameRef(x, ref));
+  // It takes over from nobody who stands behind it, unless that is out because of a limit.
+  return no?.why === 'policy' && at >= 0 ? last(others.slice(0, at)) : no;
 }
 
 /** The one place that says which model, through which sign-in, and why (R-148). */
@@ -283,22 +302,33 @@ export class Resolver {
     return [...own, ...some];
   }
 
-  /** Each with its sign-in, in the order in which they are asked. */
+  /**
+   * Each with its sign-in, in the order in which they are asked, and the accounts that stand around it. Around the one
+   * that a bot is kept to stands no other: another account of the company is another agent (R-736).
+   */
   #written(
+    r: Reader,
+    l: Layer,
+    o: { policy: ContextPolicy; w: Where; profiles: ProfileState[] },
+  ): ModelRef[] {
+    const own = this.#inOrder(l.choice, o.policy, o.profiles, readBounds(r).switching === 'automatic');
+    const only = l.within?.only;
+    if (only !== undefined) return own;
+    // A name says which model and not which account, so the one that the owner has put first stands first.
+    return this.#o.pool.lined(r, own, o.policy, l.isNamed === true ? 0 : pickedAt(r, l, o.w));
+  }
+  #inOrder(
     { refs, mode, headroomPct }: Selection,
     policy: ContextPolicy,
     profiles: ProfileState[],
+    switches: boolean,
   ): ModelRef[] {
     const control = this.#o.control();
     if (control === null) return [...refs];
     const stateOf = (ref: ModelRef): ProfileState | undefined =>
       profiles.find((p) => p.provider === ref.provider && p.profile === ref.profile);
-    /** The first that this space may use; with none, the first at all, so that its refusal is told. */
-    const named = (ref: ModelRef): ModelRef => {
-      if (ref.profile !== undefined) return ref;
-      const inUse = control.choices([ref], policy).filter((c) => c.skipped?.why !== 'paused');
-      return (inUse.find((c) => c.skipped?.why !== 'policy') ?? inUse[0])?.ref ?? ref;
-    };
+    const named = (ref: ModelRef): ModelRef =>
+      ref.profile === undefined ? (firstInUse(control.choices([ref], policy)) ?? ref) : ref;
     if (mode === 'fixed') return unique(refs.map(named));
     const all = unique(
       refs.flatMap((ref) => {
@@ -317,6 +347,7 @@ export class Resolver {
         };
       }),
       headroomPct,
+      switches,
     );
   }
 
@@ -336,7 +367,12 @@ export class Resolver {
         (c.vendor === first?.vendor.id && !isDearer(c.price, first.price)),
     );
     const made = decide(facts, pool, bounds.askFirst);
-    if (made === null) return null;
+    if (made === null) {
+      const barred = pool.find((c) => c.isBarred === true);
+      if (barred?.out == null) return null;
+      const name = shownName(known, barred.ref, signInNames(r));
+      return { refs: [], none: `${name} ${reasonOf(barred.out)}. Put it first under your models to use it.` };
+    }
     return {
       refs: made.chain,
       by: {
@@ -349,6 +385,7 @@ export class Resolver {
   #wantedOf(r: Reader, role: Role, w: Where, within?: Within): Wanted {
     return {
       among: (c) => isOf(within, c),
+      ...(within?.only === undefined ? {} : { account: within.only.profile }),
       seesPictures: role === 'vision' || within?.seesPictures === true,
       isEfficient: this.#isSparing(r, role, w),
       hasEyes: (policy) => this.#hasEyes(r, w, policy),
@@ -439,10 +476,12 @@ export class Resolver {
     // Only for the answer itself. What looks after it has its own models behind that one.
     const isNamed = first.isNamed === true && role === 'talk';
     const isKept = isNamed || (first.within !== undefined && !goesOn) || this.isKept(r, w.bot);
-    const own = this.#head(r, role, first, { policy, w, routing });
-    if (own === null && first.within === undefined) return this.#noneLeft(r, first, role, w);
+    const found = this.#head(r, role, first, { policy, w, routing });
+    const none = found?.none;
+    const own = none === undefined ? found : null;
+    if (own === null && first.within === undefined) return this.#noneLeft(r, first, role, w, none);
     const asked = { policy, w, routing };
-    const nobody = own === null ? this.#whyNobody(r, role, first.within ?? {}, asked) : null;
+    const nobody = own === null ? this.#whyNobody(r, role, first.within ?? {}, asked, none) : null;
     // One model alone that its sign-in cannot give is not asked for in vain: what helps is said at once.
     const { only } = routing;
     const isShut = isKept && only !== undefined && first.from !== 'message' && this.#isShut(only);
@@ -468,7 +507,7 @@ export class Resolver {
     const wider = (isLast ? [] : layers.slice(1)).map((l) =>
       l.choice.mode === 'automatic'
         ? (this.#automatic(r, role, w, l.within, chosen[0])?.refs ?? [])
-        : this.#written(l.choice, policy, profiles),
+        : this.#written(r, l, { policy, w, profiles }),
     );
     const chain = unique([...(light === undefined ? [] : [light]), ...chosen, ...wider.flat()]);
     const choices: Choice[] = control?.choices(chain, policy) ?? chain.map((ref) => ({ ref }));
@@ -500,7 +539,12 @@ export class Resolver {
       if (outcome === 'not_allowed')
         return { ...said, outcome, why: `This space may use none of the models for ${what}.` };
       const reason = one === undefined ? '' : ` ${nameOf(one.ref, names)} ${reasonOf(one)}.`;
-      return { ...said, outcome, why: `No model can be used for ${what} now.${reason}${isBack}` };
+      // Several accounts of one company, all of them full: that is one reason, and not as many as there are accounts.
+      const all = this.#o.pool.held(r, skipped);
+      if (all !== null) return { ...said, outcome, why: all.message };
+      const other = this.#o.pool.instead(r, skipped, policy);
+      const offer = other === null ? '' : ` ${other} still has room: put it first under your models.`;
+      return { ...said, outcome, why: `No model can be used for ${what} now.${reason}${isBack}${offer}` };
     }
     const [lead = now] = chain;
     if (by !== undefined && sameRef(lead, now))
@@ -530,14 +574,10 @@ export class Resolver {
   }
 
   /** What the first choice stands for now, and for a bot that is to be sparing who does the work in its place. */
-  #head(
-    r: Reader,
-    role: Role,
-    { choice, from, role: of, within }: Layer,
-    { policy, w, routing }: Asked,
-  ): Written | null {
+  #head(r: Reader, role: Role, first: Layer, { policy, w, routing }: Asked): Written | null {
+    const { choice, from, role: of, within } = first;
     if (choice.mode === 'automatic') return this.#automatic(r, role, w, within);
-    const refs = this.#written(choice, policy, this.#o.control()?.profiles() ?? []);
+    const refs = this.#written(r, first, { policy, w, profiles: this.#o.control()?.profiles() ?? [] });
     const [chosen] = refs;
     // What they chose for this very talk or message, and a bot that is kept to one model, is nothing to spare on.
     const isSparing =
@@ -556,6 +596,8 @@ export class Resolver {
     role: Role,
     within: Within,
     { policy, w, routing }: Asked,
+    /** Why an account may not take over from another one of its company, when that is all that there is. */
+    none?: string,
   ): { name: string; reason: string; why: string } {
     const { only, vendor } = within;
     const [control, facts] = [this.#o.control(), this.#o.facts()];
@@ -569,7 +611,10 @@ export class Resolver {
         : `${company} (${label})`;
     const state = control?.profiles().find((p) => p.profile === only?.profile);
     const out = only === undefined || control === null ? null : signInOut(control, state);
-    const shared = control === null ? null : sharedReason(own.map((k) => outNow(control, k, policy)));
+    const shared =
+      control === null
+        ? null
+        : sharedReason(own.map((k) => outNow(control, k, { policy, now: this.#o.clock.now() })));
     const seen = gather(r, this.#o, role, w, this.#wantedOf(r, role, w, within));
     const needsLeave = own.length > 0 && own.every((k) => k.isPlan) && seen?.mayUsePlans === false;
     const reason =
@@ -580,14 +625,22 @@ export class Resolver {
           ? NEEDS_LEAVE
           : seen?.lacks !== undefined
             ? hasNone(seen.lacks)
-            : 'has no model that may be taken for this. Look at what Automatic may use');
-    const back = out === null && shared?.until !== undefined ? ` ${this.#backAt(r, name, shared.until)}` : '';
+            : none !== undefined
+              ? 'has no account that may answer this now'
+              : 'has no model that may be taken for this. Look at what Automatic may use');
+    const isOther = out === null && shared === null && !needsLeave && seen?.lacks === undefined;
+    const back =
+      out === null && shared?.until !== undefined
+        ? ` ${this.#backAt(r, name, shared.until)}`
+        : isOther && none !== undefined
+          ? ` ${none}`
+          : '';
     const isOfBot = only !== undefined && routing.only?.profile === only.profile;
     return { name, reason, why: (isOfBot ? keptWords : namedWords)(name, reason, back) };
   }
 
   /** Nothing is left that Automatic may take, or nothing was there. */
-  #noneLeft(r: Reader, { from, role: of, choice }: Layer, role: Role, w: Where): Resolved {
+  #noneLeft(r: Reader, { from, role: of, choice }: Layer, role: Role, w: Where, because = ''): Resolved {
     const isEmpty = (this.#o.facts()?.all() ?? []).length === 0;
     const what = ROLE_WORDS[role];
     const lacks = gather(r, this.#o, role, w, this.#wantedOf(r, role, w))?.lacks;
@@ -598,7 +651,7 @@ export class Resolver {
       ...{ ...none, outcome: isEmpty ? 'none' : 'not_allowed' },
       why: isEmpty
         ? `No model is set up for ${what}.`
-        : `Automatic may take none of the models here for ${what}.`,
+        : `Automatic may take none of the models here for ${what}. ${because}`.trimEnd(),
     };
   }
   #nameOf(ref: ModelRef): string {

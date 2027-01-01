@@ -12,6 +12,7 @@ import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
 import { inspect, restoreStatus, restoreTest } from './commands/restore.ts';
 import { runtime } from './commands/runtime.ts';
+import { importBot, importPreview, share } from './commands/share.ts';
 import {
   cancel,
   devices,
@@ -27,6 +28,10 @@ import { Failure, failed, usage } from './failure.ts';
 import { Output } from './io.ts';
 import { KeyFile } from './keys.ts';
 
+interface Named {
+  name?: string;
+  space?: string;
+}
 interface Command {
   /** The names of its arguments, each of which must be given. */
   args: string[];
@@ -35,7 +40,9 @@ interface Command {
   does: string;
   /** Takes `--op`. */
   changes?: true;
-  run(c: Client, out: Output, a: string[], op?: string): Promise<void>;
+  /** Takes `--name` and `--space`. */
+  names?: true;
+  run(c: Client, out: Output, a: string[], op?: string, named?: Named): Promise<void>;
 }
 
 const COMMANDS: Record<string, Command> = {
@@ -106,6 +113,19 @@ const COMMANDS: Record<string, Command> = {
     },
     run: (c, out, [action = '', which]) => runtime(c, out, action, which),
   },
+  share: {
+    ...{ args: ['bot'], does: 'print a link that gives this bot to somebody else, and say what stays here' },
+    run: (c, out, [bot = '']) => share(c, out, bot),
+  },
+  'import preview': {
+    ...{ args: [], optional: 'link', does: 'show the bot of a link, or of a link or a file on stdin' },
+    run: (c, out, [link]) => importPreview(c, out, link),
+  },
+  import: {
+    ...{ args: [], optional: 'link', does: 'the same, and ask for it. You sign it in the app' },
+    ...{ changes: true, names: true },
+    run: (c, out, [link], op, named = {}) => importBot(c, out, link, named, op),
+  },
   usage: { args: [], does: 'what it has cost', run: (c, out) => costs(c, out) },
   'backup status': { args: [], does: 'whether the backups are good', run: (c, out) => backupStatus(c, out) },
   'backup run': {
@@ -167,6 +187,7 @@ function help(): string {
     ...rows.map(([name = '', does = '']) => `  ${name.padEnd(24)} ${does}`),
     '',
     '  --json       one JSON object on each line',
+    '  --name <name>, --space <space>   for import: what the bot is called here, and where it works',
     '  --op <id>    the id of a change. The same id again gives the first answer and changes nothing',
     '',
     'To approve, to resume or to change the policy, use the app.',
@@ -180,7 +201,7 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
       args: argv,
       options: {
         ...{ json: { type: 'boolean' }, version: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
-        op: { type: 'string' },
+        ...{ op: { type: 'string' }, name: { type: 'string' }, space: { type: 'string' } },
       },
       allowPositionals: true,
     });
@@ -198,6 +219,13 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
   if (values.help === true) return o.put({ help: help() }, help());
   if (name === undefined) throw usage('give a command. See xinu --help');
   if (APP_ONLY.includes(name)) throw failed('use the app');
+
+  const named: Named = {
+    ...(values.name === undefined ? {} : { name: values.name }),
+    ...(values.space === undefined ? {} : { space: values.space }),
+  };
+  if (Object.keys(named).length > 0 && (!Object.hasOwn(COMMANDS, name) || COMMANDS[name]?.names !== true))
+    throw usage(`xinu ${name} takes no --name and no --space`);
 
   const local = Object.hasOwn(LOCAL, name) ? LOCAL[name] : undefined;
   if (local !== undefined) {
@@ -219,7 +247,7 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
   if (values.op !== undefined && command.changes !== true) throw usage(`xinu ${name} takes no --op`);
   const client = new Client(file.read(), (p) => (p === null ? file.remove() : file.write(p)));
   try {
-    await command.run(client, o, args, values.op);
+    await command.run(client, o, args, values.op, named);
   } finally {
     client.close();
   }

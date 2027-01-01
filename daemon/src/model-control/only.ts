@@ -41,7 +41,7 @@ export function keptTo(
     const refs = l.choice.refs
       .map((ref) => through(only, provider, ref))
       .filter((ref) => isWithin(only, ref));
-    return refs.length === 0 ? [] : [{ ...l, choice: { ...l.choice, refs } }];
+    return refs.length === 0 ? [] : [{ ...l, choice: { ...l.choice, refs }, within }];
   });
   const last: Layer = {
     ...{ from: 'bot', role, within },

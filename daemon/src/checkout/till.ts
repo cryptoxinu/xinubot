@@ -1,5 +1,5 @@
 import type { Browser } from '../browser/service.ts';
-import type { OpenTab, PageView } from '../browser/tabs.ts';
+import { NO_PICTURE, type OpenTab, type PageView, requireNoCode } from '../browser/tabs.ts';
 import { LoginPage, isTraced } from '../browser/page/login.ts';
 import { tells } from '../credentials/fill.ts';
 import { EffectNotApplied } from '../engine/types.ts';
@@ -44,7 +44,7 @@ export interface Paid {
   state: 'paid' | 'failed' | 'unknown';
   /** The number that the shop gave. */
   ref?: string;
-  /** A picture of the page that says so, when it shows nothing of the card. */
+  /** A picture of the page that says so, when it shows nothing of the card and no code was typed in its tab. */
   picture?: { bytes: Uint8Array; mediaType: string };
 }
 /** The page of the shop, for the one module that pays there. A test plays one. */
@@ -368,6 +368,7 @@ class Payment {
   }
   async #placed(now: Said): Promise<Paid> {
     const picture = await this.#in(async (page) => {
+      requireNoCode(this.#tab, NO_PICTURE);
       const held = await new LoginPage(page, this.#clock).everything();
       return tells(held, this.#secrets) ? null : page.print();
     }).catch(() => null);

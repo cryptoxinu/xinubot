@@ -47,7 +47,7 @@ export async function threeModels(
     ...more
   }: Pick<
     NonNullable<Parameters<typeof wholeDaemon>[2]>,
-    'modelClock' | 'sees' | 'fixtures' | 'background' | 'signIns'
+    'modelClock' | 'sees' | 'fixtures' | 'background' | 'signIns' | 'swap'
   > = {},
 ): Promise<WholeDaemon> {
   const d = await wholeDaemon(t, turns, { ...more, signIns: [THREE, ...signIns] });

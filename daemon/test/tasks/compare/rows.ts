@@ -64,7 +64,7 @@ export function offersIn(
         kind,
       },
       ...{ page: `${source.origin}/results`, freshMs: freshFor({ result: { form: 'comparison' } }, kind) },
-      wantsCode: (source.items ?? []).length > 0,
+      ...((source.items ?? []).length > 0 ? { code: 'no' as const } : {}),
     }),
   );
 }

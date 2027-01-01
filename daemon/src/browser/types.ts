@@ -301,7 +301,8 @@ export interface BrowserService {
   registerSiteRules(fn: (runId: string, origin: string) => SiteRule | null): void;
   registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void;
   locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]>;
-  text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }>;
+  /** `entry`: of a list of choices, the words of the chosen one. */
+  text(l: TabLease, at: RefAt): Promise<{ text: string; entry?: string; labels: Labels }>;
   line(runId: string): { place: number; since: number } | null;
   /**
    * The account that this run signs in with at a site (R-498): the one that its bot may use, one of several by what the owner

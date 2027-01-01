@@ -16,6 +16,7 @@ import type { BlobStore, EventRow, Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
 import { AdList } from './ad-list.ts';
+import { CodeSites } from './code-sites.ts';
 import { endLeft } from '../credentials/rows.ts';
 import { type AskMore, type Asker, Challenges } from './challenges.ts';
 import type { ChromeStart, Chrome } from './chrome/chrome.ts';
@@ -34,7 +35,7 @@ import {
   endLogin,
   loginToEnd,
 } from './new-site.ts';
-import { HOLDS_SECRET } from './page/guard.ts';
+import { HOLDS_SECRET, STAYS_THERE, isElsewhere, leadsOutOf } from './page/guard.ts';
 import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
@@ -42,7 +43,16 @@ import { allowedAt } from './press-gate.ts';
 import { Profiles } from './profiles.ts';
 import { NO_CHROME, Running } from './running.ts';
 import { type Seen, type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
-import { type OpenTab, type PageView, Tabs, isByHand, labelsOfTab } from './tabs.ts';
+import {
+  NO_FILE,
+  NO_PICTURE,
+  type OpenTab,
+  type PageView,
+  Tabs,
+  isByHand,
+  labelsOfTab,
+  requireNoCode,
+} from './tabs.ts';
 import type {
   ActResult,
   BlobRef,
@@ -121,6 +131,8 @@ export interface Order {
   to?: readonly string[];
   sends?: true;
   makesAccount?: true;
+  /** What is typed is a code of the owner for this origin: before the first letter the tab is kept to it for good. */
+  only?: string;
   talks?: readonly string[];
   /** Whoever asks looks at the page after it, so the page is not read anew here, which would void the look that they have. */
   looksItself?: true;
@@ -141,6 +153,7 @@ export class Browser implements BrowserService {
   readonly challenges: Challenges;
   readonly files: TabFiles;
   readonly #pages: ChromePages;
+  readonly #codes = new CodeSites(() => this.tabs.all);
   /** Tabs at a site whose advertising the owner lets through. */
   readonly #withAds = new Set<string>();
   /** Origins without encryption that the owner has allowed, for each tab. */
@@ -150,7 +163,7 @@ export class Browser implements BrowserService {
   /** The site of the control page for which the owner has signed, by its tab. */
   readonly #ordered = new WeakMap<OpenTab, string>();
   #rules: ((runId: string, origin: string) => SiteRule | null) | null = null;
-  #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
+  readonly #planned: ((runId: string, origin: string, text: string) => boolean)[] = [];
   #isReady = false;
   #begun: Promise<void> | null = null;
   #isRecovered = false;
@@ -199,7 +212,7 @@ export class Browser implements BrowserService {
     this.#pages = new ChromePages({
       ...{ clock, running: this.running },
       why: (o, url) => this.#why(o, url),
-      whyFrame: (o, url) => this.#ruledOut(o, url, { frame: true }),
+      whyFrame: (o, url) => this.#codes.why(o, url) ?? this.#ruledOut(o, url, { frame: true }),
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       isOfAds: (host) => this.ads.has(host),
@@ -224,6 +237,7 @@ export class Browser implements BrowserService {
         this.challenges.lost(o.id, 'superseded');
         this.#withAds.delete(o.id);
         this.#plain.delete(o.id);
+        this.#codes.tidy();
         void this.files.ended(o.id).catch((e: unknown) => p.failed('browser.files', e));
         this.#changed();
       },
@@ -366,6 +380,10 @@ export class Browser implements BrowserService {
   }
   #why(o: OpenTab, url: URL): string | null {
     if (o.keepsOut?.(url) === true) return HOLDS_SECRET;
+    const ofCode = this.#codes.why(o, url);
+    if (ofCode !== null) return ofCode;
+    // The site itself can lead there too, once the way has begun.
+    if (o.within !== null && isElsewhere(url.href, o.within)) return NOT_THE_WAY;
     let site: Site | null;
     try {
       site = this.siteOf(o);
@@ -430,7 +448,8 @@ export class Browser implements BrowserService {
 
   /** Code fixed this text for this site before any page was read (R-378). */
   isPlanned(o: OpenTab, origin: string, text: string): boolean {
-    return o.runId !== null && this.#planned?.(o.runId, origin, text) === true;
+    const { runId } = o;
+    return runId !== null && this.#planned.some((knows) => knows(runId, origin, text));
   }
 
   // Tabs.
@@ -520,12 +539,19 @@ export class Browser implements BrowserService {
   async #go(o: OpenTab, page: PageView, url: string): Promise<void> {
     const to = URL.parse(url);
     if (to === null) throw new XinuError('invalid_argument', 'this is no address');
+    // Beside a code at this site the tab may show it as well, once it is kept there like the other one.
+    const isBeside = this.#codes.isBeside(o, to);
+    if (isBeside) o.codeAt = to.origin;
     const why = this.#why(o, to);
-    if (why !== null)
+    if (why !== null) {
+      if (isBeside) o.codeAt = null;
       throw new XinuError('policy_blocked', `not opened: ${why}`, { address: url.slice(0, 500) });
+    }
+    if (o.codeAt !== null && page.keptTo !== o.codeAt) await page.keepTo(o.codeAt);
     const site = this.siteOf(o);
     const isSigningIn = isAtDoor(o);
     if (site !== null && !isSigningIn) await this.#identify(o, site, page);
+    if (o.within !== null) await page.keepWithin(o.within);
     if (this.#read((r) => ownRule(r, to.origin)).ads) this.#withAds.add(o.id);
     else this.#withAds.delete(o.id);
     try {
@@ -547,6 +573,30 @@ export class Browser implements BrowserService {
     o.title = await page.title();
   }
 
+  /**
+   * Until `work` is over this tab reaches `origin` alone: its page goes nowhere else, whoever leads it, and nothing that a
+   * script of it sends does. `work` does not begin where that cannot be had, nor where somebody is signed in: what a site
+   * keeps at work beside its pages is not stopped there, since those pages may need it. Nor does it beside another page of
+   * this run, which could be on its way to the site, and none opens there before it is over.
+   */
+  async within<T>(o: OpenTab, origin: string, work: () => Promise<T>): Promise<T> {
+    await this.tabs.closed(o.runId);
+    this.#codes.requireAloneOnWay(o, origin);
+    // Nothing is waited for in between, so from here on no other tab of the run begins to open the site.
+    o.within = origin;
+    try {
+      await this.#in(o, async (page) => {
+        await page.keepWithin(origin);
+        // Only now, since a window that the page has opened meanwhile can still be there.
+        this.#codes.requireNoStray(o, await page.others(), origin);
+      });
+      return await work();
+    } finally {
+      o.within = null;
+      // A page that is gone has nothing to let out, and one that does not hear it stays as it is.
+      await o.page?.letOut().catch(() => undefined);
+    }
+  }
   /** Opens an address in this tab and reads it. */
   visit(o: OpenTab, url: string, more: { signal?: AbortSignal; plain?: true } = {}): Promise<Snapshot> {
     const origin = URL.parse(url)?.origin;
@@ -624,13 +674,18 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(id, act);
           this.#requireUntaken(o);
+          requireInside(order.only ?? o.codeAt, now, page.url, act);
           await order.check(now, page);
           // The owner can have taken over while it was looked at.
           this.#requireUntaken(o);
+          if (o.within !== null) this.#codes.requireNoneThere(o, o.within);
         };
         // Whatever says no here says it before the page was given anything, and its error carries that proof.
         const paths = await check()
-          .then(() => (files.length === 0 ? [] : this.files.lay(o.id, files)))
+          .then(async () => {
+            if (order.only !== undefined) await this.#keepCodeIn(o, page, order.only);
+            return files.length === 0 ? [] : this.files.lay(o.id, files);
+          })
           .catch((e: unknown) => {
             throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
           });
@@ -650,6 +705,26 @@ export class Browser implements BrowserService {
       { signal },
     );
   }
+  /** Said of the tab first, so that a page which comes anew meanwhile is kept there too. */
+  async #keepCodeIn(o: OpenTab, page: PageView, origin: string): Promise<void> {
+    if (o.codeAt !== null && o.codeAt !== origin) throw new XinuError('policy_blocked', STAYS_THERE);
+    await this.tabs.closed(o.runId);
+    this.#codes.requireAlone(o, origin);
+    // Nothing is waited for in between, so from the one to the other no page of the site comes.
+    this.#codes.add(o, origin);
+    o.codeAt = origin;
+    await page.keepTo(origin);
+    // Only now, since a window that the page has opened meanwhile can still be there.
+    this.#codes.requireNoStray(o, await page.others());
+  }
+  /** Whether `within` could begin at this origin now, as far as other tabs are concerned. */
+  isAloneAt(o: OpenTab, origin: string): boolean {
+    return this.#codes.isAloneOnWay(o, origin);
+  }
+  /** Before the owner is asked for a code: throws while no code could be typed there. */
+  requireAlone(o: OpenTab, origin: string): void {
+    this.#codes.requireAlone(o, origin);
+  }
   #endedSession(o: OpenTab): never {
     if (o.as !== 'public') this.sites.signedOut(o.as.account);
     throw new XinuError('needs_sign_in', 'the site asks for a password now: use sign_in');
@@ -658,9 +733,11 @@ export class Browser implements BrowserService {
     return this.#in(
       o,
       async (page) => {
+        requireNoCode(o, NO_FILE);
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(order.id, order.act);
           this.#requireFree(o);
+          requireInside(o.codeAt, now, page.url, order.act);
           await order.check(now, page);
           this.#requireFree(o);
         };
@@ -671,7 +748,14 @@ export class Browser implements BrowserService {
     );
   }
   shoot(o: OpenTab, at?: RefAt, signal: AbortSignal = NEVER): Promise<BlobRef> {
-    return this.#in(o, async (page) => this.#kept(o, await page.picture(at), 'image/png'), { signal });
+    return this.#in(
+      o,
+      async (page) => {
+        requireNoCode(o, NO_PICTURE);
+        return this.#kept(o, await page.picture(at), 'image/png');
+      },
+      { signal },
+    );
   }
   async #kept(o: OpenTab, bytes: Uint8Array, mediaType: string): Promise<BlobRef> {
     const about = { mediaType, origin: 'untrusted' as const, labels: this.labelsOf(o) };
@@ -1073,6 +1157,7 @@ export class Browser implements BrowserService {
       const isActive = ACTIVE.includes(state as never);
       if (!isActive) this.files.forget(runId);
       if (!isActive) this.#refused.delete(runId);
+      if (!isActive) this.#codes.over(runId);
       for (const o of this.tabs.ofRun(runId)) {
         // The page of an errand can be the owner's by now. The errand lets go of it itself, or its pin runs out.
         if (!isActive && o.pin?.why === 'errand') continue;
@@ -1281,6 +1366,7 @@ export class Browser implements BrowserService {
   capture(l: TabLease): Promise<BlobRef> {
     const o = this.#of(l);
     return this.#in(o, async (page) => {
+      requireNoCode(o, NO_PICTURE);
       const { bytes, mediaType } = await page.print();
       return this.#kept(o, bytes, mediaType);
     });
@@ -1322,15 +1408,18 @@ export class Browser implements BrowserService {
     this.#rules = fn;
   }
   registerPlanned(fn: (runId: string, origin: string, text: string) => boolean): void {
-    if (this.#planned !== null) throw new XinuError('conflict', 'somebody knows the planned texts already');
-    this.#planned = fn;
+    this.#planned.push(fn);
   }
   async locate(l: TabLease, by: { role: string; name: string; within?: string }): Promise<RefAt[]> {
     return this.#in(this.#of(l), (page) => Promise.resolve(page.locate(by)));
   }
-  async text(l: TabLease, at: RefAt): Promise<{ text: string; labels: Labels }> {
+  async text(l: TabLease, at: RefAt): Promise<{ text: string; entry?: string; labels: Labels }> {
     const o = this.#of(l);
-    return { text: await this.#in(o, (page) => page.text(at)), labels: this.labelsOf(o) };
+    const said = await this.#in(o, async (page) => {
+      const entry = page.entry(at);
+      return { text: await page.text(at), ...(entry === null ? {} : { entry }) };
+    });
+    return { ...said, labels: this.labelsOf(o) };
   }
   line(runId: string): { place: number; since: number } | null {
     return this.tabs.line.of(runId);
@@ -1338,6 +1427,21 @@ export class Browser implements BrowserService {
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }> {
     return this.tabs.line.keepAccount(account, runId);
   }
+}
+const NOT_THE_WAY = 'it is another site than the one at which this way was proved';
+/** What only looks, or moves the page, sends nothing that stands in it. */
+const MOVES: ReadonlySet<BrowserAct['kind']> = new Set(['scroll', 'hover']);
+/**
+ * In a tab for a code of `at`: the page, the part of it that is touched, and where its form or link leads are all of that
+ * very origin. Else nothing is typed or pressed there at all.
+ */
+function requireInside(at: string | null, now: Judged, address: string, { kind }: BrowserAct): void {
+  if (at === null || MOVES.has(kind)) return;
+  if (isElsewhere(address, at) || leadsOutOf(at, now))
+    throw new XinuError(
+      'policy_blocked',
+      'this would give a code of the owner to another address than that of its own site, so nothing was typed or pressed',
+    );
 }
 interface InTab {
   opens?: boolean;

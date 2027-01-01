@@ -15,6 +15,8 @@ import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
 import { endTurn, noteRefusal } from '../sites/pace.ts';
 import { taskOf } from '../teach/files.ts';
 import { stepIds } from '../teach/keep-parts.ts';
+import type { AtSite } from '../learned/book.ts';
+import type { Trace } from '../learned/build.ts';
 import { type Doing, runCard } from './card.ts';
 import { type Used, spelt } from './planned.ts';
 
@@ -31,6 +33,8 @@ export interface DeskParts {
   view(r: Reader): HomeView | null;
   labels(r: Reader, runId: string): Labels;
   sites: readonly SiteEntry[];
+  /** Whether the learned steps of a place want somebody to look at them. */
+  needsLook(r: Reader, at: AtSite): boolean;
   failed(what: string, e: unknown): void;
 }
 /** A place that a run looks at now. */
@@ -42,6 +46,15 @@ export interface Work {
   /** What the owner was asked for there, and until when it waits. */
   waits?: { needs: 'sign_in' | 'challenge'; cardId: string; until: number };
   used: Used[];
+  /** What its page said last, and what it said before the search. */
+  seen: string[];
+  before: string[];
+  /** What was done there, for code to learn the way. Null: a part of it is no step (rule 83). */
+  trace: Trace[] | null;
+  /** The learned steps were taken there, which happens once. */
+  isTaken?: true;
+  /** What the run had cost when they led nowhere. */
+  missedAt?: number;
   timer: { cancel(): void } | null;
 }
 export interface TaskAt {
@@ -56,6 +69,9 @@ export class Desk {
   readonly #p: DeskParts;
   readonly #work = new Map<string, Work[]>();
 
+  /** Places of a run that were searched with a code of the owner, whatever the site made of it. */
+  readonly #coded = new Map<string, Set<string>>();
+
   constructor(p: DeskParts) {
     this.#p = p;
   }
@@ -65,6 +81,12 @@ export class Desk {
   find(runId: string, source: string): Work | undefined {
     return this.of(runId).find((w) => w.source.id === source);
   }
+
+  searchedWithCode(runId: string, source: string): void {
+    this.#coded.set(runId, new Set([...(this.#coded.get(runId) ?? []), source]));
+  }
+  wasSearchedWithCode = (runId: string, source: string): boolean =>
+    this.#coded.get(runId)?.has(source) === true;
 
   /** The task of a run and one of its places, by its id or by what the owner calls it. */
   at(r: Reader, runId: string, name?: string): TaskAt & { source: SiteSource | null } {
@@ -91,7 +113,8 @@ export class Desk {
   }
 
   begin(runId: string, source: SiteSource, doing: Doing): Work {
-    const w: Work = { runId, source, doing, tab: null, used: [], timer: null };
+    const nothing = { tab: null, used: [], seen: [], before: [], trace: [], timer: null };
+    const w: Work = { runId, source, doing, ...nothing };
     this.#work.set(runId, [...this.of(runId), w]);
     this.#arm(w);
     return w;
@@ -199,8 +222,16 @@ export class Desk {
       rows: new Map(
         [...Map.groupBy(offers, (o) => o.source)].map(([id, of]) => [
           id,
-          { n: of.length, kind: of[0]?.kind ?? '', isGuest: of.some((o) => o.account === null) },
+          {
+            ...{ n: of.length, kind: of[0]?.kind ?? '', isGuest: of.some((o) => o.account === null) },
+            code: (['no', 'unknown', 'yes'] as const).find((c) => of.some((o) => o.code === c)),
+          },
         ]),
+      ),
+      odd: new Set(
+        task.sources
+          .filter(isSite)
+          .flatMap((source) => (this.#p.needsLook(t, { row, task, source }) ? [source.id] : [])),
       ),
       links: new Map(
         task.sources.filter(isSite).flatMap((s) => {
@@ -227,6 +258,7 @@ export class Desk {
   over(t: Tx, runId: string): void {
     const left = this.of(runId);
     this.#work.delete(runId);
+    this.#coded.delete(runId);
     for (const w of left) {
       w.timer?.cancel();
       endTurn(t, w.source.origin, { runId, now: this.#p.clock.now() });

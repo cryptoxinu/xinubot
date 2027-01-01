@@ -5,6 +5,7 @@ import type { CardRecord, Json, JsonObject } from '@xinu/proto';
 import { COMMIT, VERSION } from '../build-info.ts';
 import { HealthReports, putNotice } from '../engine/health.ts';
 import { registerSystemJob } from '../engine/module.ts';
+import { readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -34,6 +35,7 @@ import { chromeIn } from './running.ts';
 import { Browser } from './service.ts';
 import { SETTINGS, checkSetting } from './sites.ts';
 import type { BrowserService } from './types.ts';
+import type {} from '../vault/use/port.ts';
 import { versionBehind } from './version-age.ts';
 
 declare module '../host.ts' {
@@ -119,6 +121,14 @@ export function browserModule(o: BrowserOptions): DaemonModule {
         browserTool({
           ...{ browser: made, store, addresses: () => h.port('addressRecord') },
           citations: () => h.optional('citations'),
+          async withoutVault(runId, texts) {
+            const { id, rootId } = store().readTx((r) => readRun(r, runId));
+            const asked = texts.map((text) => ({ type: 'text' as const, text }));
+            const clean = await h.optional('vaultUse')?.scrub({ id, rootId }, asked);
+            const said = (clean ?? []).flatMap((b) => (b.type === 'text' ? [b.text] : []));
+            // What could not be looked through comes back as one word for all of it.
+            return said.length === texts.length ? said : null;
+          },
           deviceAt: (url, isNamed) => h.port('egressProxy').deviceAt(url, isNamed),
           ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
         }),

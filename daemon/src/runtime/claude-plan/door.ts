@@ -10,6 +10,7 @@ import type { PlanLogins } from '../plan-logins.ts';
 import { digested, lapseBilling, lastAccount, rememberAccount } from './billing.ts';
 import type { PlanHolds } from './holds.ts';
 import type { Installer } from './installer.ts';
+import { forgetKnown, knownOf, noteEnd, timeIn } from './known.ts';
 import { closeSignInCards } from './sign-in-cards.ts';
 import type { ClaudeSignIn, Who } from './sign-in.ts';
 
@@ -36,11 +37,15 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
       if (now !== null) return now;
       const since = holds.signInLostSince({ provider: o.provider(profile), profile });
       if (since !== null) return { step: 'lost', since };
-      const seen = store().readTx((r) => (needsSignIn(r, profile) ? null : lastAccount(r, profile)));
-      if (seen === null) return { step: 'signed_out' };
+      const seen = store().readTx((r) =>
+        needsSignIn(r, profile) ? null : { who: lastAccount(r, profile), ends: knownOf(r, profile).ends },
+      );
+      if (seen === null || seen.who === null) return { step: 'signed_out' };
+      const { who, ends } = seen;
       return {
         step: 'signed_in',
-        ...(seen.shown === undefined ? {} : { email: seen.shown }),
+        ...(who.shown === undefined ? {} : { email: who.shown }),
+        ...(ends === undefined ? {} : { endsAt: ends.at, endsSaidAt: ends.saidAt }),
       };
     },
     start: (profile) => signIn.start(profile),
@@ -52,7 +57,8 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
     removeBy: 'open claude.ai/settings/claude-code and take away what is listed there.',
     // Its models stand in the dated list: the program names none before a talk.
     models: () => [],
-    room: () => null,
+    room: (profile) => store().readTx((r) => knownOf(r, profile).room ?? null),
+    account: (profile) => store().readTx((r) => lastAccount(r, profile)?.email ?? null),
     training: {
       ask: 'The use of my chats for training is off in my Claude account',
       where: 'It is a switch in the settings of claude.ai, among those for privacy. Only you can see it.',
@@ -72,7 +78,7 @@ export function signedInAs(
     holds: Pick<PlanHolds, 'signInOk' | 'heardSignIn'>;
   },
   profile: string,
-  { wasThere, ...who }: Who & { wasThere: boolean },
+  { wasThere, ends, ...who }: Who & { wasThere: boolean },
 ): void {
   const now = o.clock.now();
   o.store().tx((t) => {
@@ -91,6 +97,9 @@ export function signedInAs(
     forgetRefusals(t, profile);
     closeSignInCards(t, profile);
     rememberAccount(t, profile, who, now, isOther ? null : before);
+    // Another account has another allowance, and every new sign-in another end.
+    if (isOther) forgetKnown(t, profile);
+    noteEnd(t, profile, timeIn(ends, now), now);
   });
   const key = { provider: o.provider(profile), profile };
   o.holds.signInOk(key, wasThere ? o.holds.heardSignIn(key) : undefined);

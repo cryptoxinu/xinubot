@@ -92,16 +92,47 @@ extension Pill where Words == PillWords {
 public struct SharePill: View {
   private let title: LocalizedStringKey
   private let symbol: String
+  private let size: PillSize
   private let id: String
   private let words: String
 
-  public init(_ title: LocalizedStringKey, symbol: String, id: String, words: String) {
-    (self.title, self.symbol, self.id, self.words) = (title, symbol, id, words)
+  public init(
+    _ title: LocalizedStringKey, symbol: String, size: PillSize = .regular, id: String,
+    words: String
+  ) {
+    (self.title, self.symbol, self.size) = (title, symbol, size)
+    (self.id, self.words) = (id, words)
   }
 
   public var body: some View {
     ShareLink(item: words) { PillWords(title: Text(title), symbol: symbol) }
-      .buttonStyle(PillStyle(kind: .main, size: .regular)).accessibilityIdentifier(id).asDrawn()
+      .buttonStyle(PillStyle(kind: .main, size: size)).accessibilityIdentifier(id).asDrawn()
+  }
+}
+
+/// A pill that opens the share sheet of the system with a file. `name` stands there beside it.
+public struct ShareFilePill<Item: Transferable>: View {
+  private let title: LocalizedStringKey
+  private let symbol: String
+  private let kind: PillKind
+  private let size: PillSize
+  private let id: String
+  private let item: Item
+  private let name: String
+
+  public init(
+    _ title: LocalizedStringKey, symbol: String, _ kind: PillKind = .main,
+    size: PillSize = .regular, id: String, item: Item, name: String
+  ) {
+    (self.title, self.symbol, self.kind, self.size) = (title, symbol, kind, size)
+    (self.id, self.item, self.name) = (id, item, name)
+  }
+
+  public var body: some View {
+    ShareLink(item: item, preview: SharePreview(Text(verbatim: name))) {
+      PillWords(title: Text(title), symbol: symbol)
+    }
+    .buttonStyle(PillStyle(kind: kind, size: size)).accessibilityIdentifier(id).asDrawn()
   }
 }
 

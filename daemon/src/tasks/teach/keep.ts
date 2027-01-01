@@ -15,6 +15,10 @@ import { revise } from '../pick/runs.ts';
 import { STARTS_DO } from '../route/cues.ts';
 import { type ReadStatement, namedTask, tasksAt } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
+import { shownFile } from '../learned/book.ts';
+import { isLearned } from '../learned/types.ts';
+import { type MadeOfShown, isShownAgain, madeOfShown } from '../show/made.ts';
+import type { Shown } from '../show/shown.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
 import { mayPickUp, notAgain } from './again.ts';
 import {
@@ -36,7 +40,7 @@ import { draftOf } from './draft.ts';
 import { wordsAt } from './evidence.ts';
 import { filesOf, folderOf, rootOf, spaceIn, spaceOf, taskAt, taskOf, takenNames, tasksOf } from './files.ts';
 import { type Did, didBefore, didIn, madeFromRun, requireOnlyDone } from './from-run.ts';
-import { filesBack, requireOwnFolder, takeBack } from './history.ts';
+import { filesBack, lastWordsOf, requireOwnFolder, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
 import { joined } from './join.ts';
 import {
@@ -71,7 +75,7 @@ import {
 import { type Last, type Receipt, justDiscussed, lastOf } from './last.ts';
 import type { Loss } from './loss.ts';
 import { type Places, type Proposal, madeOf, requireFits } from './proposal.ts';
-import { codesOf } from './codes.ts';
+import { codesOf, withCodes } from './codes.ts';
 import { doubtedCodes, learntLine, listed } from './receipt.ts';
 import {
   type RuleLine,
@@ -94,6 +98,17 @@ import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
 export type { Wish } from './asks.ts';
+/** What was shown as a task, and the one that does the same already. */
+export interface Seen extends MadeOfShown {
+  old: TaskJson | null;
+}
+
+/** All that a yes to it would do. The number and the time that a new task gets are no part of that. */
+const cardOf = ({ task, steps, old }: Seen): string =>
+  JSON.stringify([
+    ...[steps, task.sources.map((s) => [s.label, s.origin, s.account ?? null])],
+    old === null ? { ...task, id: '', taughtAt: '' } : [old.id, old.name, old.title],
+  ]);
 
 /** Who is taught, and where it was said. */
 export interface Where {
@@ -113,6 +128,8 @@ export interface Placed extends ReadStatement {
   gives?: { items: KeptItem[]; tasks: string[] };
   /** It may be a one-off request or a text meant for somebody else. */
   asks?: true;
+  /** It needs no tap only because this task was taught right before it, which has to be so still when it is saved. */
+  adds?: string;
   /** The offered values that these words take, and whether they surely do. */
   uses?: { offers: Offer[]; isSure: boolean };
   /** Of an undo: which of the last changes the model takes it for, by its number in the note. */
@@ -178,7 +195,10 @@ export class Keep {
     return { view, tasks, last: { ...last, task: recent }, rules: rulesOf(view, w.bot, w.space) };
   }
 
-  /** One explicit order moves the whole folder. Its space in SKILL.md is unchanged. */
+  /**
+   * One explicit order moves the whole folder. Its space in SKILL.md is unchanged. The ways at the sites do not come along:
+   * in a change of the owner's they would pass for ones that the owner has shown, so code proves them anew.
+   */
   share(t: Tx, w: Where & { id: string }): Reply {
     const { view, tasks } = this.around(t, w);
     const previous = justDiscussed(t, w.threadId, w.bot, w.id);
@@ -192,10 +212,8 @@ export class Keep {
     const files = view.list(from).flatMap((path) => {
       const text = view.read(path);
       if (text === null) throw new XinuError('conflict', 'The task changed while it was being shared.');
-      return [
-        { path, text: null },
-        { path: to + path.slice(from.length), text },
-      ];
+      const gone = { path, text: null };
+      return isLearned(path) ? [gone] : [gone, { path: to + path.slice(from.length), text }];
     });
     const info = this.#commit(t, w, 'edit', files);
     return {
@@ -428,11 +446,12 @@ export class Keep {
     const now = this.#p.clock.now();
     const id = this.#newTask();
     const o = { id, places, at: now, taken: takenNames(view, w.bot), madeBy: 'owner' as const, whole: [at] };
-    const { task, notSure } = madeOf(proposal ?? draftOf(own, [at]), own, o);
+    const { task: read, notSure } = madeOf(proposal ?? draftOf(own, [at]), own, o);
+    const { task } = withCodes(t, w.space, read);
     const old =
       (known === undefined ? undefined : tasks.find((x) => x.id === known)) ?? this.sameAs(tasks, task);
     if (old != null) {
-      const more = joined(old, task);
+      const { task: more } = withCodes(t, w.space, joined(old, task));
       requireFits(more);
       if (same(old, more)) return iDoThat(old);
       const isMore = this.#isBeingTaught(t, w, old);
@@ -458,6 +477,19 @@ export class Keep {
       ...{ text: learntLine(task, codes), home: 'task' as const, task: task.id },
       receipt: receiptOf('learnt', info, task, open, uncheckedIn(null, task)),
     };
+  }
+
+  /**
+   * A code that the owner keeps by now goes to the places of their tasks that they use one at and that have none (rule
+   * 108). It is one change of theirs with its Undo, and nothing is said of a task that had it.
+   */
+  codeSaid(t: Tx, w: Where, item: string): Reply[] {
+    return this.around(t, w).tasks.flatMap((task): Reply[] => {
+      const { task: now, isNew } = withCodes(t, w.space, task, item);
+      if (!isNew) return [];
+      const info = this.#write(t, { ...w, tapped: true }, now, 'edit');
+      return [{ text: '', home: 'task', task: task.id, receipt: receiptOf('changed', info, now) }];
+    });
   }
 
   /** The owner goes on teaching it: its first receipt is all that was answered, so the next one says the whole of it. */
@@ -494,6 +526,57 @@ export class Keep {
     return {
       ...{ text: '', home: 'task' as const, task: task.id },
       receipt: receiptOf('picked_up', info, task, notSure),
+    };
+  }
+  /** What a recording of the owner comes to, and the task that does the same already. It writes nothing. */
+  seen(r: Reader, w: Pick<Where, 'bot' | 'space' | 'threadId'>, shown: Shown): Seen | null {
+    const { view, tasks } = this.around(r, w);
+    const now = this.#p.clock.now();
+    const mine = (this.#p.places(r, w.bot, w.space).accountsAt?.(shown.origin) ?? []).filter((a) => a.isMine);
+    const [account] = shown.hasSecret && mine.length === 1 ? mine : [];
+    const o = {
+      ...{ id: this.#newTask(), at: now, today: dayIn(now, ownerZone(r)) },
+      ...{ taken: takenNames(view, w.bot), titles: tasks.map((x) => x.title) },
+      ...(account === undefined ? {} : { account: account.account }),
+    };
+    const made = madeOfShown(shown, o);
+    if (made === null) return null;
+    return { ...made, old: tasks.find((x) => isShownAgain(x, made.task)) ?? null };
+  }
+  /**
+   * The owner has said yes to what they showed (R-385), as `read` says it, which stood on their card. When it would come to
+   * something else by now, nothing is kept, and what it comes to is given back for a card of its own. The way that they went is kept beside the task as steps that nobody
+   * has proved, so code goes them alone only once they gave the same rows as a model read (rule 102).
+   */
+  learnShown(
+    t: Tx,
+    w: Who & Pick<Where, 'space' | 'threadId'>,
+    shown: Shown,
+    read: Seen,
+  ): Reply | { other: Seen } | null {
+    const seen = this.seen(t, w, shown);
+    if (seen === null) return null;
+    if (cardOf(seen) !== cardOf(read)) return { other: seen };
+    const { steps, open, old } = read;
+    const task = old ?? seen.task;
+    const view = this.#p.home().view(t);
+    const at = {
+      folder: old === null ? folderOf(w.bot, task.name) : taskFolder(view, w.bot, old.name),
+      origin: task.sources[0]?.origin ?? shown.origin,
+    };
+    const way = steps === null ? [] : [shownFile(view, at, { origin: shown.origin, steps })];
+    if (old !== null) {
+      if (way.length === 0) return iDoThat(old);
+      const info = this.#commit(t, w, 'edit', way);
+      return {
+        ...{ text: `Done. In **${old.title}** I go there the way that you have shown me.`, home: 'task' },
+        ...{ task: old.id, receipt: receiptOf('changed', info, old) },
+      };
+    }
+    const info = this.#commit(t, w, 'create', [...filesOf(w.bot, task, w.space), ...way]);
+    return {
+      ...{ text: learntLine(task, codesOf(t, w.space, task)), home: 'task', task: task.id },
+      receipt: receiptOf('learnt', info, task, open),
     };
   }
   #fromRun(t: Tx, w: Where, did: Did, proposal: Proposal | null, madeBy: TaskJson['madeBy']) {
@@ -789,7 +872,8 @@ export class Keep {
     receipt: (Receipt & { version: string }) | null,
   ): Doing | null {
     if (task !== null && task.id !== receipt?.task) {
-      const version = changesOf(r, taskFolder(this.#p.home().view(r), w.bot, task.name), 1)[0]?.changeId;
+      const folder = taskFolder(this.#p.home().view(r), w.bot, task.name);
+      const version = lastWordsOf(r, folder)?.changeId;
       return version === undefined ? null : { wish: { do: 'undo', task: task.id, version } };
     }
     if (receipt === null) return null;

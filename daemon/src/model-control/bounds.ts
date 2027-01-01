@@ -4,11 +4,20 @@ import { ALL, spent } from '../engine/usage.ts';
 import { XinuError } from '../errors.ts';
 import type { KnownKind } from '../models/facts.ts';
 import type { Disowned } from '../gateway/ports.ts';
+import { type SwitchMode, switchMode } from '../models/switch-policy.ts';
+import { PLAN_RUNTIMES, type PlanRuntime } from '../models/types.ts';
 import { ceilingOf } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 
 /** From this part of the limit of a day on Automatic is careful, unless the owner names an amount. */
 const CAREFUL_SHARE = 0.6;
+
+/** The plan that the owner has put first at its company, and when. A model that they choose after that counts more. */
+export interface FirstPlan {
+  account: string;
+  at: number;
+}
+export type FirstPlans = Partial<Record<PlanRuntime, FirstPlan>>;
 
 /** What the owner lets Automatic do (R-563). That it may take one of the class `top` is signed, and stands in the entry. */
 export interface Bounds {
@@ -19,6 +28,9 @@ export interface Bounds {
   carefulFromMicro: number | null;
   /** The day for which the owner lifted that. */
   strongDay: string | null;
+  /** Whether it goes on with another plan of the same company by itself when one has reached its limit (R-148). */
+  switching: SwitchMode;
+  firstPlans: FirstPlans;
 }
 /** Null and missing are different things: null takes a value away. */
 export interface BoundsChange {
@@ -27,6 +39,9 @@ export interface BoundsChange {
   askFirst?: string | null;
   carefulFromMicro?: number | null;
   strongToday?: boolean;
+  switching?: SwitchMode;
+  /** This plan is asked first at its company from now on. */
+  first?: { runtime: PlanRuntime; account: string };
 }
 
 /** Where the owner's switch for a model stands: one for its family, or for itself where its vendor has none. */
@@ -35,22 +50,39 @@ export const familyId = (k: Pick<KnownKind, 'vendor' | 'family' | 'ref'>): strin
 
 export function readBounds(r: Reader): Bounds {
   const row = r.prepare('SELECT * FROM model_bounds WHERE id = 1').get();
-  if (row === undefined) return { off: new Set(), askFirst: null, carefulFromMicro: null, strongDay: null };
+  if (row === undefined)
+    return {
+      ...{ off: new Set(), askFirst: null, carefulFromMicro: null, strongDay: null },
+      ...{ switching: 'manual', firstPlans: {} },
+    };
   const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
   return {
     off: new Set(JSON.parse(String(row['families_off'])) as string[]),
     askFirst: text(row['ask_first']),
     carefulFromMicro: row['careful_from_micro'] === null ? null : Number(row['careful_from_micro']),
     strongDay: text(row['strong_day']),
+    switching: switchMode(r),
+    firstPlans: firstPlansIn(JSON.parse(String(row['first_plans']))),
   };
+}
+function firstPlansIn(v: unknown): FirstPlans {
+  const all = typeof v === 'object' && v !== null ? (v as Record<string, Partial<FirstPlan> | null>) : {};
+  return Object.fromEntries(
+    PLAN_RUNTIMES.flatMap((runtime) => {
+      const { account, at } = all[runtime] ?? {};
+      return typeof account === 'string' && typeof at === 'number' ? [[runtime, { account, at }]] : [];
+    }),
+  );
 }
 
 /** As a row keeps them. */
 type Kept = Omit<Bounds, 'off'> & { off: string[] };
+/** One that was kept before there was a choice between accounts says nothing of it. */
+type KeptThen = Omit<Kept, 'switching' | 'firstPlans'> & Partial<Pick<Kept, 'switching' | 'firstPlans'>>;
 /** Who changed them, and how they were before. */
 interface Change {
   by: string;
-  before: Kept;
+  before: KeptThen;
 }
 const kept = (b: Bounds): Kept => ({ ...b, off: [...b.off].sort() });
 const changesIn = (r: Reader): Change[] =>
@@ -68,14 +100,15 @@ function changesWith(t: Tx, by: string, before: Bounds): Change[] {
   return last.by === by ? all : [...all, { by, before: kept(before) }];
 }
 
-function put(t: Tx, b: Kept, changes: readonly Change[], now: number): void {
+function put(t: Tx, b: KeptThen, changes: readonly Change[], now: number): void {
   t.prepare(
-    `INSERT INTO model_bounds (id, families_off, ask_first, careful_from_micro, strong_day, changes, created_at, updated_at)
-     VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT (id) DO UPDATE SET families_off = ?1, ask_first = ?2,
-       careful_from_micro = ?3, strong_day = ?4, changes = ?5, updated_at = ?6`,
+    `INSERT INTO model_bounds (id, families_off, ask_first, careful_from_micro, strong_day, changes, created_at, updated_at,
+       switching, first_plans)
+     VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8) ON CONFLICT (id) DO UPDATE SET families_off = ?1, ask_first = ?2,
+       careful_from_micro = ?3, strong_day = ?4, changes = ?5, updated_at = ?6, switching = ?7, first_plans = ?8`,
   ).run([
     ...[JSON.stringify(b.off), b.askFirst, b.carefulFromMicro, b.strongDay],
-    ...[JSON.stringify(changes), now],
+    ...[JSON.stringify(changes), now, b.switching ?? 'manual', JSON.stringify(b.firstPlans ?? {})],
   ]);
 }
 
@@ -86,7 +119,7 @@ export function takeBackBounds(
   now: number,
 ): string[] {
   const left = changesIn(t);
-  let before: Kept | undefined;
+  let before: KeptThen | undefined;
   for (let last = left.at(-1); last !== undefined && devices.includes(last.by); last = left.at(-1)) {
     before = last.before;
     left.pop();
@@ -110,9 +143,15 @@ export function changeBounds(t: Tx, c: BoundsChange, by: string, now: number): v
   const off = new Set([...before.off, ...(c.off ?? [])]);
   for (const id of c.on ?? []) off.delete(id);
   const { askFirst = before.askFirst, carefulFromMicro = before.carefulFromMicro } = c;
+  const { switching = before.switching, first } = c;
+  const firstPlans: FirstPlans =
+    first === undefined
+      ? before.firstPlans
+      : { ...before.firstPlans, [first.runtime]: { account: first.account, at: now } };
   const today = periodsNow(t, now).day.name;
   const strongDay = c.strongToday === undefined ? before.strongDay : c.strongToday ? today : null;
-  put(t, kept({ off, askFirst, carefulFromMicro, strongDay }), changesWith(t, by, before), now);
+  const after = { off, askFirst, carefulFromMicro, strongDay, switching, firstPlans };
+  put(t, kept(after), changesWith(t, by, before), now);
 }
 
 /** How the money of today stands. */

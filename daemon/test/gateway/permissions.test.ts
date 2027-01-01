@@ -38,6 +38,8 @@ const CLI: RouteId[] = [
   ] as const),
   ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test', 'POST /health-days/off'] as const),
+  // A look at a shared bot, and the wish for it, which the owner signs in an app.
+  ...(['POST /shared-bots/preview', 'POST /shared-bots'] as const),
   // Taking back that the phone may say where it is, which gives nothing away (R-589).
   ...(['DELETE /owner-place'] as const),
   // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).

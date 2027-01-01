@@ -222,7 +222,7 @@ public final class Desk {
     guard case .page(let place)? = spot else { return false }
     return switch place {
     case .thread, .inbox, .today, .heldBack, .activity, .bot, .card, .view, .rooms, .newBot,
-      .access(.some),
+      .shareBot, .addShared, .access(.some),
       .memory(.some):
       false
     case .library: library?.scope.bot == nil

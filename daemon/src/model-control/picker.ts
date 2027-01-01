@@ -13,6 +13,7 @@ import { XinuError } from '../errors.ts';
 import type { KnownKind, ModelFacts, PerMillion, Standing } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
 import { EXTRA_USE_OPEN, NOT_IN_PLAN } from '../models/plan-door.ts';
+import { canSwitch } from '../models/switch-policy.ts';
 import type { ContextPolicy, ModelControl, Skipped } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import type { Clock } from '../ports.ts';
@@ -85,7 +86,7 @@ function groupsOf(
     const not = notNow({
       skipped,
       isForContent: skipped?.why === 'policy' && skippedAs(contextPolicy(NONE, space))?.why !== 'policy',
-      plan: planOut(o.control(), k),
+      plan: planOut(o.control(), k, o.clock.now()),
       standing: o.facts().standing(k.ref, space),
       space,
       time,
@@ -182,6 +183,7 @@ export function automaticOf(r: Reader, o: PickerParts, where: Where, isChosen: b
     ...(today.carefulFrom === null ? {} : { carefulFromMicro: today.carefulFrom }),
     ...(today.dayLimit === null ? {} : { dayLimitMicro: today.dayLimit }),
     ...{ carefulIsPreset: today.isPreset, isCareful: today.isCareful, strongToday: today.isLifted },
+    switching: bounds.switching,
   };
 }
 
@@ -249,8 +251,11 @@ function familiesOf(r: Reader, o: PickerParts, space: string): AutomaticFamily[]
   });
 }
 
+/** What an app asks for. `firstAccount`: the plan that is asked first at its company from now on. */
+export type AskedBounds = Omit<BoundsChange, 'first'> & { firstAccount?: string };
+
 /** Refuses what names nothing that is there: a switch that does nothing would look like one that works. */
-export function setBounds(t: Tx, o: PickerParts, c: BoundsChange, by: string): void {
+export function setBounds(t: Tx, o: PickerParts, { firstAccount, ...c }: AskedBounds, by: string): void {
   const known = o.facts().all();
   const [ids, before] = [new Set(known.map(familyId)), readBounds(t).off];
   const stray = [...(c.on ?? []), ...(c.off ?? [])].find((id) => !ids.has(id) && !before.has(id));
@@ -258,5 +263,20 @@ export function setBounds(t: Tx, o: PickerParts, c: BoundsChange, by: string): v
     throw new XinuError('invalid_argument', `there is no such kind of model: ${stray}`, { field: 'off' });
   if (c.askFirst != null && !known.some((k) => k.vendor.id === c.askFirst))
     throw new XinuError('invalid_argument', 'no sign-in is at this company', { field: 'askFirst' });
-  changeBounds(t, c, by, o.clock.now());
+  const first = firstAccount === undefined ? {} : { first: firstOf(o, firstAccount) };
+  changeBounds(t, { ...c, ...first }, by, o.clock.now());
+}
+/** Only a plan of a company at which there may be several, and one that somebody is signed in to. */
+function firstOf(o: PickerParts, account: string): NonNullable<BoundsChange['first']> {
+  const field = { field: 'firstAccount' };
+  const p = o
+    .control()
+    .profiles()
+    .find((x) => x.profile === account);
+  if (p?.runtime === undefined) throw new XinuError('invalid_argument', 'there is no such plan', field);
+  if (!canSwitch(p.runtime))
+    throw new XinuError('unsupported', 'this company allows one plan, and no change between two', field);
+  if (p.state === 'paused' || p.state === 'sign_in_lost')
+    throw new XinuError('conflict', 'nobody can use this plan now: sign in first, or end its pause', field);
+  return { runtime: p.runtime, account };
 }
