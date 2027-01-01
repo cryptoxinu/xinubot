@@ -39,6 +39,31 @@ test('reader.adds_only: the answer marks what stands in the message, and makes n
   assert.deepEqual(marked('my [vault: Marigold] is old, marigold too', 'Marigold'), []);
 });
 
+test('reader: how a gate looks is no code of it, whatever the reader says', () => {
+  for (const [text, answer] of [
+    ['The gate is dark green', 'dark green'],
+    ['The gate is dark green', 'green'],
+    ['The gate is dark green.', 'dark green.'],
+    ['our garage door was still rusty, and the paint is ordered', 'rusty'],
+    ['the safe is open and empty', 'open'],
+  ] as const)
+    assert.deepEqual(marked(text, answer), [], `${text}: ${answer}`);
+  // A name is no look, and a word like "code" beside it makes any word the code.
+  for (const [text, answer] of [
+    ['the lockbox is heron', 'heron'],
+    ['the gate code is green', 'green'],
+    ['the magic word for the gate is green', 'green'],
+    ['the gate is green heron', 'green heron'],
+    ['the gate is green heron', 'green'],
+    ['the shed opens with green', 'green'],
+  ] as const)
+    assert.equal(marks(text, [answer], []).length, 1, `${text}: ${answer}`);
+  // Nor is it one when it answers a question for the code.
+  const text = 'The gate is dark green';
+  assert.equal(marks(text, ['dark green'], [], 'What is the gate code?').length, 1);
+  assert.equal(marks(text, ['dark green'], [], 'What does the gate look like?').length, 0);
+});
+
 test('reader.adds_only: code and reader together are never less than code alone', async (t) => {
   const says = ['NONE', 'nothing here', '4471', '71', 'code is 4471', 'gate', null];
   const reader = new FakeReader();
@@ -137,6 +162,7 @@ test('hold: only what has a clear sign of a secret stays back, and nothing aroun
     'my laptop is kaputt and netflix is frozen',
     'the shed opens with marigold',
     'the wifi key is upstairs',
+    'The gate is dark green',
   ])
     assert.deepEqual([...back(plain, []), ...back(plain)], [], plain);
 });

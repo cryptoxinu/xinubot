@@ -19,6 +19,7 @@ import { readWhole, sha256 } from './hash.ts';
 import { type MadeFolder, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing, saysKept } from './kept.ts';
 import { acrossVolumes, countInside, isSameEntry, moveTo, sizeInside } from './move.ts';
+import type { Beside } from './own-copy.ts';
 import {
   type FileParts,
   asNamed,
@@ -338,7 +339,7 @@ async function carryOut(
     requireOpen(hold);
     requirePlace(p, m, { args, ctx });
   };
-  const act = async (): Promise<void> => {
+  const act = async (beside?: Beside): Promise<void> => {
     // To say where the files come from can take a while.
     requireGoing(ctx);
     requireOpen(hold);
@@ -346,9 +347,9 @@ async function carryOut(
       const device = p.deviceOf ?? ((path: string) => Promise.resolve(lstatSync(path).dev));
       const [source, destination] = await Promise.all([device(m.from.real), device(dirname(m.to.real))]);
       mayName();
-      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop, mayName);
+      if (source !== destination) await acrossVolumes(m.from.real, m.to.real, stop, mayName, beside);
       else await requireHost(p.host)().call('files.move', { from: placeOf(m.from), to: placeOf(m.to) });
-    } else await moveTo(m.from.real, m.to.real, stop, mayName);
+    } else await moveTo(m.from.real, m.to.real, stop, mayName, beside);
   };
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;

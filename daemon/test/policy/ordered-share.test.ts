@@ -55,6 +55,7 @@ async function lab(t: TestContext, o: { group?: boolean } = {}) {
       }
       registerServerTools({
         schemaOf: () => SCHEMA,
+        movesMoney: () => false,
         settingOf: () => 'allow',
         digestOf: () => DIGEST,
         sourceOf: () => null,

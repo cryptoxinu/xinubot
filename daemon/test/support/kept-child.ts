@@ -6,7 +6,7 @@ import { dataDir } from '../../src/store/datadir.ts';
 import { type OpenedStore, openStore } from '../../src/store/index.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { KeptFiles } from '../../src/tools/files/kept.ts';
-import { moveTo } from '../../src/tools/files/move.ts';
+import { acrossVolumes, moveTo } from '../../src/tools/files/move.ts';
 import { present } from '../../src/tools/files/safe-write.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
 import { FOLDER, keeperOf, keptIn, toTrash } from './kept-lab.ts';
@@ -31,14 +31,24 @@ const kept: KeptFiles = keeperOf({
 if (what === 'undo') {
   store.tx((t) => kept.undo(t, cardId, true));
   await kept.resume();
-} else if (what === 'move' || what === 'trash') {
+} else if (what === 'move' || what === 'across' || what === 'trash') {
   const movedTo = `${path}.moved`;
   await kept.place(
     {
-      ...{ kind: what, runId, folderId: FOLDER, path, tree: await treeDigest(path), bytes: 3 },
-      ...(what === 'move' ? { movedTo } : {}),
+      ...{
+        kind: what === 'trash' ? what : 'move',
+        runId,
+        folderId: FOLDER,
+        path,
+        tree: await treeDigest(path),
+        bytes: 3,
+      },
+      ...(what === 'trash' ? {} : { movedTo }),
     },
-    () => (what === 'move' ? moveTo(path, movedTo) : toTrash(path)),
+    (beside) =>
+      what === 'trash'
+        ? toTrash(path)
+        : (what === 'move' ? moveTo : acrossVolumes)(path, movedTo, undefined, undefined, beside),
   );
 } else {
   const now = await present(path);

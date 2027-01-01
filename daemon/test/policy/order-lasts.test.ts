@@ -197,16 +197,18 @@ test('policy.lasts: an ordered job over twenty mails after text from outside wai
   // Another order is read by itself, also in the same words.
   assert.equal(await readings(all, (i) => write(i)), 20);
 
-  // A mail that others see or that cannot be brought back is no such harmless thing.
+  // For a mail that may not come back no order counts, so none is read.
   const w = await p.atWork({ words: 'Throw them away', proof: OPEN, mode: 'ask' });
   const before = model.asked;
-  for (let i = 0; i < 3; i++)
-    await p.judge(w.ctx, { ...change('trash', i), keepsEarlier: false }, { labels: TAINTED });
-  assert.equal(model.asked - before, 3);
+  for (let i = 0; i < 3; i++) {
+    const d = await p.judge(w.ctx, { ...change('trash', i), keepsEarlier: false }, { labels: TAINTED });
+    assert.match(rule(d), /^ask .*full_access\.asks\.not_kept/);
+  }
+  assert.equal(model.asked - before, 0);
   await w.end();
 });
 
-test('policy.lasts: what cannot be brought back and what goes to a new place is read each time, whatever its set', async (t) => {
+test('policy.lasts: what goes to a new place is read each time, whatever its set', async (t) => {
   const { p, model } = await lab(t);
   Object.assign(model, { isSet: true, receivers: [], notes: ['title', 'body'] });
   const w = await p.atWork({ words: 'Clear out the old tickets', proof: OPEN, mode: 'ask' });
@@ -218,19 +220,33 @@ test('policy.lasts: what cannot be brought back and what goes to a new place is 
   };
   const ticket = (args: JsonObject): Call => mcp(p.server, { do: 'change', ...args });
   assert.equal(await readings((i) => ticket({ title: `Old ${i}` })), 1);
-  const gone = (i: number): Call => ({
-    ...{ tool: 'mail', operation: 'trash', effect: 'external_effect', account: p.mail, risks: [] },
-    ...{
-      target: { account: p.mail, messageId: `mail-${i}` },
-      subject: null,
-      reach: 'own',
-      keepsEarlier: false,
-    },
-    ...{ payload: new TextEncoder().encode(`gone ${i}`), trashes: 1 },
-  });
-  assert.equal(await readings(gone), 3);
   assert.equal(await readings((i) => ticket({ do: 'tell', title: `Mine ${i}` }), BOTH), 3);
   await w.end();
+});
+
+test('policy.not_kept: no order in the chat lets a mail go to a Trash out of which it may not come back', async (t) => {
+  const { p, model, ticket } = await lab(t);
+  model.receivers = [];
+  const trash = (keepsEarlier: boolean): Call => ({
+    ...{ tool: 'mail', operation: 'trash', effect: 'external_effect', account: p.mail, risks: [] },
+    ...{ target: { account: p.mail, messageId: 'mail-1' }, subject: null, reach: 'own', keepsEarlier },
+    ...{ payload: new TextEncoder().encode('trash 1'), trashes: 1 },
+  });
+  for (const mode of ['ask', 'run_everything'] as const) {
+    const w = await p.atWork({ words: 'Throw these away and close the ticket', proof: OPEN, mode });
+    const had = model.asked;
+    for (const labels of [NO_LABELS, TAINTED])
+      assert.match(
+        rule(await p.judge(w.ctx, trash(false), { labels })),
+        /^ask .*full_access\.asks\.not_kept/,
+        mode,
+      );
+    assert.equal(model.asked, had, 'and no model is asked what the order means');
+    // The order itself is proved, and it answers what can be taken back.
+    assert.match(rule(await p.judge(w.ctx, trash(true), { labels: TAINTED })), /^allow /, mode);
+    if (mode === 'ask') assert.equal(rule(await p.judge(w.ctx, ticket)), 'allow order.session');
+    await w.end();
+  }
 });
 
 test('policy.lasts: a letter of a set that names a site, a person or a command is read by itself', async (t) => {

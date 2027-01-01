@@ -166,3 +166,45 @@ export function isBeside(text: string, p: Place, known: readonly Place[], list: 
   const own = list.filter((t) => t.start >= p.start && t.end <= p.end + 1).map((t) => bare(t.text));
   return own.length >= 3 && own.slice(1, 3).some((w) => THE.has(w));
 }
+
+/** How a gate, a door or a safe looks or stands. Nothing here is in doubt: "Heron" can be a colour of paint and is no such word. */
+const LOOKS = wordSet(
+  'red green blue yellow white black grey gray brown orange purple pink silver gold golden beige cream turquoise navy',
+  'dark light pale bright deep dull shiny matte plain rusty rusted dirty clean dusty muddy wet dry icy frozen old new',
+  'wooden metal steel iron glass plastic heavy big small tall high low wide narrow loose stiff stuck jammed bent broken',
+  'cracked damaged fixed repaired open opened closed shut locked unlocked ajar empty full noisy loud quiet painted',
+);
+/** What can stand between "is" and such a word. */
+const HOW_MUCH = wordSet(
+  'a bit now still already again always very quite rather really so too all almost and',
+);
+const IS_SO = /^(?:is|was|are|were|looks|looked|stays|stayed|got|gets)$/;
+/** The sentence ends there, or goes on with something else than the rest of a name. */
+const ENDS_THERE =
+  /^["'”’)]*\s*(?:$|[.,;:!?…)–—-]|\n|(?:and|but|or|so|as|because|since|when|while|with|on|in|at|from|by|after|again|today|now)(?!\p{L}))/iu;
+/** "The magic word", "the phrase for the gate" */
+const A_WORD_FOR_IT = /^(?:words?|phrases?|slogan|magic)$/;
+const isCodeWord = (word: string): boolean => {
+  const c = cueOf(word);
+  return (
+    isPasswordWord(word) ||
+    A_WORD_FOR_IT.test(word) ||
+    (c !== undefined && c.place !== true && c.linked !== true)
+  );
+};
+
+/**
+ * "The gate is dark green" says what the gate looks like. It is no code as long as nothing in the message, or in the one
+ * before it, is a word like "code". "The lockbox is heron" and "the gate code is green" are what they were.
+ */
+export function isHowItLooks(text: string, p: Place, list: readonly Token[], before = ''): boolean {
+  const own = list.filter((t) => t.start >= p.start && t.end <= p.end + 1).map((t) => bare(t.text));
+  const isLook = (word: string): boolean => LOOKS.has(word) || HOW_MUCH.has(word);
+  if (!own.some((w) => LOOKS.has(w)) || !own.every(isLook)) return false;
+  if (!ENDS_THERE.test(text.slice(p.end))) return false;
+  const said = list.filter((t) => t.end <= p.start).map((t) => bare(t.text));
+  const is = said.findLastIndex((word) => !isLook(word));
+  const thing = cueOf(said[is - 1] ?? '');
+  if (!IS_SO.test(said[is] ?? '') || thing?.place !== true || thing.linked === true) return false;
+  return ![...list, ...tokens(before)].some((t) => isCodeWord(bare(t.text)));
+}

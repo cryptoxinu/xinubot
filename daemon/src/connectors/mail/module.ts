@@ -40,7 +40,7 @@ import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
 import { endMailboxes, offerPost } from './bots-own.ts';
 import { MailChanges, imapChanger } from './change/index.ts';
-import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
+import { ArchiveNotices, MAIL_ARCHIVED, MAIL_TRASHED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
 import { MailCodes } from './codes.ts';
@@ -136,7 +136,9 @@ export function mailModule(o: {
       });
       notices = new ArchiveNotices({ clock, store, changes, log: () => h.log });
       onActionState(MAIL_TOOL, 'archive', notices.noted);
-      onNoticeAction(MAIL_ARCHIVED, notices.act, { alsoSettled: true });
+      onActionState(MAIL_TOOL, 'trash', notices.noted);
+      for (const code of [MAIL_ARCHIVED, MAIL_TRASHED])
+        onNoticeAction(code, notices.act, { alsoSettled: true });
       // The mailbox that the owner has signed in to is theirs. That a firm shares one behind it, no service says.
       registerStoreAccess(MAIL_TOOL, (target) => {
         const id = typeof target['account'] === 'string' ? target['account'] : '';

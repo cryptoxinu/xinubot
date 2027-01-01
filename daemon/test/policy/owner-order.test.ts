@@ -83,7 +83,7 @@ async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
       registerServerTools({
         ...{ schemaOf: () => ({ type: 'object' }), settingOf: () => 'allow', digestOf: () => 'a'.repeat(64) },
         ...{ sourceOf: () => null, wordsOf: () => ({ label: 'Tickets', host: 'tickets.example' }) },
-        loosens: () => true,
+        ...{ loosens: () => true, movesMoney: () => false },
       });
       // As a real tool says why an act has weight.
       registerFloor('mcp:*', '*', null, (a) =>

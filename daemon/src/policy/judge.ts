@@ -22,6 +22,7 @@ import {
   isMet,
   isUnaskedPicture,
   leavesOwner,
+  mayNotComeBack,
   movesRows,
   runsBrought,
   startsByItself,
@@ -270,7 +271,7 @@ function judgeAlone(
     conditions,
   };
   // What runs by itself, runs what others wrote, reaches others through a file, takes rows out online, is a picture that
-  // nobody ordered, or cannot be undone with full access, is asked for each time: no word given before answers it.
+  // nobody ordered, or cannot be undone, is asked for each time: no word given before answers it.
   const isEachTime =
     startsByItself(c) ||
     leavesOwner(c) ||
@@ -278,6 +279,7 @@ function judgeAlone(
     goesUnopened(c) ||
     runsBrought(c) ||
     isUnaskedPicture(c) ||
+    mayNotComeBack(c) ||
     (access?.goes === 'own' && access.asks !== undefined);
   const uncovered =
     tight.typed === 'ask' ||

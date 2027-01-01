@@ -137,6 +137,8 @@ export async function mailStart(
       const mine = starts;
       const resumed = got.executor.resume({ ...w.ctx, resumed: { ref, by } });
       const all = await inTime(c, resumed, () => mine === starts);
+      // The engine takes the run up again with a context of its own, in which no earlier call waits.
+      w.ctx = { ...w.ctx };
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );

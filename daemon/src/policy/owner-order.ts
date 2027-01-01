@@ -191,6 +191,8 @@ export function isAnswered(c: Case, asking: Asking, earlier: readonly string[] =
     if (ANSWERS_TELLING.has(reason)) return a.tells !== undefined;
     return reason === 'money' ? a.pays !== undefined : ANSWERS.has(reason);
   }
+  // What may not come back needs a yes to that one act, whatever was ordered in the chat.
+  if (ruleId === 'full_access.asks.not_kept') return false;
   if (step === 5) return ANSWERS_START.has(ruleId) || /^full_access\.(?:asks|show)\./.test(ruleId);
   if (step === 6) return ruleId === 'grant.limit';
   return step === 7 && ANSWERS_TIGHT.has(ruleId);

@@ -59,7 +59,13 @@ cloudTest(
     for (let n = 0; n < 21; n += 1)
       box.put({ id: 'note-' + n, from, thread: 'note-0', at: now - (n + 1) * DAY, text: 'More mail.' });
     const account = { id, kind: 'mail', label: x.account(id).label };
-    const found = await inTime(x, Promise.resolve(x.mailPort.threads.waiting?.(account, [from])));
+    // All of it is wanted here, and a look ends after 3.5 seconds.
+    const found = await inTime(
+      x,
+      Promise.resolve(x.mailPort.threads.waiting?.(account, [from])),
+      undefined,
+      5,
+    );
     const commands = imap.said.slice(before);
     assert.ok(commands.length <= 160);
     assert.equal(found?.length, 22, commands.join('\n'));

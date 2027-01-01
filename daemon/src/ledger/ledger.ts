@@ -33,7 +33,7 @@ import {
 } from './entries.ts';
 import { type FileState, LedgerFile, type NewLine } from './file.ts';
 import type { LedgerState, PurgeOf, Replayed, Revocations } from './port.ts';
-import { spacesOf, tellDone, tellOpen } from './open-lines.ts';
+import { keepLetOn, letOn, letOnIn, spacesOf, tellDone, tellOpen } from './open-lines.ts';
 import { type StopAgain, trustIn } from './trust.ts';
 
 FAULT: defineFaultPoints('ledger', [
@@ -49,6 +49,8 @@ const SWITCHED = 'ledger_switches';
 /** The kinds that a client keeps too, each with the daemon's word. */
 const PROVEN = new Set(['purge', 'device', 'key'] as const);
 const AGAIN_MS = 30_000;
+/** Of a line that is not done, and that the owner lets go on all the same. */
+const NOWHERE: ReadonlySet<string> = new Set();
 
 export interface LedgerParts {
   clock: Clock;
@@ -307,6 +309,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         });
         return false;
       });
+    // Data from a backup comes with an older word of the owner, so they are asked anew.
+    if (all) store().tx((t) => keepLetOn(t, [], clock.now()));
     this.#file.startAfter(Math.max(noted, last));
     const found = this.#found;
     const isShort = this.#file.head() < noted;
@@ -344,7 +348,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     await told?.(done);
     store().tx((t) => {
       this.#note(t);
-      if (this.#shut.size === 0) tellDone(t);
+      this.#told(t);
       replayedAll(t, clock.now());
       if (all) this.#p.whole(t);
     });
@@ -388,15 +392,40 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
       return did;
     } catch (e) {
       if (!isMemory) throw e;
-      const spaces = this.#p.store().readTx((r) => spacesOf(r, entry));
+      const spaces = this.#p
+        .store()
+        .readTx((r) => (letOnIn(r).has(nameOf(entry)) ? NOWHERE : spacesOf(r, entry)));
       if (!this.#shut.has(line.n)) {
         this.#p.log.error('ledger.line_open', e, { line: line.n, kind: line.kind, id: idOf(entry) });
-        this.#p.store().tx((t) => tellOpen(t, spaces));
+        if (spaces !== NOWHERE) this.#p.store().tx((t) => tellOpen(t, spaces));
       }
       this.#owed.add(line.n);
       this.#shut.set(line.n, spaces);
       return null;
     }
+  }
+  /** What the notice says is over with the last such line, and so is the owner's word about one that is done. */
+  #told(t: Tx): void {
+    if (this.#shut.size === 0) tellDone(t);
+    keepLetOn(t, this.#shutNames(), this.#p.clock.now());
+  }
+  #shutNames(): string[] {
+    return [...this.#shut.keys()].flatMap((n) => {
+      const line = this.#file.line(n);
+      return line === null ? [] : [nameOf(entryOf(line).entry)];
+    });
+  }
+  /**
+   * The owner lets everything go on although these lines are not done (LC-35), also after a restart. Each of them stays
+   * owed and is tried again as before.
+   */
+  goOn(t: Tx): void {
+    letOn(t, this.#shutNames(), this.#p.clock.now());
+    const open = [...this.#shut.keys()];
+    openOf(t).afterCommit.push(() => {
+      for (const n of open) if (this.#shut.has(n)) this.#shut.set(n, NOWHERE);
+      this.#p.opened();
+    });
   }
   /** Something that the owner had removed may still stand in this space. */
   isClosed(space: string): boolean {
@@ -451,7 +480,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         this.#owed.delete(n);
         this.#p.store().tx((t) => {
           this.#note(t);
-          if (this.#shut.size === 0) tellDone(t);
+          this.#told(t);
           this.#clients.settled(t, n, remaining);
         });
       }

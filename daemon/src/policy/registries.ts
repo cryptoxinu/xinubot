@@ -278,6 +278,8 @@ export interface ServerTools {
   wordsOf(r: Reader, ref: string): ServerWords | null;
   /** What this tool takes, as the server says it now of the tool that the owner has signed. Null when there is no such tool. */
   schemaOf(r: Reader, tool: string): JsonObject | null;
+  /** Whether this tool may move real money, by the list of this build (SEC-194). */
+  movesMoney(r: Reader, tool: string): boolean;
   /** Whether more is allowed with this value of an item `mcp:…` than without it. */
   loosens(key: string, value: Json): boolean;
 }

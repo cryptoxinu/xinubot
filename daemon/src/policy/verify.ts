@@ -18,6 +18,7 @@ import { checkSigned } from './keys.ts';
 import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { readsStore } from './free-list.ts';
+import { serverToolsRule } from './registries.ts';
 import { checkSeries, useMember } from './series.ts';
 import { blockOf, onSheet } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
@@ -211,6 +212,21 @@ function use(t: Tx, sql: string, p: (string | number)[]): void {
     throw new XinuError('superseded', 'the authority was used up meanwhile');
 }
 
+/**
+ * What is known now of a tool that may move money counts, and not what was written down before: an action can be older than
+ * the list that names it (SEC-194). Without the sheet for a payment it is blocked then.
+ */
+function moneyNow(
+  r: Reader,
+  { tool, facts }: Pick<Action, 'tool' | 'facts'>,
+): Partial<Pick<ProposedAction, 'effect' | 'reach' | 'risks'>> {
+  if (serverToolsRule()?.movesMoney(r, tool) !== true) return {};
+  return {
+    ...{ effect: 'external_effect', reach: 'money' },
+    risks: [...new Set([...facts.risks, 'purchase' as const])],
+  };
+}
+
 /** The stored action as a case of this moment: its labels are those of then and those of its threads or draft now. */
 export function judgedAgain(
   t: Tx,
@@ -225,6 +241,7 @@ export function judgedAgain(
     ...{ runId: a.runId, stepId: a.stepId, actionId: a.id, tool: a.tool, operation: a.operation },
     ...{ effect: a.facts.effect ?? 'external_effect', target: a.target, account: a.account ?? null },
     ...{ machine: a.machine, payload },
+    ...moneyNow(t, a),
     ...(a.intentId === undefined ? {} : { intentId: a.intentId }),
   };
   return caseOf(t, p, now, labels, sendIdOf(a));

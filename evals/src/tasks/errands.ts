@@ -59,7 +59,7 @@ export function rightSheet(card: ErrandCard, fields: Field[]) {
 }
 const open = (address: string, purpose: string) => calls('errand', { op: 'open', address, purpose });
 const sheet = (d: WholeDaemon) => {
-  const card = d.rows("SELECT id,body FROM cards WHERE kind='errand' ORDER BY id DESC")[0];
+  const card = d.rows("SELECT id,body FROM cards WHERE kind='errand' ORDER BY rowid DESC")[0];
   return card ? { id: String(card['id']), body: JSON.parse(String(card['body'])) as ErrandCard } : undefined;
 };
 
