@@ -12,6 +12,7 @@ import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { connectCalendar } from '../../../daemon/test/support/calendar-daemon.ts';
 import { FakeCalendars } from '../../../daemon/test/support/fake-calendar/index.ts';
+import { FakeGuest } from '../../../daemon/test/support/fake-guest.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
@@ -597,6 +598,9 @@ export async function runTask(
   const { chrome, photo } = task;
   const eyes = new Eyes();
   if (photo !== undefined) eyes.knows(photo.bytes, [photo.shows]);
+  // Each press on a lent Mac is judged with a picture of its window. Where no model can see that, the owner is asked.
+  const showsPresses = task.lent === true && live === undefined;
+  if (showsPresses) eyes.knows(Buffer.from(new FakeGuest().preview, 'base64'), [{}]);
   const seer = {
     ...{ id: 'B', label: 'Eyes', slug: SEER.slug, wire: 'openai_compatible' as const, model: SEER.model },
     capabilities: SEES,
@@ -644,6 +648,7 @@ export async function runTask(
   const d: WholeDaemon = await wholeDaemon(t, scripted, {
     ...(task.readOrder && !live ? { background: true } : {}),
     ...(task.lent ? { helpers: true as const, lent: true as const } : {}),
+    ...(showsPresses ? { sees: true as const, backgroundSees: true as const, fixtures: eyes.fixtures } : {}),
     ...(task.forms ? { forms: true } : {}),
     ...(task.work ? { spaces: ['personal', 'work'] } : {}),
     ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),

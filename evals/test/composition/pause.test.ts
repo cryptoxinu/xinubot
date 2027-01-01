@@ -13,9 +13,9 @@ const HOST_WAITS_MS = 10_000;
 
 /**
  * What is left of the undo time shortly before the signal. A request that stays open keeps the gateway for longer: for
- * an even part of what a stop has beside the time of a send, half a second now and less with each module that stops.
+ * an even part of what a stop has beside the time of a send, 0.3 seconds now and less with each module that stops.
  */
-const LEFT_MS = 300;
+const LEFT_MS = 200;
 /** The same when the request is opened. The daemon waits ten seconds for a body, so it still does when the time ends. */
 const OPENED_MS = 4000;
 

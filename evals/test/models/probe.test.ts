@@ -169,12 +169,19 @@ test('ledger.cap: the worst cost of what is under way counts, and a ticket is se
   const second = ledger.reserve(90);
   ledger.settle(second, 75);
   assert.equal(told.length, 1);
-  assert.throws(() => ledger.settle(second, 75));
   const third = ledger.reserve(10);
   assert.throws(() => ledger.reserve(6), codeIs('out_of_budget'));
   // Once it has refused, it is closed, also for what would fit.
   ledger.settle(third, 0);
   assert.throws(() => ledger.reserve(1), codeIs('out_of_budget'));
+
+  // A ticket that is settled twice says that the count is wrong, so nothing more is sent, though there is room.
+  const twice = new Ledger({ capMicro: 100, warnMicro: 80, warn: () => {} });
+  const only = twice.reserve(10);
+  twice.settle(only, 10);
+  assert.throws(() => twice.settle(only, 10), /was settled before/);
+  assert.equal(twice.spentMicro, 10);
+  assert.throws(() => twice.reserve(1), codeIs('out_of_budget'));
 });
 
 test('probe.together: four providers under four names run at the same time, each on its own daemon', async (t) => {
@@ -434,17 +441,23 @@ test('probe.words: what is told of an error is ours, and never what a model or a
   );
 });
 
-test('probe.ratio: what a model was seen to count is held for its next requests, on both ways to it', async (t) => {
+/** What `lab.ts` holds for the frame of a request, beside its bytes. */
+const FRAME_BYTES = 8192;
+
+test('probe.ratio: a request of the product is held at a token a byte, and a raw one at what its model was seen to count', async (t) => {
   const { ledger, server, report } = await single(t, 'openai', { parts: ['contract', 'study'] });
   assert.ok(ledger.requests > 0);
   const bodies = server.calls().map((c) => Buffer.byteLength(c.body));
   assert.equal(ledger.holds.length, bodies.length);
   // 1,000 tokens of output at 10 dollars, and input at twice its 2 dollars, as it may be written to a cache.
-  const perByte = (n: number): number => ((ledger.holds.at(n) ?? 0) - 10_000 - 2) / 4 / (bodies.at(n) ?? 1);
-  assert.ok(Math.abs(perByte(0) - 1.5 / 4) < 0.01);
-  assert.ok(Math.abs(perByte(1) - 1.5 / 4) > 0.01);
+  const perByte = (n: number, frame = 0): number =>
+    ((ledger.holds.at(n) ?? 0) - 10_000 - 2) / 4 / ((bodies.at(n) ?? 1) + frame);
+  // Also once the model was seen to count less, as the next answer may hold anything.
+  for (const n of [0, 1])
+    assert.ok(Math.abs(perByte(n, FRAME_BYTES) - 1) < 0.01, `${n}: ${perByte(n, FRAME_BYTES)}`);
   // The last ones are those that the product never sends.
-  assert.ok(Math.abs(perByte(-1) - (report.tokensPerByte?.highest ?? 0)) < 0.01);
+  const highest = report.tokensPerByte?.highest ?? 0;
+  assert.ok(Math.abs(perByte(-1) - highest) < 0.01, `${perByte(-1)} and not ${highest}`);
 });
 
 test('probe.refused_raw: a raw request that is refused costs what was held, as nobody calls it free', async (t) => {

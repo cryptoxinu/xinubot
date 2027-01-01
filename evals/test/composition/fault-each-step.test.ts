@@ -250,8 +250,12 @@ for (const part of ['audit', 'state', 'reserve'])
     await w.sees('the end of the try', () => w.provider.seen.length > 1);
     await w.runIs(run, 'needs_owner');
     await w.daemon.arm({});
+    // The draft waits for an hour, and the run ends with it. What the owner was asked for has no such hour (R-707): their yes
+    // stands until its run is over, and nothing goes out by it then either.
     await w.passes(61 * 60_000);
-    await w.actionIs(action, 'expired');
+    await w.runIs(run, 'succeeded');
+    await w.actionIs(action, 'superseded');
+    assert.equal((await w.action(action))['state_reason'], 'run_ended');
     assert.equal(w.outside.done.length, 0);
     assert.deepEqual(await w.rows("SELECT 1 FROM audit_log WHERE kind = 'dispatch'"), []);
     assert.deepEqual(await w.rows("SELECT 1 FROM reservations WHERE state = 'held'"), []);
