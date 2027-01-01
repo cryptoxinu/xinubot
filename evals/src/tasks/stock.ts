@@ -91,7 +91,20 @@ export function k48(draw: Draw): DrawnTask {
       const m = await lentMac(t, d, { may: ['desk'] });
       mac = m;
       m.guest.programs.push(app);
-      m.guest.front = { app, window: 'Stock', things: [thing('button', 'Export')] };
+      // A window with fewer things to use is looked at as a picture too, and this Mac sends none.
+      m.guest.front = {
+        ...{ app, window: 'Stock' },
+        things: [thing('field', 'Name'), thing('button', 'Export'), thing('checkbox', 'With sums')],
+      };
+      t.after(() => {
+        if (!t.passed)
+          t.diagnostic(
+            JSON.stringify({
+              ...{ asked: m.node.asked, steps: m.guest.steps, touchedAt, isHeld: m.isHeld },
+              tail: d.lines.slice(-12).join(''),
+            }),
+          );
+      });
       m.guest.does = (act, on) => {
         if (act.kind === 'click' && on?.label === 'Export') {
           m.guest.folder.set(name, data);
