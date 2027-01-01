@@ -80,10 +80,14 @@ extension Trait where Self == ConditionTrait {
     #expect(read.contains("L898902C36UT07408122F1204159"))
   }
 
-  @Test(.readsPictures) func whatIsNoPictureSaysSo() async throws {
+  /// Nothing is read out of these, so a virtual Mac can tell too.
+  @Test func whatIsNoPictureSaysSo() async {
     await #expect(throws: PhotoReader.NoPicture.self) {
       try await PhotoReader.text(in: Data("no picture".utf8))
     }
+  }
+
+  @Test(.readsPictures) func aPictureWithoutWordsHasNothing() async throws {
     #expect(ScanStep.of(try await PhotoReader.text(in: photo([], font: "Helvetica"))) == .nothing)
   }
 
@@ -119,11 +123,12 @@ extension Trait where Self == ConditionTrait {
     #expect(PhotoReader.original(Data("else".utf8)).type == "application/octet-stream")
   }
 
+  private func file(_ data: Data, _ type: UTType) -> PickedFile {
+    PickedFile(data: data, name: "a", type: type)
+  }
+
   /// What is shared or dropped: a text is read as it is, a longer one not in part, and other bytes not at all.
-  @Test(.readsPictures) func aFileIsReadByWhatItIs() async throws {
-    func file(_ data: Data, _ type: UTType) -> PickedFile {
-      PickedFile(data: data, name: "a", type: type)
-    }
+  @Test func aFileIsReadByWhatItIs() async throws {
     let code = "The code of the shed is 4711"
     #expect(try await HandedOver.words(of: file(Data(code.utf8), .plainText)) == code)
     let long = String(repeating: "a", count: PhotoReader.mostText + 1)
@@ -133,6 +138,13 @@ extension Trait where Self == ConditionTrait {
         try await HandedOver.words(of: file(data, .data))
       }
     }
+    // What calls itself a picture is taken for one, and no longer for a text.
+    await #expect(throws: PhotoReader.NoPicture.self) {
+      try await HandedOver.words(of: file(Data(code.utf8), .png))
+    }
+  }
+
+  @Test(.readsPictures) func theWordsOfAPictureThatIsSharedAreRead() async throws {
     let card = try photo(["FIRST EXAMPLE BANK", "4111 1111 1111 1111"], font: "Helvetica")
     #expect(try await HandedOver.words(of: file(card, .png)).contains("1111"))
   }

@@ -29,8 +29,8 @@ public struct ThreadScreen: View {
   @State private var scroll = ScrollPhase.idle
   @State private var macEnd = MacEnd()
   @State private var kept: CGFloat = 0
-  /// The computer on which the bot is at work, or that waits to be given back to it.
-  @State private var computer: ComputerInfo?
+  /// All of them: after a lock the talk can open before its bot is known.
+  @State private var computers: [ComputerInfo] = []
   @State private var position: ScrollPosition
   /// The talk is on its way to what was found.
   @State private var seeks = 0
@@ -151,7 +151,7 @@ public struct ThreadScreen: View {
       .task { await model.follow() }
       .rereads(workspace, stage, on: workspace.computerNews) {
         guard let all = try? await workspace.computers() else { return }
-        computer = all.first { $0.work?.bot == bot.slug }
+        computers = all
       }
       .task(id: !isBlocked && workspace.link == .live) {
         model.hasSecondOpinion = false
@@ -540,6 +540,9 @@ public struct ThreadScreen: View {
   }
 
   // MARK: The header
+
+  /// The computer on which the bot is at work, or that waits to be given back to it.
+  private var computer: ComputerInfo? { computers.first { $0.work?.bot == bot.slug } }
 
   private var header: some View {
     HeaderBar {

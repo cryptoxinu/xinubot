@@ -296,6 +296,33 @@ import XinuSync
     #expect(stage.pageSurface == ComputerSurface.route(id) && stage.surface == nil)
   }
 
+  #if os(macOS)
+    /// After a lock a talk can open before the bots are known, and no news of a computer comes later.
+    @Test func aTalkFindsTheComputerOfABotThatIsKnownLater() async throws {
+      let (demo, workspace) = try await open(.empty)
+      var info = PlayedHost().info
+      info.work = ComputerWork(bot: "poppy", runId: "run_1", task: "Booking the table")
+      let answer = ComputersAnswer(computers: [info])
+      await demo.daemon.turn {
+        $0.beside = { method, path, _ in
+          guard (method, path) == ("GET", "/computers") else { return nil }
+          return try JSONEncoder().encode(answer)
+        }
+      }
+      let talk = OpenedTalk.Face()
+      let page = PageWindow(
+        OpenedTalk(
+          face: talk, workspace: workspace,
+          stage: Stage(host: workspace, catalog: Catalog(registrations))))
+      try await eventually("the talk has asked for the computers") {
+        await demo.daemon.seen.contains { $0.method == "GET" && $0.path == "/computers" }
+      }
+      #expect(page.find("thread.computer") == nil)
+      talk.bot = BotFace(slug: "poppy", name: "Poppy")
+      try await eventually("the button is there") { page.find("thread.computer") != nil }
+    }
+  #endif
+
   /// The bot's own Mac runs, and the program on the Mac cannot show it yet (L60b).
   @Test(arguments: [
     ("no_view", ErrorCode.unsupported, "Xinu Bot on your Mac cannot show this computer yet."),
@@ -349,6 +376,23 @@ import XinuSync
     #expect(ComputerWords.starting(nil) == "One moment.")
   }
 }
+
+#if os(macOS)
+  /// A talk whose bot is not known at first.
+  private struct OpenedTalk: View {
+    @MainActor @Observable final class Face { var bot = BotFace.app }
+
+    let face: Face
+    let workspace: Workspace
+    let stage: Stage
+
+    var body: some View {
+      ThreadScreen(
+        "thr_1", bot: face.bot, state: .idle, threads: [], stage: stage, workspace: workspace,
+        openThread: { _ in }, openBot: {})
+    }
+  }
+#endif
 
 /// A Mac that says what a test tells it to.
 @MainActor private final class PlayedHost: ComputerHost {
