@@ -12,9 +12,11 @@ import {
   ParserProcess,
   type Source,
   Unread,
+  fromSource,
 } from '../../src/documents/parser-process.ts';
 import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { linkedCheckout } from '../support/linked-checkout.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { bookParts, oneSheet } from '../fixtures/workbooks/book.ts';
@@ -88,6 +90,16 @@ test('process: a file is read in a child that is given this file, its scratch an
     ask: { op: 'read', part: 'text' },
   });
   assert.equal(pdf.answer['text'], '[page 1] Hello');
+});
+
+test('process: in a copy of a checkout it may read the packages where they really lie', (t) => {
+  const { root, packages } = linkedCheckout(t);
+  // The sandbox judges real paths only, so the name of the link would open nothing.
+  assert.deepEqual(fromSource(root).folders, [
+    join(root, 'daemon', 'src'),
+    join(root, 'daemon', 'node_modules'),
+    packages,
+  ]);
 });
 
 test('process: whether a year of two digits lies ahead is judged by the clock of the daemon', async (t) => {

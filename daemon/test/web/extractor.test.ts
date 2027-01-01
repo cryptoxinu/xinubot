@@ -13,6 +13,7 @@ import { type ReaderParts, readerRules } from '../../src/web/fetch/page-process.
 import { FakeClock } from '../support/fake-clock.ts';
 import { page } from '../support/fixture-web.ts';
 import { pdfOf } from '../support/hostile-pages.ts';
+import { linkedCheckout } from '../support/linked-checkout.ts';
 import { onEnd } from '../support/on-end.ts';
 import { LONG, open, task } from '../support/pages.ts';
 import { webLab } from '../support/web-lab.ts';
@@ -179,6 +180,15 @@ test('extractor.turns: two at a time, and the pages of one run do not hold up an
   assert.equal(given.length, 9);
   // The two that came before it have their turn first, and one of them may still wait for its program to start.
   assert.ok(given.indexOf('other') <= 2, given.join(' '));
+});
+
+test('extractor.sandbox: in a copy of a checkout it may read the packages where they really lie', (t) => {
+  const { root, packages } = linkedCheckout(t);
+  const rules = readerRules('xinu.job.test', root);
+  const [own, real] = [root, packages].map((path) => JSON.stringify(path));
+  assert.ok(rules.includes(`(allow file-read* (subpath ${own}) (subpath ${real}))`), rules);
+  const ways = `(allow file-read-metadata (path-ancestors ${own}) (path-ancestors ${real}))`;
+  assert.ok(rules.includes(ways), rules);
 });
 
 test(

@@ -6,7 +6,7 @@ import type { Socket } from 'node:net';
 import type { Clock } from '../../ports.ts';
 import { KeeperLink, type KeeperParts } from '../../tools/shell/keeper-link.ts';
 import { profile } from '../../tools/shell/profile.ts';
-import { type Runtime, ownRuntime } from '../../tools/shell/runtime.ts';
+import { type Runtime, ownRuntime, packagesOf } from '../../tools/shell/runtime.ts';
 import {
   type ExtractAnswer,
   type ExtractJob,
@@ -51,16 +51,17 @@ export interface ReaderParts extends KeeperParts {
 let runtime: Runtime | null = null;
 
 /** The sandbox of a job without a workspace: it reads its own program, and writes, starts and reaches nothing. */
-export function readerRules(mark: string): string {
+export function readerRules(mark: string, files = OWN_FILES): string {
   runtime ??= ownRuntime();
   const nothing = { readFiles: [], readRoots: [], writeRoots: [], noStart: [], noRead: [] };
-  const own = JSON.stringify(OWN_FILES);
+  const own = isBundled ? [files] : [files, packagesOf(files)];
+  const each = (kind: string): string => own.map((path) => `(${kind} ${JSON.stringify(path)})`).join(' ');
   return [
     profile(nothing, { developer: null, runtime, mark }),
     '(deny process-fork)',
     // The last rule wins: our own app is among the folders that no job may read.
-    `(allow file-read-metadata (path-ancestors ${own}))`,
-    `(allow file-read* (subpath ${own}))`,
+    `(allow file-read-metadata ${each('path-ancestors')})`,
+    `(allow file-read* ${each('subpath')})`,
   ].join('\n');
 }
 
