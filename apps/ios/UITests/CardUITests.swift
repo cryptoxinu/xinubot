@@ -112,7 +112,8 @@ final class CardUITests: DemoCase {
 
   /// In "Needs you" the button does what the swipe does: it can be taken back, and goes out when that time is over.
   func testNotNowCanBeTakenBack() {
-    start("card.approval", ["XINU_OPEN": "inbox"])
+    // One look at the screen can take a hosted Mac longer than the five seconds of the app.
+    start("card.approval", ["XINU_OPEN": "inbox", "XINU_UNDO": "40"])
     tap("action.deny")
     tap("inbox.undo")
     see("action.review")
