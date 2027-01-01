@@ -51,7 +51,7 @@ export function otherMaker(
     // What this talk holds is in the way only where the same space could ask somebody about anything else.
     const free = candidatesOf(r, {
       ...{ control, facts, known, bounds, policy: contextPolicy(NONE, w.space), space: w.space },
-      ...{ mayUsePlans: true, wantsPictures: false },
+      ...{ mayUsePlans: true, wantsPictures: false, now: seen.facts.now },
     });
     return {
       ok: false,

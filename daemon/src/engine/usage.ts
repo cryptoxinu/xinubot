@@ -210,6 +210,25 @@ export function costBy(r: Reader, columns: string, s: Scope): Record<string, str
     .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];
 }
 
+/** How many requests, what went in, what came out and what it cost, by the value of an expression. */
+export function amountsBy(
+  r: Reader,
+  column: string,
+  s: Scope,
+): { key: string | null; requests: number; inputTokens: number; outputTokens: number; costMicro: number }[] {
+  return r
+    .prepare(
+      `SELECT ${column} AS key, count(*) AS requests, sum(u.cost_micro) AS cost, sum(u.output) AS output,
+         sum(u.input + u.cached_read + u.cache_write) AS input
+       FROM usage u ${from(s)} WHERE ${s.where}${during(s.period)} GROUP BY ${column} ORDER BY key`,
+    )
+    .all([...s.params, ...times(s.period)])
+    .map((x) => ({
+      key: x['key'] === null ? null : String(x['key']),
+      ...{ requests: Number(x['requests']), costMicro: Number(x['cost']) },
+      ...{ inputTokens: Number(x['input']), outputTokens: Number(x['output']) },
+    }));
+}
 /** How many requests, tokens and what cost, by the value of an expression; its key is null where that has none. */
 export function countBy(
   r: Reader,

@@ -176,6 +176,34 @@ test('sources.own_space: what is left under a limit is told only when all of it 
     assert.deepEqual(await limit(thread, 'Today'), ['Today', '100 USD', null, null, null, null]);
 });
 
+test('sources.own_space: what the accounts of the models have left is told of those that the space may use', async (t) => {
+  const asked: unknown[] = [];
+  const at = Date.UTC(2031, 4, 6, 23, 0);
+  const { x, cells } = await lab(t, (h) =>
+    h.provide('accountPool', {
+      ...{ summary: () => '', news: () => '', held: () => null },
+      pick: () => ({ no: { why: 'none', message: '' } }),
+      accounts: (_, o) => {
+        asked.push(o?.space);
+        const used = { requests: 3, inputTokens: 10, outputTokens: 5, costMicro: 0 };
+        return [
+          {
+            ...{ id: 'acc_1', label: 'Claude Personal', provider: 'one', company: 'Claude' },
+            ...{ runtime: 'claude', status: 'exhausted', leftPct: 0, resetsAt: at, role: 'backup', used },
+          },
+        ];
+      },
+    }),
+  );
+  const [row] = await cells('usage', x.chat({ bot: 'ada' }), { show: 'accounts' });
+  assert.deepEqual(asked, ['work']);
+  assert.deepEqual(row?.slice(0, 3), ['Claude Personal', 'Claude', 'exhausted']);
+  assert.match(String(row?.[3]), /^at its limit, back in /);
+  assert.deepEqual(row?.slice(4, 6), [0, false]);
+  assert.match(String(row?.[6]), /^2031-05-0[67]T\d\d:\d\d$/, 'a time as the clock of the owner shows it');
+  assert.deepEqual(row?.slice(7), [null, 3, '0 USD']);
+});
+
 test('sources.own_space: after a change of the time zone the money stands under the day in which it counts', async (t) => {
   const { x, cells, spends } = await lab(t);
   phone(x, 'UTC');

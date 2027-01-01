@@ -341,6 +341,8 @@ export interface ProfileState {
   state: 'ok' | 'cooling' | 'quota' | 'sign_in_lost' | 'paused';
   /** When the last hold ends, whatever the state. */
   until?: number;
+  /** What that hold is for, and whether its time is a guess of our own. */
+  held?: { cause: 'vendor' | 'limit' | 'quota'; isGuess?: true };
   /** Whether a request would be sent there now. True for a sign-in that was refused once, unless something else holds it back: the next good answer ends that. */
   usable: boolean;
   /** Each count is gone once its own time of reset has passed. What a provider said, and no budget. */

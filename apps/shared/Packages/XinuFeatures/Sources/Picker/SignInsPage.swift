@@ -83,14 +83,14 @@ struct SignInsList: View {
               "Your bots think with the models of a company. A plan or a key lets them in.")
           )
           .padding(.vertical, Space.xl)
+        } else if let accounts = answer.accounts {
+          AccountsPart(model: model, accounts: accounts, open: open)
         } else {
           GroupLabel("Saved sign-ins")
-          ForEach(answer.signIns, id: \.id) { signIn in
-            SignInRow(signIn: signIn) { open(SignInsSurface.route(to: signIn.id)) }
-          }
+          rows(answer.signIns)
         }
         GroupLabel("Add")
-        ForEach(answer.doors, id: \.id) { door in
+        ForEach(answer.newDoors, id: \.id) { door in
           DoorRow(door: door) { open(SignInsSurface.route(through: door.id)) }
         }
       } else if model.problem == nil {
@@ -100,20 +100,31 @@ struct SignInsList: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .animation(Motion.calm(Motion.settle), value: model.answer)
   }
+
+  private func rows(_ signIns: [ModelSignIn]) -> some View {
+    ForEach(signIns, id: \.id) { signIn in
+      SignInRow(signIn: signIn) { open(SignInsSurface.route(to: signIn.id)) }
+    }
+  }
 }
 
-private struct SignInRow: View {
+struct SignInRow: View {
   let signIn: ModelSignIn
   let open: () -> Void
 
   var body: some View {
     Button(action: open) {
       ListRow(
-        Text(verbatim: signIn.label).exactly(), line: Text(verbatim: signIn.text).exactly()
+        Text(verbatim: signIn.label).exactly(),
+        line: Text(verbatim: PickerWords.line(signIn)).exactly()
       ) {
         VaultFace(of: signIn)
       } end: {
-        if let act { Text(act).font(Letters.second.semibold).foregroundStyle(Tint.ink) }
+        if let act {
+          Text(act).font(Letters.second.semibold).foregroundStyle(Tint.ink)
+        } else if let role = PickerWords.role(signIn.account) {
+          Text(role)
+        }
       }
     }
     .buttonStyle(RowStyle())
@@ -136,6 +147,11 @@ extension ModelDoor {
   /// The door of a plan does all of it: the program, the sign-in and who may use it.
   var title: Text {
     asks.contains(.plan) ? Text(exactly: "Set up \(name)") : Text(verbatim: name).exactly()
+  }
+  /// The same where one is there already.
+  var another: Text {
+    asks.contains(.plan)
+      ? Text(exactly: "Another \(name) account") : Text(exactly: "Another \(name)")
   }
 }
 

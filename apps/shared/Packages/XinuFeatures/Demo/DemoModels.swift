@@ -33,6 +33,10 @@
       public var looksUntilSignedIn = 1
       /// What was put down for a signature, by its id.
       public fileprivate(set) var asked: [String: ModelAllowRequest] = [:]
+      /// Nil: a Mac that knows of one account at a company.
+      public var switching: AccountSwitching?
+      /// Whose pause a signature ends, by the id of the change.
+      fileprivate var resumed: [String: AccountId] = [:]
       public fileprivate(set) var changes: [String: String] = [:]
       public fileprivate(set) var secrets: [String: String] = [:]
       fileprivate var before: [String: ModelRef?] = [:]
@@ -62,7 +66,7 @@
       _ change: @Sendable (inout State) -> Value
     ) -> Value { state.withLock { change(&$0) } }
 
-    /// The states that the design has pictures of.
+    /// The states that the design has pictures of, and "models_accounts".
     public func fill(_ scene: String) {
       turn { state in
         switch scene {
@@ -76,6 +80,8 @@
           (state.automatic.isCareful, state.now) = (
             true, "Haiku 5.5, because today’s spending has reached $6.00."
           )
+        case "models_accounts":
+          (state.signIns, state.switching) = (Self.accounts, .manual)
         default: break
         }
       }
@@ -101,7 +107,13 @@
       // The key of one of these sign-ins, whose id its name ends with.
       let isSecret =
         words.first == "secrets" && words.last?.wholeMatch(of: /provider\..+\.acc_.+/) != nil
-      guard words.first == "models" || isSecret else { return nil }
+      let isOfOne = turn { state in
+        state.signIns.contains { signIn in
+          words == ["accounts", signIn.id, "pause"]
+            || (words == ["policy", "pending"] && Self.resumes(signIn.id, body))
+        }
+      }
+      guard words.first == "models" || isSecret || isOfOne else { return nil }
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))?.queryItems
       let text = { (name: String) -> String? in
         if case .string(let text)? = body[name] { text } else { nil }
@@ -115,7 +127,16 @@
           return Self.picker(state, scope: query?.first { $0.name == "scope" }?.value ?? "")
         case ("GET", "doors", _):
           Self.lookAgain(&state)
-          return ModelDoorsAnswer(signIns: state.signIns, doors: Self.doors)
+          return ModelDoorsAnswer(
+            signIns: state.signIns, doors: Self.doors, accounts: Self.grouped(state))
+        case ("POST", "pending", _): return self.resume(&state, body)
+        case ("POST", _, 3) where words[0] == "accounts":
+          for at in state.signIns.indices where state.signIns[at].id == words[1] {
+            (state.signIns[at].state, state.signIns[at].text) = (.paused, "Paused")
+            state.signIns[at].account?.status = .paused
+            state.signIns[at].account?.words = "paused"
+          }
+          return JSONValue.object(["id": .string(words[1])])
         case ("POST", "choice", _):
           let made = try Self.choose(&state, body, at: text("scope") ?? "")
           // The page of a bot says it too, and that one is of the daemon itself.
@@ -245,7 +266,101 @@
       if case .bool(let isOn)? = body["strongToday"] {
         (state.automatic.strongToday, state.automatic.isCareful) = (isOn, !isOn)
       }
+      if case .string(let way)? = body["switching"] {
+        let switching = AccountSwitching(rawValue: way)
+        (state.switching, state.automatic.switching) = (switching, switching)
+      }
+      if case .string(let first)? = body["firstAccount"] {
+        guard
+          let vendor = state.signIns.first(where: { $0.id == first && $0.paid == .plan })?.vendor
+        else { throw Refusal(.notFound) }
+        for at in state.signIns.indices
+        where state.signIns[at].vendor == vendor && state.signIns[at].paid == .plan {
+          state.signIns[at].account?.role = state.signIns[at].id == first ? .active : .backup
+        }
+      }
       return state.automatic
+    }
+
+    // MARK: Several accounts
+
+    private static func grouped(_ state: State) -> ModelAccounts? {
+      guard let switching = state.switching else { return nil }
+      var groups: [ModelAccountGroup] = []
+      for signIn in state.signIns where signIn.account != nil {
+        let isPlan = signIn.paid == .plan
+        let door = "\(signIn.vendor)-\(isPlan ? "plan" : "key")"
+        if let at = groups.firstIndex(where: { $0.door == door }) {
+          groups[at].accounts.append(signIn.id)
+        } else {
+          groups.append(
+            ModelAccountGroup(
+              name: isPlan && signIn.vendor == "openai" ? "ChatGPT" : signIn.vendorName,
+              accounts: [signIn.id], door: door, maySwitch: isPlan))
+        }
+      }
+      return ModelAccounts(
+        switching: switching,
+        terms:
+          "Anthropic and OpenAI do not want several accounts used to get around their limits, and could limit or close them. With Manual nothing moves until you do it.",
+        groups: groups,
+        summary: state.signIns.compactMap { signIn in
+          signIn.account.map { "\(signIn.label): \($0.words)" }
+        }.joined(separator: "; "))
+    }
+
+    /// Two at Claude, of which one is at its limit, and one at each of two others.
+    private static let accounts: [ModelSignIn] = {
+      func plan(_ id: String, _ label: String, _ use: ModelAccountUse) -> ModelSignIn {
+        var signIn = signIns[1]
+        (signIn.id, signIn.label, signIn.account) = (id, label, use)
+        (signIn.vendor, signIn.vendorName, signIn.plan) = ("claude", "Claude", "Max")
+        return signIn
+      }
+      var (chat, key) = (signIns[1], signIns[2])
+      chat.account = ModelAccountUse(
+        status: .available, words: "62% left", leftPct: 62, requests: 18, inputTokens: 210_000,
+        outputTokens: 12_000, costMicro: 0)
+      key.account = ModelAccountUse(
+        status: .available, words: "ready", requests: 0, inputTokens: 0, outputTokens: 0,
+        costMicro: 0)
+      return [
+        plan(
+          "acc_personal", "Claude Personal",
+          ModelAccountUse(
+            status: .exhausted, words: "at its limit, back in 2 h 14 min, at 01:00", leftPct: 0,
+            requests: 420, inputTokens: 1_200_000, outputTokens: 80_000, costMicro: 0,
+            role: .active)),
+        plan(
+          "acc_backup", "Claude Backup",
+          ModelAccountUse(
+            status: .available, words: "82% left", leftPct: 82, requests: 1, inputTokens: 900,
+            outputTokens: 100, costMicro: 0, role: .backup)),
+        chat, key,
+      ]
+    }()
+
+    /// Whether this change, which waits for a signature, ends the pause of that one.
+    private static func resumes(_ id: AccountId, _ body: JSONObject) -> Bool {
+      guard case .array(let items)? = body["items"], case .object(let item)? = items.first else {
+        return false
+      }
+      return item["key"] == .string("connection.\(id).paused") && item["value"] == .bool(false)
+    }
+
+    private func resume(_ state: inout State, _ body: JSONObject) -> JSONValue {
+      let id = "prp_resume_\(state.next())"
+      let signIn = state.signIns.first { Self.resumes($0.id, body) }
+      let words = "Goes on with \(signIn?.label ?? "")."
+      var change = FakeSettings.Waiting(id: id, diff: "+ \(words)", words: [words], spaces: [])
+      change.version = daemon.assumeIsolated { $0.settings.policyVersion }
+      daemon.assumeIsolated { [change] in $0.set { $0.waiting.append(change) } }
+      state.resumed[id] = signIn?.id
+      return .object([
+        "pendingId": .string(id), "diff": .string(change.diff),
+        "diffDigest": .string(sha256Hex(change.diff)),
+        "policyVersion": .integer(Int64(change.version ?? 0)),
+      ])
     }
 
     // MARK: The signature
@@ -300,6 +415,14 @@
     private func settleSigned() {
       let waiting = daemon.assumeIsolated { Set($0.settings.waiting.map(\.id)) }
       turn { state in
+        for (id, account) in state.resumed where !waiting.contains(id) {
+          state.resumed[id] = nil
+          for at in state.signIns.indices where state.signIns[at].id == account {
+            (state.signIns[at].state, state.signIns[at].text) = (.works, "Works")
+            state.signIns[at].account?.status = .available
+            state.signIns[at].account?.words = "ready"
+          }
+        }
         for (id, asked) in state.asked where !waiting.contains(id) {
           state.asked[id] = nil
           if asked.every == true || asked.without != nil,
@@ -405,6 +528,12 @@
       }
       var signIn = state.signIns[at]
       switch text("act") {
+      case "rename":
+        guard let label = text("label"), !label.isEmpty else { throw Refusal(.invalidArgument) }
+        guard !state.signIns.contains(where: { $0.id != id && $0.label == label }) else {
+          throw Refusal(.invalidArgument, "another sign-in has this name")
+        }
+        signIn.label = label
       case "start":
         (signIn.state, signIn.text) = (.waiting, "Waits for you to sign in")
         // What was said of the account before is not said of the one that comes.

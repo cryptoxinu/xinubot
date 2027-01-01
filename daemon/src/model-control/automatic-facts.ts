@@ -1,21 +1,25 @@
 import type { Labels } from '@xinu/proto';
 import { leftToday } from '../engine/budget.ts';
+import type { Asked } from '../engine/plans-asked.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
+import { givesTo } from '../models/entry.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
-import { planDoors } from '../models/plan-door.ts';
-import { type SwitchEnd, switchPolicy } from '../models/switch-policy.ts';
-import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
+import { endOf, planDoors, roomNow } from '../models/plan-door.ts';
+import { switchPolicy } from '../models/switch-policy.ts';
+import type { ContextPolicy, ModelControl, ModelRef, ProfileState } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import { itemsInForce, runLimit } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { type SaidTo, saidTo } from '../runtime/input.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
+import { askedBy } from '../runtime/same-account.ts';
 import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { accountsBefore } from './accounts-before.ts';
 import { type Ask, NOTHING_SAID, askOf } from './ask.ts';
 import { type Candidate, type Facts, type Out, type WorkKind, weaker } from './automatic.ts';
 import { type Bounds, type Today, familyId, readBounds, todayOf } from './bounds.ts';
@@ -76,7 +80,8 @@ export function gather(
     (kind === 'talk' && isOwners) ||
     (run !== null && (o.leaveCovers?.(r, { id: run.id, attended: run.attended }) ?? false));
   const candidates = candidatesOf(r, {
-    ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans },
+    ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans, now },
+    asked: run === null ? [] : askedBy(r, run.id),
     wantsPictures: said.hasPicture || only?.seesPictures === true,
   });
   return {
@@ -173,6 +178,9 @@ export function candidatesOf(
     space: string;
     mayUsePlans: boolean;
     wantsPictures: boolean;
+    /** The sign-ins that the run has asked already, the last one first. */
+    asked?: readonly Asked[];
+    now: number;
   },
 ): Candidate[] {
   const { control, facts, known, bounds, policy, space } = o;
@@ -184,32 +192,67 @@ export function candidatesOf(
       (k.strength !== 'top' || facts.standing(k.ref, space).forAutomatic),
   );
   const open = inBounds.flatMap((k) => {
-    const door = planOut(control, k);
+    const door = planOut(control, k, o.now);
     if (door === 'gone') return [];
     const out = control.choices([k.ref], policy)[0]?.skipped ?? door;
     return NEVER.has(out?.why ?? '') ? [] : [{ k, out }];
   });
+  const ends = control.profiles();
+  const endAt = (ref: ModelRef): ProfileState | undefined => ends.find((p) => p.profile === ref.profile);
   // Another key of a limit that is reached would go around it.
   const held = open.filter((x) => x.out !== null).map((x) => x.k.ref);
   const free = open.filter((x) => x.out === null).map((x) => x.k.ref);
   const barred = control.choices([...held, ...free], policy).filter((c) => c.skipped?.why === 'limit');
-  const ends = control.profiles();
-  const endOf = (ref: ModelRef): SwitchEnd | undefined => ends.find((p) => p.profile === ref.profile);
-  const fullPlans = open.flatMap(({ k, out }) => (k.isPlan && out?.why === 'quota' ? [endOf(k.ref)] : []));
-  const goesAround = (ref: ModelRef): Out | null => {
-    const to = endOf(ref);
-    const isBarred = fullPlans.some(
-      (p) => p !== undefined && to !== undefined && switchPolicy(p, to, 'limit').policy !== 'automatic',
-    );
-    return isBarred ? { why: 'limit', detail: 'it draws on a limit that is reached' } : null;
+  const fullPlans = open.flatMap(({ k, out }) =>
+    k.isPlan && out?.why === 'quota' ? (endAt(k.ref) ?? []) : [],
+  );
+  /** What the limit of another sign-in says of this one. Of two plans of one company `accountsBefore` says it. */
+  const limitOf = ({ ref }: KnownKind): Out | null => {
+    const to = endAt(ref);
+    if (to === undefined) return null;
+    const isOfOne = (p: ProfileState | undefined): boolean =>
+      to.runtime !== undefined && p?.runtime === to.runtime;
+    const found = barred.find((c) => sameRef(c.ref, ref));
+    const others = held.filter((x) => !isOfOne(endAt(x)));
+    const no =
+      found === undefined || to.runtime === undefined
+        ? found
+        : control.choices([...others, ref], policy).at(-1);
+    if (no?.skipped?.why === 'limit') return no.skipped;
+    return fullPlans.some(
+      (p) =>
+        !isOfOne(p) && switchPolicy(endOf(p), endOf(to), 'limit', bounds.switching).policy !== 'automatic',
+    )
+      ? { why: 'limit', detail: 'it draws on a limit that is reached' }
+      : null;
   };
+  const entries = itemsInForce(r, 'provider_entry').filter((i) => i.key.startsWith(`${space}/`));
   const since = new Map(
-    itemsInForce(r, 'provider_entry')
-      .filter((i) => i.key.startsWith(`${space}/`))
+    entries
       .toSorted((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
       .map((i, n) => [i.key.slice(space.length + 1), n]),
   );
-  const of = (k: KnownKind): number => since.get(k.ref.provider) ?? since.size;
+  const whyNot = accountsBefore({
+    ...{ control, policy, bounds, now: o.now, asked: o.asked ?? [] },
+    place: (p) => since.get(p.provider) ?? since.size,
+    isOfSpace: (p) =>
+      entries.some(
+        (i) =>
+          i.key === `${space}/${p.provider}` &&
+          (space === 'personal' || i.trust === 'in_force') &&
+          givesTo(i.value, space, p.profile),
+      ),
+  });
+  const sinceOf = (k: KnownKind): number => since.get(k.ref.provider) ?? since.size;
+  const isFirst = ({ ref, isPlan }: KnownKind): boolean =>
+    isPlan && Object.values(bounds.firstPlans).some((f) => f.account === ref.profile);
+  // The plan that the owner has put first at its company stands just before the others of it, and moves no company.
+  const of = (k: KnownKind): number =>
+    isFirst(k)
+      ? Math.min(
+          ...open.filter((x) => x.k.isPlan && x.k.vendor.id === k.vendor.id).map((x) => sinceOf(x.k)),
+        ) - 0.5
+      : sinceOf(k);
   const pictures = (k: KnownKind): number =>
     o.wantsPictures && !k.info.capabilities.includes('images') ? 1 : 0;
   const order = open.toSorted(
@@ -227,10 +270,14 @@ export function candidatesOf(
       k.family === null ||
       order.findIndex(({ k: x }) => x.ref.profile === k.ref.profile && x.family === k.family) === i,
   );
-  return newest.map(({ k, out }): Candidate => ({
-    ...{ ref: k.ref, vendor: k.vendor.id, strength: k.strength ?? 'top', isPlan: k.isPlan, price: k.price },
-    out: out ?? barred.find((c) => sameRef(c.ref, k.ref))?.skipped ?? goesAround(k.ref),
-  }));
+  return newest.map(({ k, out }): Candidate => {
+    const no = k.isPlan ? whyNot(k.ref) : null;
+    return {
+      ...{ ref: k.ref, vendor: k.vendor.id, strength: k.strength ?? 'top', isPlan: k.isPlan, price: k.price },
+      out: out ?? no ?? limitOf(k),
+      ...(no === null ? {} : { isBarred: true as const }),
+    };
+  });
 }
 /** What does not pass by itself, or is no model to talk with. */
 const NEVER: ReadonlySet<string> = new Set(['policy', 'paused', 'model', 'price', 'unsupported']);
@@ -242,7 +289,7 @@ function byPrice(a: KnownKind, b: KnownKind): number {
 }
 
 /** What the door of a plan says: only one that is open is used, and one that is full is told of. */
-export function planOut(control: ModelControl, k: KnownKind): Out | null | 'gone' {
+export function planOut(control: ModelControl, k: KnownKind, at: number): Out | null | 'gone' {
   const runtime = k.isPlan ? control.runtimeOf(k.ref) : null;
   if (!k.isPlan) return null;
   const door = runtime === null ? undefined : planDoors.get(runtime);
@@ -251,7 +298,7 @@ export function planOut(control: ModelControl, k: KnownKind): Out | null | 'gone
   const now = door.signIn(profile);
   if (now.step === 'lost') return { why: 'auth', detail: 'it needs a new sign-in' };
   if (now.step !== 'signed_in') return 'gone';
-  const room = door.room(profile);
+  const room = roomNow(door, profile, at);
   if (room === null || room.usedPct < 100) return null;
   const until = room.fullAgainAt === undefined ? {} : { until: room.fullAgainAt };
   return { why: 'quota', detail: 'its limit is used up', ...until };

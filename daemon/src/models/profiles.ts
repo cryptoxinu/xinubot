@@ -12,6 +12,7 @@ import {
   type PlanRuntime,
   type Wire,
 } from './types.ts';
+import { canSwitch } from './switch-policy.ts';
 import { SHIPPED, type VendorList, modelsOfPlan } from './vendor-list.ts';
 
 /** One sign-in at a provider: a row of `accounts` of kind `provider`, with `config.provider` as its settings. */
@@ -232,6 +233,16 @@ export class Profiles {
     }
     return { profiles, faults };
   }
+
+  /**
+   * A second plan of a company whose terms allow one (R-714). The one that was added first is the one, also while it is
+   * paused, signed out or at its limit: only the owner changes that, by taking it away.
+   */
+  isSecondPlan = (p: Profile): boolean =>
+    p.kind === 'plan_login' &&
+    !canSwitch(p.runtime) &&
+    this.read().profiles.find((x) => x.kind === 'plan_login' && x.runtime === p.runtime)?.profile !==
+      p.profile;
 
   /** The one address of a provider. */
   endpoint = (provider: string): string | null => {

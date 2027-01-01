@@ -32,7 +32,7 @@ What \`query\` can say, by the \`name\` of the source:
 "tracker": \`tracker\`, \`view\`. Its fields are those of the tracker, and for an amount \`price\` also \`price_currency\`, to choose one currency before you add up
 "reminders": \`days\` from today on. Fields: text, at, due, every, held
 "file": \`file\` as \`sheet\` takes it, \`table\` where it has several. Its fields are the headers. What you save into a table file can be shown this way
-"usage": the money spent in this space. \`show\`: "days", "bots", "providers" or "limits", days without it. \`days\`: so many up to today, at most 31. Fields: cost and estimated, with day, bot and provider, with bot, or with provider; of the limits limit, ceiling, spent, held, left, reached
+"usage": the money spent in this space. \`show\`: "days", "bots", "providers", "limits" or "accounts", days without it. \`days\`: so many up to today, at most 31. Fields: cost and estimated, with day, bot and provider, with bot, or with provider; of the limits limit, ceiling, spent, held, left, reached; of the accounts of your models account, company, status, says, left in percent, used (it answers now), resets, ends (its sign-in), requests and cost this month
 "health": how the parts of the Mac do. Fields: part, state, fine, next
 "waiting": how many things wait for the owner in this space, never what they say. Fields: kind, bot, count
 and in each of them:

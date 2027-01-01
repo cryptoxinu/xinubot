@@ -15,6 +15,7 @@ struct ModelsPage: View {
   @State private var signIns = Reading<SignIns>()
   @State private var prices = Reading<Prices>()
   @State private var leaves = Reading<ModelLeavesAnswer>()
+  @State private var doors = Reading<ModelDoorsAnswer>()
   @State private var isStopping = false
   @State private var models: ModelPickerAnswer?
   /// The amounts of the days in words, below their picture.
@@ -56,7 +57,8 @@ struct ModelsPage: View {
     async let four: Void = roster.access.load()
     // A Mac that does not know it yet has no such part of the page.
     async let five: Void = leaves.read("/models/leaves", of: workspace)
-    _ = await (one, two, three, four, five)
+    async let six: Void = doors.read("/models/doors", of: workspace)
+    _ = await (one, two, three, four, five, six)
   }
 
   private var ways: some View {
@@ -64,7 +66,9 @@ struct ModelsPage: View {
       PageCard("brain", "Who answers", line: PickerWords.short(models), id: "models.choose") {
         open(PickerSurface.route())
       }
-      PageCard("key", "Sign-ins", line: "Your plans and keys", id: "models.sign_ins") {
+      PageCard(
+        "key", "Sign-ins", line: PickerWords.signIns(doors.value?.accounts), id: "models.sign_ins"
+      ) {
         go(.surface(SignInsSurface.list))
       }
     }

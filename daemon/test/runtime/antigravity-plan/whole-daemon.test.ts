@@ -22,14 +22,16 @@ import { ANTIGRAVITY_PINS, antigravityPlanModule } from '../../../src/runtime/an
 import { LEFT } from '../../../src/runtime/antigravity-plan/settings.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
+import { contextPolicy } from '../../../src/runtime/provider-check.ts';
 import { NONE } from '../../../src/tools/labels.ts';
 import { type Lab, MODEL, PLAN_SAID, lab, signIn, stateOf } from '../../support/antigravity-lab.ts';
 import { automationApp } from '../../support/automation-app.ts';
 import { WHY, automation } from '../../support/automations.ts';
 import { NEXT, SECOND, act, send } from '../../support/codex-lab.ts';
-import { until } from '../../support/engine-start.ts';
+import { signed, until } from '../../support/engine-start.ts';
 import { type FakeOptions, GOOD_CODE, PAGE, type Play, hanging } from '../../support/fake-antigravity.ts';
 import { waitsForModel } from '../../support/model-away.ts';
+import { accountId } from '../../support/sign-in.ts';
 import { doors } from '../../support/three-models.ts';
 import { wholeDaemon } from '../../support/whole-daemon.ts';
 
@@ -104,6 +106,67 @@ test('antigravity.whole: the picker offers the models that the program lists, an
   assert.match(s.trainingAsk ?? '', /Enable Telemetry/);
   const google = (await doors(d)).signIns.find((x) => x.id === d.account);
   assert.equal(google?.vendor, 'google', JSON.stringify(google));
+});
+
+test('antigravity.one_plan: no second plan of Google is made, and one that is there is never asked in place of the first', async (t) => {
+  const d = await ready(t);
+  await answeredByPlan(d);
+  const another = () => d.phone.change('POST', '/models/doors/antigravity-plan', { label: 'My second plan' });
+  const plans = (): number =>
+    d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.runtime') = 'antigravity'").length;
+  const paused = (is: number): void =>
+    d.store.tx((tx) => void tx.prepare('UPDATE accounts SET paused = ? WHERE id = ?').run([is, d.account]));
+  await assert.rejects(another(), { code: 'conflict' });
+  paused(1);
+  await assert.rejects(another(), { code: 'conflict' }, 'one that is paused is a plan all the same');
+  assert.equal(plans(), 1);
+  const group = (await doors(d)).accounts?.groups.find((g) => g.accounts.includes(d.account));
+  assert.deepEqual([group?.maySwitch, group?.door], [false, undefined]);
+
+  // A file of settings or a restore can bring one all the same, and somebody is signed in to it.
+  const second = accountId('4');
+  const models = [{ id: MODEL, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }];
+  const [entry] = d.rows("SELECT created_at FROM policy_items WHERE key = 'personal/fake'");
+  const value: JsonObject = {
+    ...{ slug: 'google-two', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
+    ...{ models: [{ model: MODEL, role: 'primary' }], profiles: { [second]: true } },
+    billing: { plan: true, overage: false, account: second },
+  };
+  d.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'My second plan', 'ok', 0, 1, 1, 1, ?, 1)`,
+    ).run([
+      second,
+      JSON.stringify({
+        provider: { slug: 'google-two', kind: 'plan_login', runtime: 'antigravity', models },
+      }),
+    ]);
+    const at = Number(entry?.['created_at']) + 1;
+    signed(tx, { kind: 'provider_entry', key: 'personal/google-two', value, at, version: 2 });
+  });
+  await signIn({ ...d, account: second });
+  assert.equal(planDoors.get('antigravity')?.signIn(second).step, 'signed_in', why(d));
+  const [mine, other] = [
+    { provider: 'fake', model: MODEL, profile: d.account },
+    { provider: 'google-two', model: MODEL, profile: second },
+  ];
+  const seen = (...chain: (typeof mine)[]): string[] =>
+    d.host
+      .port('modelControl')
+      .choices(chain, contextPolicy(NONE, 'personal'))
+      .map((c) => c.skipped?.why ?? 'open');
+  assert.deepEqual(seen(mine, other), ['paused', 'policy']);
+  assert.deepEqual(seen(other), ['policy'], 'nor when it is asked for by itself');
+  const before = talks(d);
+  answeredByNext(d, await send(d, 'And now?'));
+  assert.equal(talks(d), before, 'no plan of Google was asked');
+  paused(0);
+  assert.deepEqual(seen(mine, other), ['open', 'policy']);
+
+  // Nothing else stood in its way: it is the one plan once the owner has taken the first one away.
+  await d.phone.change('DELETE', `/models/sign-ins/${d.account}`, {});
+  await until('the first one is gone', () => seen(other)[0] === 'open');
 });
 
 test('antigravity.whole: while the switch is off there is no such door, and nothing is fetched or started', async (t) => {

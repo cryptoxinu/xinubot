@@ -2,7 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Resolver } from './resolver.ts';
-import { type From, SCOPES } from './types.ts';
+import { type From, type Role, SCOPES, type Where } from './types.ts';
 
 /**
  * When the owner last chose the model that this run begins with, wherever that stands: what they choose after a refusal
@@ -20,10 +20,10 @@ export function chosenAt(
   const at = (sql: string, ...of: string[]): number => Number(r.prepare(sql).get(of)?.['at'] ?? 0);
   // Each says also that a choice was taken away, after which something wider is in force again.
   const changes: Readonly<Record<Exclude<(typeof SCOPES)[number], 'message'>, () => number>> = {
-    thread: () => Math.max(at(CHANGED, 'thread', threadId), at(SWITCHED, threadId)),
+    thread: () => Math.max(at(CHANGED, 'thread', threadId, 'talk'), at(SWITCHED, threadId)),
     bot: () => at(BOT_FILE, `bots/${bot}/BOT.yaml`),
     space: () => signedAt(r, space),
-    everyone: () => at(CHANGED, 'everyone', ''),
+    everyone: () => at(CHANGED, 'everyone', '', 'talk'),
   };
   return Math.max(
     ...(['thread', 'bot', 'space', 'everyone'] as const).map((s) =>
@@ -32,10 +32,21 @@ export function chosenAt(
   );
 }
 
+/**
+ * When the choice that stands at this place was made with the picker. The plan that the owner has put first since then
+ * comes before the one that it names (R-148). What the space is set up with was no choice between two accounts.
+ */
+export function pickedAt(r: Reader, { from, role }: { from: From; role: Role }, w: Where): number {
+  if (from === 'message') return Infinity;
+  if (from === 'set_up') return 0;
+  const id = { thread: w.threadId ?? '', bot: w.bot ?? '', space: w.space, everyone: '' }[from];
+  return Number(r.prepare(CHANGED).get([from, id, role])?.['at'] ?? 0);
+}
+
 /** Read by path from the whole, as the value of an entry that is a text alone is no json. */
 const CHANGED = `SELECT max(c.updated_at) AS at FROM model_changes c, json_each(c.steps) s
   WHERE c.state <> 'shown' AND json_extract(c.steps, s.fullkey || '.scope') = ?
-    AND json_extract(c.steps, s.fullkey || '.id') = ? AND json_extract(c.steps, s.fullkey || '.role') = 'talk'`;
+    AND json_extract(c.steps, s.fullkey || '.id') = ? AND json_extract(c.steps, s.fullkey || '.role') = ?`;
 /** To the model for writing and back (`PUT /threads/{id}/model`). */
 const SWITCHED = `SELECT max(created_at) AS at FROM (
   SELECT created_at, payload ->> '$.thread.modelChoice' IS NOT

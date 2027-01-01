@@ -14,7 +14,11 @@ export type Cause = 'vendor' | 'limit' | 'quota' | 'sign_in';
 export interface Hold {
   cause: Exclude<Cause, 'sign_in'>;
   until: number;
+  /** Nobody named the time: it is a rest of our own, and no time of reset. */
+  isGuess?: true;
 }
+/** The reason of a hold by the limit of a plan whose program did not say until when. */
+export const NO_TIME = 'the plan limit was reached, and no time was named';
 const STATES: Record<Cause, BreakerState> = {
   ...{ vendor: 'cooling', limit: 'cooling', quota: 'quota', sign_in: 'sign_in_lost' },
 };
@@ -41,11 +45,13 @@ export class Breakers {
     this.#clock = clock;
   }
 
-  #row(key: string): { until: number; opened: number } | null {
+  #row(key: string): { until: number; opened: number; reason: string } | null {
     const r = this.#store().readTx((q) =>
-      q.prepare('SELECT until, created_at FROM breakers WHERE provider = ?').get([key]),
+      q.prepare('SELECT until, created_at, reason FROM breakers WHERE provider = ?').get([key]),
     );
-    return r === undefined ? null : { until: Number(r['until']), opened: Number(r['created_at']) };
+    return r === undefined
+      ? null
+      : { until: Number(r['until']), opened: Number(r['created_at']), reason: String(r['reason']) };
   }
 
   /** Everything that one sign-in is held back by, under whatever name it was billed. The vendor's outage is not its own. */
@@ -76,8 +82,9 @@ export class Breakers {
   hold(p: Profile): Hold | null {
     const now = this.#clock.now();
     return HOLDS.flatMap((cause): Hold[] => {
-      const until = this.#row(keyOf(p, cause))?.until ?? 0;
-      return until > now ? [{ cause, until }] : [];
+      const { until = 0, reason } = this.#row(keyOf(p, cause)) ?? {};
+      if (until <= now) return [];
+      return [{ cause, until, ...(reason === NO_TIME ? { isGuess: true as const } : {}) }];
     }).reduce<Hold | null>((last, h) => (last === null || h.until > last.until ? h : last), null);
   }
 

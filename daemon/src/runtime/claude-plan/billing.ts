@@ -19,6 +19,7 @@ import { itemsInForce } from '../../policy/signed-items.ts';
 import { restoredAt } from '../../restore/restored.ts';
 import type { SqlDriver, Store, Tx } from '../../store/index.ts';
 import type { BillingStatus } from './admission.ts';
+import { forgetKnown } from './known.ts';
 import type { SdkAccount } from './transport.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -124,6 +125,7 @@ export function rememberAccount(
  */
 export function forgetAccount(t: Tx, profile: string): void {
   t.prepare('DELETE FROM meta WHERE key IN (?, ?)').run([accountKey(profile), lapseKey(profile)]);
+  forgetKnown(t, profile);
 }
 
 /**
@@ -133,6 +135,7 @@ export function forgetAccount(t: Tx, profile: string): void {
  */
 export function loginEnded(t: Tx, profile: string, { had, now }: { had: boolean; now: number }): void {
   t.prepare('DELETE FROM meta WHERE key = ?').run([accountKey(profile)]);
+  forgetKnown(t, profile);
   if (had) lapseBilling(t, profile, now);
 }
 

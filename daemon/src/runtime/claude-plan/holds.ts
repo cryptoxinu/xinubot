@@ -3,7 +3,7 @@
  * sign-in and a bill that is no longer the plan's alone all stand in the breaker table of L04, which the choice of a model
  * reads, so that the next message goes to the owner's next model and not to a vendor that has just said no.
  */
-import type { Breakers } from '../../models/breakers.ts';
+import { type Breakers, NO_TIME } from '../../models/breakers.ts';
 import { forgetRefusals, refuseInPlan } from '../../models/plan-refusals.ts';
 import type { PlanProfile } from '../../models/profiles.ts';
 import type { PlanRuntime } from '../../models/types.ts';
@@ -60,7 +60,13 @@ export function planHolds(o: {
   const heardSignIn = (p: PlanSignInKey): number => breakers.heard(of(p)).get('sign_in') ?? 0;
   return {
     heardSignIn,
-    limit: (p, resetsAt) => breakers.trip(of(p), 'limit', 'the plan limit was reached', resetsAt),
+    limit: (p, resetsAt) =>
+      breakers.trip(
+        of(p),
+        'limit',
+        resetsAt === undefined ? NO_TIME : 'the plan limit was reached',
+        resetsAt,
+      ),
     signInLost: (p, why) => breakers.trip(of(p), 'sign_in', why),
     signInOk: (p, heard) => {
       if (heard === undefined) {
