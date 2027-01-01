@@ -29,8 +29,8 @@ final class TrackerUITests: DemoCase {
     start("tracker")
     open("poppy")
     tap("tick.rec_1:stage")
-    see("proposal.take")
-    seeText("Take 2 of 3")
+    // The words of a button are its name, and no text of their own.
+    XCTAssertEqual(see("proposal.take").label, "Take 2 of 3")
   }
 
   func testMailCorrectionInTheTalkOpensTheApprovedRowsHistory() {
