@@ -1,5 +1,6 @@
 import type { ProgressCard, ProgressStep } from '@xinu/proto';
-import { wantsCode } from '../compare/offer.ts';
+import { codeWords } from '../compare/compare.ts';
+import type { Offer } from '../compare/offer.ts';
 import { headOf } from '../inputs/resolve.ts';
 import type { TaskRun } from '../pick/runs.ts';
 import { type NotChecked, WHY_NOT } from '../plan-types.ts';
@@ -11,7 +12,9 @@ export type Doing =
 interface At {
   doing: ReadonlyMap<string, Doing>;
   /** How many rows were read there, of what, and whether nobody was signed in. */
-  rows: ReadonlyMap<string, { n: number; kind: string; isGuest: boolean }>;
+  rows: ReadonlyMap<string, { n: number; kind: string; isGuest: boolean; code?: Offer['code'] | undefined }>;
+  /** The places whose page has changed so often that code learns no new steps there (rule 86). */
+  odd: ReadonlySet<string>;
   /** Where the owner looks themselves. */
   links: ReadonlyMap<string, string>;
 }
@@ -48,12 +51,13 @@ function ofEnd(why: NotChecked, link: string | undefined): Omit<ProgressStep, 'l
 }
 
 /** The card of a run that looks things up: a line for each place, in the owner's words, with one state (R-378, point 8). */
-export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At): ProgressCard {
+export function runCard(task: TaskJson, row: TaskRun, { doing, rows, odd, links }: At): ProgressCard {
   const steps = task.sources.map((s): ProgressStep => {
     const now = doing.get(s.id);
     const read = rows.get(s.id);
     const why = row.reached?.sources.find((x) => x.id === s.id)?.why;
-    const code = wantsCode(task, s) ? ' without your code' : '';
+    const about = codeWords({ code: read?.code });
+    const code = about === null ? '' : read?.code === 'no' ? ` ${about}` : `, ${about}`;
     return {
       label: s.label,
       ...(now !== undefined
@@ -61,7 +65,7 @@ export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At
         : read !== undefined && read.n > 0
           ? {
               state: 'done',
-              note: `Done · ${counted(read)}${code}${read.isGuest ? ', prices for everyone' : ''}`.slice(
+              note: `Done · ${counted(read)}${code}${read.isGuest ? ', prices for everyone' : ''}${odd.has(s.id) ? ', needs a look' : ''}`.slice(
                 0,
                 80,
               ),

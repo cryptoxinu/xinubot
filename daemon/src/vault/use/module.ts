@@ -3,7 +3,7 @@ import type {} from '../../credentials/codes-module.ts';
 import { registerSignInTier } from '../../browser/module.ts';
 import { Fill } from '../../credentials/fill.ts';
 import { noticeThread, putNotice } from '../../engine/health.ts';
-import { onWorkOver } from '../../engine/registry.ts';
+import { onRunOver, onWorkOver } from '../../engine/registry.ts';
 import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import type { Action, Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -21,7 +21,7 @@ import type {} from '../../web/module.ts';
 import { Http } from '../../web/http.ts';
 import { Giver } from './give.ts';
 import { HeldValues } from './held.ts';
-import { useOf } from './items.ts';
+import { itemsFor, useOf } from './items.ts';
 import { type Offered, Offers } from './offers.ts';
 import { loginFor } from './plan.ts';
 import type { WantedBy } from './port.ts';
@@ -30,6 +30,8 @@ import { endLeftUses, usesSince } from './rows.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
 import { VAULT_USE } from './switch.ts';
 import { VAULT_TOOL, vaultTool } from './tool.ts';
+import { CODE_KINDS, TypedCodes } from '../sinks/page.ts';
+import { standIn } from '../chip.ts';
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -85,12 +87,34 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
         ...{ clock: h.clock, dialer: () => h.port('guardedDialer') },
         ...(ca === undefined ? {} : { ca }),
       });
+      const typed = new TypedCodes();
+      // What the owner let go into a field of its own site is as fixed as a value of the plan.
+      h.extend('signInBrowser', (b) => {
+        b.registerPlanned(typed.isIts);
+      });
+      onRunOver((_, runId) => {
+        typed.over(runId);
+      });
+      h.provide('vaultCodes', {
+        at: (r, runId, origin, among) =>
+          !isOpen()
+            ? []
+            : itemsFor(r, readRun(r, runId)).flatMap(({ item, kind, title, hint, places }) =>
+                among.includes(item) &&
+                CODE_KINDS.includes(kind) &&
+                places.some((p) => (p.kind === 'site' || p.kind === 'service') && p.origin === origin)
+                  ? [{ item, title: standIn(kind, title, hint) }]
+                  : [],
+              ),
+        isIn: typed.isIn,
+      });
       h.extend('toolRegistry', (r) => {
         r.register(
           vaultTool({
             ...{ store: () => h.store, http, giver, commands: () => h.optional('commands') },
             commandsReady: () => h.need('core-shell'),
             addresses: () => h.port('addressRecord'),
+            ...{ typed, browser: () => h.optional('signInBrowser') },
             contextOf: (runId) => h.port('spaceContext').of(runId),
             documents: { work: () => h.port('documentWork'), keeps: () => h.port('vaultFiles') },
             blobs: () => h.port('blobs'),

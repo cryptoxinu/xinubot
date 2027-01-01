@@ -19,6 +19,7 @@ import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
 import { aloneChain, withSignIns } from './alone-chain.ts';
 import { Checkpoints } from './checkpoint.ts';
+import { CodeWorks } from './code-work.ts';
 import { Contexts, sameModel } from './context.ts';
 import { Judging } from './judging.ts';
 import { LateVerdicts } from './late.ts';
@@ -42,6 +43,7 @@ import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
 
 export { registerPlanLane, registerRuntime } from './runtimes.ts';
+export { registerCodeWork } from './code-work.ts';
 export { registerTurnHandler } from './turn-handlers.ts';
 export * from './types.ts';
 
@@ -321,6 +323,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
           handlers: new TurnHandlers({ clock, log, store }),
+          codeWorks: new CodeWorks({ log, store, executor }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           codeOff: (module) => h.health().find((x) => x.module === module)?.code,

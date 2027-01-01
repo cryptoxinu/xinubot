@@ -2610,6 +2610,84 @@
         "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }
       }
     },
+    "SharedBotSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+    },
+    "SharedBotRoutine": {
+      "description": "when: in plain words. It is off until the owner switches it on with a signature of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "when", "prompt"],
+      "properties": {
+        "name": { "type": "string" },
+        "when": { "type": "string" },
+        "prompt": { "type": "string" }
+      }
+    },
+    "SharedBot": {
+      "description": "All that a shared bot holds, as somebody reads it before they send or add it. model: a name alone, which nothing sets.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "role", "look", "instructions", "starters", "tools", "skills", "routines"],
+      "properties": {
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "look": { "$ref": "entities.json#/$defs/BotLook" },
+        "instructions": { "type": "string" },
+        "model": { "type": "string" },
+        "starters": { "type": "array", "items": { "type": "string" } },
+        "tools": { "type": "array", "items": { "type": "string" } },
+        "skills": { "type": "array", "items": { "$ref": "#/$defs/SharedBotSkill" } },
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/SharedBotRoutine" } }
+      }
+    },
+    "BotShareAnswer": {
+      "description": "link holds the whole bot, and is missing for one that is too large for it. file holds the same. leftOut says in plain words what stays here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "file", "fileName", "leftOut"],
+      "properties": {
+        "bot": { "$ref": "#/$defs/SharedBot" },
+        "link": { "type": "string" },
+        "webLink": { "type": "string" },
+        "file": { "type": "string" },
+        "fileName": { "type": "string" },
+        "leftOut": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "SharedBotPreviewRequest": {
+      "description": "text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 400000 }
+      }
+    },
+    "SharedBotPreviewAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "warnings"],
+      "properties": {
+        "bot": { "$ref": "#/$defs/SharedBot" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "SharedBotAddRequest": {
+      "description": "name: in the place of its own. Without one, a name that another bot has gets a number.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "text", "spaces"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "text": { "type": "string", "maxLength": 400000 },
+        "name": { "type": "string", "maxLength": 200 },
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 2 }
+      }
+    },
     "FileEditRequest": {
       "description": "A text of null removes the file.",
       "type": "object",
@@ -8642,6 +8720,23 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/NewBotRequest" },
+      "response": { "$ref": "#/$defs/NewBotAnswer" }
+    },
+    "GET /bots/{slug}/share": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/BotShareAnswer" }
+    },
+    "POST /shared-bots/preview": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/SharedBotPreviewRequest" },
+      "response": { "$ref": "#/$defs/SharedBotPreviewAnswer" }
+    },
+    "POST /shared-bots": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/SharedBotAddRequest" },
       "response": { "$ref": "#/$defs/NewBotAnswer" }
     },
     "POST /bots/{slug}/files": {

@@ -30,6 +30,7 @@ import {
   moneyLines,
   paymentFacts,
 } from '../classify.ts';
+import { hasSharedWorker, pagesBeside } from '../chrome/no-workers.ts';
 import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, isPlaceToLook, kindOf, sumsIn } from '../lookup-words.ts';
 import { bindsIn, placeOf, stakesIn } from '../dialog-words.ts';
@@ -38,7 +39,7 @@ import { NOT_USABLE, actFailure, blocked, notGiven, openFailure, unreadable } fr
 import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
-import { type Going, Guard, type GuardRules } from './guard.ts';
+import { type Going, Guard, type GuardRules, isElsewhere, policyFor } from './guard.ts';
 import { LeftAlone } from './left-alone.ts';
 import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
@@ -73,6 +74,7 @@ import {
   formAround,
   isMet,
   isSeenByAnyone,
+  keepIn,
   maybeClosed,
   readAround,
   readControl,
@@ -115,6 +117,8 @@ const MOST_STEPS = 20;
 const MOST_STRAYS = 10;
 const SENDS_ITSELF =
   'the page sends its form when this field is filled in, and it was not let: the owner fills it in by hand';
+const NOT_KEPT =
+  'this page could not be kept to its own site, so no code was typed there: the owner types it by hand';
 const SENDS_WRITTEN =
   'the page sends what is written there before anybody has pressed its button, and it was not let: the owner writes there by hand';
 const HAS_LINE =
@@ -283,12 +287,13 @@ export class Tab {
   #to: readonly string[] = [];
   /** In each document: what lets no form be sent while its fields are filled in. */
   readonly #stops = new Map<Frame, JSHandle<ReturnType<typeof stopSending>>>();
+  #keptTo: string | null = null;
   /** The same for the lines that a page could open to whoever it likes, while somebody writes in a chat. */
   readonly #lineStops = new Map<Frame, JSHandle<ReturnType<typeof stopLines>>>();
   /** What tells the pieces of each document apart, and the number of that document. */
   readonly #places = new Map<Frame, { by: JSHandle<ReturnType<typeof watchPlaces>>; no: number }>();
   #watched = 0;
-  /** The lines that stand open. What goes through them no guard ever sees. */
+  /** The lines that stand open. What goes through them no guard ever sees, and nobody can hold it back. */
   readonly #lines = new Set<OpenLine>();
   #dialog: { type: string; message: string } | null = null;
 
@@ -311,6 +316,9 @@ export class Tab {
     page.on('websocket', (line) => {
       this.#lines.add(line);
       line.on('close', () => this.#lines.delete(line));
+      // A page that is kept to one origin and still gets a line to another one is given up.
+      if (this.#guard.bound !== null && this.#hasLineOut(this.#guard.bound))
+        void page.close().catch(() => undefined);
       line.on('framesent', ({ payload }) => {
         this.#isOut = true;
         const url = URL.parse(line.url());
@@ -378,6 +386,19 @@ export class Tab {
   }
   get origin(): string {
     return originOf(this.page.url());
+  }
+  /** What Chrome calls this page. */
+  get name(): string {
+    return this.#guard.frame;
+  }
+  /** The same of every other page that shares cookies and storage with it, whether it is in a tab or not. */
+  async others(): Promise<string[]> {
+    const late = (): Error => new XinuError('policy_blocked', NOT_KEPT);
+    const asked = withDeadline(this.#p.clock, ACT_MS, pagesBeside(this.page, this.name), late);
+    const names = await asked.catch(() => null);
+    // Who cannot be asked has not said that there is none.
+    if (names === null) throw late();
+    return names;
   }
   /**
    * The answer to the very request that carried the form of the last press. A request carries it when most of what stood in
@@ -480,9 +501,73 @@ export class Tab {
     await Promise.all([this.#freeForms(), this.#end(this.#lineStops)]);
     await this.#guard.letGo();
   }
+  /**
+   * Before a code of the owner is typed here: whatever the page is, it reaches this very origin and no other from now on, for
+   * as long as it is there. Throws when that is not so for a part of it, and then nothing may be typed.
+   */
+  async keepTo(origin: string): Promise<void> {
+    await this.#shutTo(origin, () => this.#guard.keepTo(origin));
+    this.#keptTo = origin;
+  }
+  /**
+   * The same while code goes a learned way: whatever a script of the page sends meanwhile, and however, reaches this origin
+   * or nobody. The document that stands there keeps its own word for that; the next one after `letOut` is as always.
+   */
+  keepWithin(origin: string): Promise<void> {
+    return this.#shutTo(origin, () => this.#guard.keepWithin(origin));
+  }
+  letOut(): Promise<void> {
+    return this.#guard.letOut();
+  }
+  async #shutTo(origin: string, begin: () => Promise<void>): Promise<void> {
+    try {
+      await begin();
+      if (this.#hasLineOut(origin)) throw new XinuError('policy_blocked', NOT_KEPT);
+      const late = (): Error => new XinuError('policy_blocked', NOT_KEPT);
+      await withDeadline(this.#p.clock, ACT_MS, this.#shutIn(origin), late);
+    } catch (e) {
+      throw e instanceof XinuError ? e : new XinuError('policy_blocked', NOT_KEPT);
+    }
+  }
+  /** The one origin that every part of it is kept to for good. Null: it is not, or not all of it could be. */
+  get keptTo(): string | null {
+    return this.#keptTo;
+  }
+  #hasLineOut(origin: string): boolean {
+    const own = origin.replace(/^http/, 'ws');
+    return [...this.#lines].some((line) => isElsewhere(line.url(), own));
+  }
+  /** A part of another site asks for its things in a process of its own, where the guard of this page does not stand. */
+  async #shutIn(origin: string): Promise<void> {
+    const policy = policyFor(origin);
+    for (const frame of this.page.frames()) {
+      if (frame.isDetached()) continue;
+      try {
+        const its = await frame.evaluate(keepIn, policy);
+        if (frame === this.page.mainFrame() || its === origin) continue;
+        await (
+          await frame.frameElement()
+        ).evaluate((el: unknown) => {
+          (el as { remove(): void }).remove();
+        });
+      } catch (e) {
+        // It went with the part around it.
+        if (!frame.isDetached()) throw e;
+      }
+    }
+    await Promise.all(
+      this.page.workers().map(async (worker) => {
+        // It can be gone before it has answered.
+        await worker.evaluate('close()').catch(() => undefined);
+        if (this.page.workers().includes(worker)) await worker.waitForEvent('close', { timeout: TELL_MS });
+      }),
+    );
+    // After all of it has its policy, by which it begins no new one.
+    if (await hasSharedWorker(this.page, this.#guard.frame)) throw new XinuError('policy_blocked', NOT_KEPT);
+  }
   /** It wanted to open another window, which nobody can watch. */
   refuseWindow(): boolean {
-    if (!this.#guard.isHeld) return false;
+    if (!this.#guard.isHeld && this.#guard.bound === null) return false;
     this.#strayed ??= { host: siteOf(this.url), origins: [] };
     return true;
   }
@@ -1471,6 +1556,24 @@ export class Tab {
     const text = await this.#soon(this.page.getByRef(at.ref).innerText({ timeout: TELL_MS }));
     if (text === null) throw stale();
     return text.replace(/\s+/g, ' ').trim().slice(0, 2000);
+  }
+
+  /** What a list of choices says of the chosen one. Its text is what `text` gives, the sign that the site has for it. */
+  entry(at: { snapshotId: string; ref: string }): string | null {
+    const look = this.#look;
+    return (look?.id === at.snapshotId ? look.known.get(at.ref)?.raw?.chosen : undefined) || null;
+  }
+
+  /** Both as they are at this very moment: since the last look the page can have put something else there. */
+  async textNow(at: { snapshotId: string; ref: string }): Promise<{ text: string; entry: string | null }> {
+    const look = this.#look;
+    const known = look?.id === at.snapshotId ? look.known.get(at.ref) : undefined;
+    const then = known?.raw ?? null;
+    const raw = then === null ? null : await this.#rawOf(at.ref);
+    if (look === null || known === undefined || then === null || raw === null) throw stale();
+    if (identityOf(raw) !== identityOf(then)) throw stale();
+    look.known.set(at.ref, { ...known, raw });
+    return { text: await this.text(at), entry: this.entry(at) };
   }
 
   /** The text of the one element that the owner has pointed at. Null: it is not there, or there are several. */

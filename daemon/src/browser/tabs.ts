@@ -45,6 +45,8 @@ export const computerOf = (space: string): ComputerId => `cmp_browser_${space}`;
 export interface OpenTab {
   readonly id: string;
   readonly runId: string | null;
+  /** The same for a tab and for every window that its page has opened: each of them can lead another one away. */
+  readonly group: string;
   readonly space: string;
   readonly as: TabAs;
   /** The one device at home that this tab is for, and nothing else opens in it (R-732). */
@@ -65,6 +67,10 @@ export interface OpenTab {
   keepsOut: ((url: URL) => boolean) | null;
   /** The document that code looked at after it had typed a login, or `NO_PAGE`. The bot gets this one or an empty page. */
   covered: string | null;
+  /** The origin for which a code of the owner was typed here: until the tab closes nothing of it leaves for another one. */
+  codeAt: string | null;
+  /** While code goes a learned way: the one origin that anything of it may reach, and it opens no window. */
+  within: string | null;
   /** The use of the vault whose login was typed here, until the owner is asked whether it is them. */
   typed: string | null;
   /** The hand of the owner ends: no window comes any more. */
@@ -85,6 +91,14 @@ export function labelsOfTab({ as, home, space }: Pick<OpenTab, 'as' | 'home' | '
     as === 'public' ? (home === undefined ? null : `home:${home.address}`) : sourceRef(as.account);
   const mine = source === null ? {} : { private: true, privateSources: [source] };
   return { ...NONE, spaces: [space], untrusted: true, ...mine };
+}
+
+export const NO_FILE = 'no file is taken from it';
+export const NO_PICTURE = 'no picture is made of it: read the page with `snapshot`';
+/** Nobody can take a code out of a picture or a file, so none is made of a page that can show one (rule 35). */
+export function requireNoCode(o: Pick<OpenTab, 'codeAt'>, so: string): void {
+  if (o.codeAt !== null)
+    throw new XinuError('policy_blocked', `a code of the owner was typed in this tab, so ${so}`);
 }
 
 export interface TabsParts {
@@ -156,7 +170,10 @@ export class Tabs {
 
   /** Waits in the line and answers when the tab may open. */
   async lease(
-    w: Pick<OpenTab, 'runId' | 'space' | 'as' | 'home' | 'chrome'> & { bound?: number | null },
+    w: Pick<OpenTab, 'runId' | 'space' | 'as' | 'home' | 'chrome'> & {
+      bound?: number | null;
+      group?: string;
+    },
     o: { wait: boolean; signal: AbortSignal },
   ): Promise<OpenTab> {
     const { runId } = w;
@@ -167,6 +184,7 @@ export class Tabs {
     const mine: OpenTab = {
       ...{
         bound: null,
+        group: id,
         ...w,
         id,
         page: null,
@@ -178,7 +196,7 @@ export class Tabs {
       },
       ...{
         above: [],
-        ...{ keepsOut: null, covered: null, typed: null, isEnding: false },
+        ...{ keepsOut: null, covered: null, typed: null, codeAt: null, within: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
@@ -281,10 +299,22 @@ export class Tabs {
     if (o.page !== null && !o.page.page.isClosed()) return o.page;
     if (this.#all.get(o.id) !== o) return this.#gone(o);
     const { address } = o;
-    const page = await this.#made(o, () => this.#p.pages.make(o, () => this.#all.get(o.id) === o));
+    const page = await this.#made(o, () => this.#fresh(o));
     if (address === '' || opens) return page;
     o.reopened = true;
     await this.#p.go(o, page, address);
+    return page;
+  }
+  /** Where a code was typed the address can hold it, so its new page is kept to that origin before it goes there. */
+  async #fresh(o: OpenTab): Promise<PageView> {
+    const page = await this.#p.pages.make(o, () => this.#all.get(o.id) === o);
+    if (o.codeAt === null) return page;
+    try {
+      await page.keepTo(o.codeAt);
+    } catch (e) {
+      await this.#p.pages.close(page);
+      throw e;
+    }
     return page;
   }
   /** Its page, unless it was closed meanwhile: whoever closed it then closes that too. */
@@ -335,8 +365,8 @@ export class Tabs {
     if (url === undefined || url === 'about:blank' || url === o.address || url.startsWith('chrome-error:'))
       return;
     o.address = url;
-    // The row is for whoever asks where a tab is. A code of a sign-in stands behind `?` or `#`.
-    const [plain = ''] = url.split(/[?#]/, 1);
+    // The row is for whoever asks where a tab is. A code of a sign-in stands behind `?` or `#`, and one of the owner anywhere.
+    const [plain = ''] = (o.codeAt ?? url).split(/[?#]/, 1);
     if (this.#all.get(o.id) === o) this.#p.leases().note(o.id, { resource: plain.slice(0, 2048) });
   }
 
@@ -346,11 +376,11 @@ export class Tabs {
    * has a lease, since its document can come long after the act that opened it.
    */
   async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
-    const { runId, space, as, home, chrome, bound } = from;
+    const { runId, space, as, home, chrome, bound, group } = from;
     let mine: OpenTab | null = null;
     try {
       const signal = new AbortController().signal;
-      mine = await this.lease({ runId, space, as, home, chrome, bound }, { wait: false, signal });
+      mine = await this.lease({ runId, space, as, home, chrome, bound, group }, { wait: false, signal });
       from.opened.push(mine.id);
       const adopted = mine;
       await this.#made(adopted, () => make(adopted));
@@ -428,6 +458,11 @@ export class Tabs {
     const work = this.#close(o).finally(() => this.#closing.delete(id));
     this.#closing.set(id, work);
     return work;
+  }
+  /** When the pages of this run that are just closing are gone. A tab leaves the list before its page does. */
+  async closed(runId: string | null): Promise<void> {
+    const its = [...this.#closing].filter(([id]) => this.#ends.get(id)?.runId === runId);
+    await Promise.allSettled(its.map(([, work]) => work));
   }
   async #close(o: OpenTab): Promise<void> {
     this.#p.ended(o);

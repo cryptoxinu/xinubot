@@ -18,6 +18,9 @@ class PlayedChrome {
   /** Each field into which something was typed. */
   readonly typed: [field: string, value: string][] = [];
   presses = 0;
+  /** The site for which a code of the owner was typed in this tab, and how often a picture was made of it. */
+  codeAt: string | null = null;
+  pictures = 0;
   /** Runs when a field has what was typed. */
   onTyped: () => void = () => undefined;
   readonly #values = new Map<string, string>();
@@ -97,9 +100,12 @@ class PlayedChrome {
         await again();
         this.presses += 1;
       },
-      print: () => Promise.resolve(null),
+      print: () => {
+        this.pictures += 1;
+        return Promise.resolve(null);
+      },
     } as unknown as PageView;
-    const tab = { id: 'tab_1', as: 'public', hold: null, keepsOut: null };
+    const tab = { id: 'tab_1', as: 'public', hold: null, keepsOut: null, codeAt: this.codeAt };
     const does = <T>(_tab: unknown, act: (p: PageView) => Promise<T>): Promise<T> => act(page);
     const done = (): Promise<void> => Promise.resolve();
     return {
@@ -151,6 +157,15 @@ test('till.same: a page that stays as it was allowed gets the card once and one 
   const x = await pays(t, chrome);
   assert.deepEqual([chrome.typed, chrome.presses, states(x)], [TYPED, 1, ['paid']]);
   assert.match(x.heard(), /A-10294/);
+  assert.equal(chrome.pictures, 1);
+});
+
+test('till.code: where a code of the owner was typed the purchase is kept without a picture of the page', async (t) => {
+  const chrome = new PlayedChrome();
+  chrome.codeAt = chrome.bill.origin;
+  const x = await pays(t, chrome);
+  assert.deepEqual([chrome.presses, states(x)], [1, ['paid']]);
+  assert.equal(chrome.pictures, 0);
 });
 
 const CHANGES: [string, (c: PlayedChrome) => void][] = [

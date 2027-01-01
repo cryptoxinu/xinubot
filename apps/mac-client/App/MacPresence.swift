@@ -136,6 +136,12 @@ final class MacPresence {
   /// The system may tell the app and its window of the same files, and of each by itself. So they are gathered until
   /// all of this event is told, and then they stand in one quick question.
   func take(files: [URL]) {
+    // A shared bot is looked at in the main window, and is no file for a question.
+    if let link = files.compactMap({ AppLink.opening(file: $0) }).last {
+      around.client.destination = link
+      showMain()
+    }
+    let files = files.filter { AppLink.opening(file: $0) == nil }
     let isFirst = arriving.isEmpty
     for file in files where file.isFileURL && !arriving.contains(file) { arriving.append(file) }
     guard isFirst, !arriving.isEmpty else { return }

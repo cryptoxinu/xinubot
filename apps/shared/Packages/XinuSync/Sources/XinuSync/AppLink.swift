@@ -19,10 +19,16 @@ public enum AppLink: Hashable, Sendable {
   case part(PartId)
   /// A computer of a bot, for the notice that it waits to be given back.
   case computer(ComputerId)
+  /// A bot that somebody shared, to look at first.
+  case sharedBot(SharedBotSource)
 
   public static let scheme = "xinubot"
 
   public init?(_ url: URL) {
+    if let link = SharedBotLink(url) {
+      self = .sharedBot(.link(link))
+      return
+    }
     guard url.scheme == Self.scheme, let place = url.host() else { return nil }
     let parts = url.pathComponents.filter { $0 != "/" }
     if place == "computer" {
@@ -53,21 +59,31 @@ public enum AppLink: Hashable, Sendable {
     }
   }
 
+  /// A file with a shared bot that the system opens with this app. No notice and no address leads to a file, so `init`
+  /// takes none.
+  public static func opening(file url: URL) -> AppLink? {
+    SharedBotFile.isOne(url) ? .sharedBot(.file(url)) : nil
+  }
+
   public var url: URL {
-    let path =
-      switch self {
-      case .thread(let id): "thread/\(id)"
-      case .card(let id, let thread): "thread/\(thread)/card/\(id)"
-      case .run(let id, let thread): "thread/\(thread)/run/\(id)"
-      case .activityThread(let thread): "activity/\(thread)"
-      case .device(let id): "device/\(id)"
-      case .mac: "mac"
-      case .phone: "phone"
-      case .rooms: "rooms"
-      case .part(let id): "rooms/\(id)"
-      case .computer(let id): "computer/\(id)"
-      }
+    if case .sharedBot(let source) = self { return source.url }
     return URL(string: "\(Self.scheme)://\(path)")!
+  }
+
+  private var path: String {
+    switch self {
+    case .thread(let id): "thread/\(id)"
+    case .card(let id, let thread): "thread/\(thread)/card/\(id)"
+    case .run(let id, let thread): "thread/\(thread)/run/\(id)"
+    case .activityThread(let thread): "activity/\(thread)"
+    case .device(let id): "device/\(id)"
+    case .mac: "mac"
+    case .phone: "phone"
+    case .rooms: "rooms"
+    case .part(let id): "rooms/\(id)"
+    case .computer(let id): "computer/\(id)"
+    case .sharedBot: "share"
+    }
   }
 
   private static func isComputer(_ part: String) -> Bool {

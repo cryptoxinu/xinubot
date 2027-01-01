@@ -158,7 +158,8 @@ test(
     assert.match(d.table(run), /42,000/);
     // One card for each, and the page of the puzzle was not asked for a second time by the bot.
     assert.equal(d.rows("SELECT id FROM cards WHERE kind IN ('challenge', 'sign_in')").length, 2);
-    assert.equal(d.hitsAt(RONDO).filter((path) => path === '/').length, 2);
+    // The third time is code's, which tries out whether it can go the same way by itself (L89f).
+    assert.equal(d.hitsAt(RONDO).filter((path) => path === '/').length, 3);
   },
 );
 

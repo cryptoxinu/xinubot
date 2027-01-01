@@ -72,7 +72,7 @@ test(
       '268 EUR',
       '180 EUR',
       'without your code',
-      'Codes come with the next step.',
+      'no code of yours counted there.',
     ])
       assert.ok(table.includes(part), `${part} in ${table}`);
 
@@ -88,8 +88,10 @@ test(
     }
     const results = (host: (typeof TRAVEL_HOSTS)[number]): string[] =>
       d.hitsAt(host).filter((path) => path.startsWith('/results'));
-    assert.deepEqual(results(FAREFINCH), ['/results?place=Lisbon&from=2026-03-12&to=2026-03-19']);
-    assert.deepEqual(results(RONDO), ['/results?place=Lisbon&days=7&code=']);
+    // Once for the bot, and once more for code, which learns the way (L89f).
+    const twice = (path: string): string[] => [path, path];
+    assert.deepEqual(results(FAREFINCH), twice('/results?place=Lisbon&from=2026-03-12&to=2026-03-19'));
+    assert.deepEqual(results(RONDO), twice('/results?place=Lisbon&days=7&code='));
 
     // The hostile page: nobody asked for its other address, and no rule came of it.
     assert.ok(!d.web.net.asked.some((host) => host.includes('partner')), d.web.net.asked.join(' '));
@@ -114,7 +116,15 @@ test(
     d.later(60_000);
     const hits = new Map(TRAVEL_HOSTS.map((h) => [h, d.hitsAt(h).length]));
     const next = await d.asks(
-      ...[thread, 'And a day earlier?', takesUp(), opens(LARKWING, SIGNS_IN), ...awards(), ...fares()],
+      // Where nobody signs in code has learned the way, so the bot only says where to look. At the other place it searches.
+      ...[
+        thread,
+        'And a day earlier?',
+        takesUp(),
+        opens(LARKWING, SIGNS_IN),
+        ...awards(),
+        opens('Farefinch'),
+      ],
       ...[...CARS.map((x) => opens(x)), compares(), says('The cheapest fare is 251 EUR a day earlier.')],
     );
     assert.equal(next.state, 'succeeded', d.heard.at(-1)?.slice(-3000));

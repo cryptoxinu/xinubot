@@ -6,6 +6,7 @@ import { onNoticeAction } from '../../gateway/mount.ts';
 import type { DaemonModule } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { registerHoldWords } from '../../scheduler/holds.ts';
+import { beginsTask } from '../../scheduler/occurrences.ts';
 import type { InputValue } from '../inputs/resolve.ts';
 import { startTask, writeInputs } from '../pick/runs.ts';
 import { taskAt } from '../teach/files.ts';
@@ -85,6 +86,11 @@ export const routinesModule = (): DaemonModule => {
                   found?.asItWas === undefined ? null : taskAt(available(r, p.home()), bot, x.task.name);
                 return found === null || now === null ? found : { ...found, now };
               }),
+            begins: (task) => {
+              h.store.tx((t) => {
+                beginsTask(t, i.occurrenceId, task.id);
+              });
+            },
             mayOpen: (bot, x, tasks, addresses) =>
               h.store.tx((t) => sites.why(t, { bot, a: x, tasks }, addresses)),
           },

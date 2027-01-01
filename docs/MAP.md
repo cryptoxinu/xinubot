@@ -85,7 +85,7 @@ Paths here are below `daemon/src/`. Where a folder has a `module.ts`, the part s
 **Bots and their work**
 
 - `bots/`: the folders of the bots, proposals, history. Handing work on is `bots/delegation/`, bringing in another
-  assistant is `bots/import/`.
+  assistant is `bots/import/`, and a bot as a link or a file for somebody else is `bots/share/`.
 - `tools/`: one folder for each family of tools. `tools/core-tools.ts`, `tools/registry.ts`, `tools/executor.ts`.
 - `tasks/`: what the owner teaches a bot. Rules in `tasks/rules/`, routines in `tasks/routine/`.
 - `scheduler/`: automations, alarms, the morning brief. What starts them is in `scheduler/triggers/`.
@@ -167,6 +167,7 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 - `SITES`, `connections/sites.ts`: sites where the owner signs in
 - `TEXT_WORK`, `policy/text-work.ts`: signed orders for texts; `TextOrders` in the apps
 - `TRY_OUT`, `try/open.ts`: the try-out
+- `WEB_LINKS`, `bots/share/link.ts`: a link to a shared bot that a browser opens; one that comes in is read already
 - `VAULT_USE`, `vault/use/switch.ts`: a bot uses what is in the vault
 - `VAULT_READ`, `vault/read-switch.ts`: a model reads a value
 - `VAULT_KEEP`, `vault/keep.ts`: a login that was typed is kept

@@ -111,12 +111,12 @@ export function offerOf(
     kind: string;
     page: string;
     freshMs: number;
-    /** The owner wants a code used there (`wantsCode`). */
-    wantsCode: boolean;
+    /** What became of the owner's code, where they want one used there (`wantsCode`). */
+    code?: Offer['code'];
     capture?: string;
   },
 ): Offer {
-  const { source, seenAt, freshMs, page, capture, wantsCode: isWanted, ...known } = at;
+  const { source, seenAt, freshMs, page, capture, code, ...known } = at;
   const { [TOTAL]: whole, [POINTS]: points } = row.cells;
   const n = points === undefined ? null : pointsIn(points);
   const total = whole === undefined ? null : moneyIn(whole);
@@ -131,8 +131,7 @@ export function offerOf(
     ...(total === null || isInPoints ? {} : { total: { ...total, taxes: taxesOf(row.lines, rest) } }),
     ...(n === null ? {} : { points: n }),
     ...(n === null || money === null ? {} : { cash: money }),
-    // Codes come with L89e. Until then none is typed, so none was taken.
-    ...(isWanted ? { code: 'no' as const } : {}),
+    ...(code === undefined ? {} : { code }),
     ...(link === undefined ? {} : { link }),
     ...(capture === undefined ? {} : { capture }),
   };

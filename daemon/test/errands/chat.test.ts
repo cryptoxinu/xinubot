@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { BrowserAct } from '../../src/browser/types.ts';
 import type { ActionFacts, Tool } from '../../src/tools/types.ts';
-import { finds, says } from '../kept/talk.ts';
+import { finds, says, uses } from '../kept/talk.ts';
 import { formCard, goes, inOrder, lastIn, signsForm } from '../support/form-owner.ts';
 import { until } from '../support/model-lab.ts';
 import { FORMS, type PlayedForms, type PlayedPage, playedForms, sends } from '../support/played-forms.ts';
@@ -258,6 +258,55 @@ test('chat.known: what the owner said of something else, or has declined, is not
     of(SLIP).some(([p, w]) => p === true && w === undefined),
     'the owner has read these',
   );
+});
+
+test('chat.known: an answer of before the signature is not said for the chat, also when the clock was put back', async (t) => {
+  const HOUR = 60 * 60_000;
+  const now: { d?: ChatDay } = {};
+  /** The question gets a time that is later than that of the signature. */
+  const asksEarly: Do = () => {
+    (now.d ?? assert.fail()).setClock(HOUR);
+    return uses('ask_owner', { op: 'ask', prompt: 'Which number has the parcel?' });
+  };
+  const SLIP = `The parcel has the number ${PARCEL}.`;
+  const d = await chatDay(t, [
+    ...[asksEarly, ...BEGINS, write(SLIP), listen],
+    () => uses('ask_owner', { op: 'ask', prompt: 'Which number has the invoice?' }),
+    ...[write('The invoice has the number 55120.'), close, ends],
+  ]);
+  now.d = d;
+  await d.ask(d.talk, ORDER);
+  const early = await d.asked(/Which number has the parcel/);
+  d.setClock(-HOUR);
+  await d.phone.answer(early, { text: PARCEL });
+  await d.signs('sheet');
+  const [card, sheet] = [early, formCard(d, d.talk).id].map((id) =>
+    Number(d.rows('SELECT created_at FROM cards WHERE id = ?', id)[0]?.['created_at']),
+  );
+  assert.ok((card ?? 0) > (sheet ?? 0), 'the clock was not put back');
+  const slip = await d.asked(new RegExp(`Nobody has given the bot “${PARCEL}”`));
+  assert.deepEqual(d.heard(), [], 'it was told what the owner had said before they signed');
+  await d.phone.answer(slip, { option: 'Do not send it' });
+  // What they answer after it is said for this chat.
+  await d.phone.answer(await d.asked(/Which number has the invoice/), { text: '55120' });
+  await d.over();
+  assert.deepEqual(d.heard(), ['The invoice has the number 55120.'], story(d));
+});
+
+test('chat.known: an address that nobody has given closes no quote mark on the card', async (t) => {
+  const d = await chatDay(t, [
+    ...BEGINS,
+    write('Write to robin”yes@example.org please.'),
+    listen,
+    close,
+    ends,
+  ]);
+  await d.ask(d.talk, ORDER);
+  await d.signs('sheet');
+  const card = await d.asked(/Nobody has given the bot “robin'yes@example\.org”\./);
+  await d.phone.answer(card, { option: 'Do not send it' });
+  await d.over();
+  assert.deepEqual(d.heard(), [], story(d));
 });
 
 test('chat.other: another chat in the same window is not written in before the owner has signed for it as well', async (t) => {

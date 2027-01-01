@@ -9,8 +9,12 @@ const TASKS = [
   { name: 'van-hire', title: 'Van hire', places: ['Boxmove', 'Vanly'] },
   { name: 'meal-plan', title: 'Meal plan', places: ['Ladle'] },
 ];
-const evident = (words: string, home: Home, task?: string, read?: string): boolean =>
-  isEvident(words, { home, ...(task === undefined ? {} : { task }) }, { message: words, tasks: TASKS, read });
+const evident = (words: string, home: Home, task?: string, read?: string, taught?: string): boolean =>
+  isEvident(
+    words,
+    { home, ...(task === undefined ? {} : { task }) },
+    { message: words, tasks: TASKS, read, taught },
+  );
 
 test('evident: a rule of the bot says that it lasts, or speaks of all its answers', () => {
   for (const words of [
@@ -64,6 +68,34 @@ test('evident: a task says when it is to be done, or that it is one', () => {
     'This is how I want the invoices done today: only the two from May.',
   ])
     assert.equal(evident(words, 'task'), false, words);
+});
+
+test('evident: right after a task was taught, one thing more belongs to it, and an errand or a remark does not', () => {
+  const VAN = 'van-hire';
+  for (const words of [
+    'Rates at Loadhop too. Then one pick.',
+    'Rates at Loadhop as well.',
+    'Also the small trucks at Loadhop.',
+  ])
+    for (const home of ['task', 'task_rule'] as const) {
+      assert.equal(evident(words, home, VAN, VAN, VAN), true, words);
+      // Nothing was taught right before it, it was another task, or code has not taken the words for this one.
+      assert.equal(evident(words, home, VAN, VAN), false, words);
+      assert.equal(evident(words, home, VAN, VAN, 'meal-plan'), false, words);
+      assert.equal(evident(words, home, VAN, undefined, VAN), false, words);
+    }
+  for (const words of [
+    'Call the garage too.',
+    'Then one pick.',
+    'Rates at Loadhop too, just this once.',
+    'Rates at Loadhop too for tomorrow.',
+    'Rates at Loadhop too?',
+    'That one is fine too.',
+    'The garage is too slow.',
+    'Rates at Loadhop too. Call the garage.',
+    'Rates at Loadhop too. Tom is at the garage.',
+  ])
+    assert.equal(evident(words, 'task', VAN, VAN, VAN), false, words);
 });
 
 test('evident: words that keep something take nothing away', () => {

@@ -42,6 +42,11 @@ export interface Reading {
   /** The message that the file came with. A file that no message has any more is not noted: it was forgotten. */
   message?: string;
 }
+/**
+ * As what kind a row names a file. An export of a bank is a table that was written as a text, and there is no name of its
+ * own for it here. What it is, is read off its bytes each time and never off this.
+ */
+const rowKind = (kind: string): string => (kind === 'ofx' ? 'csv' : kind);
 const keyOf = (space: string, { thread = '', place }: Reference): string => `${space} ${thread} ${place}`;
 
 /** The references to documents that bots have read, and their entries for the search (L45, rules 13 and 14). */
@@ -83,12 +88,12 @@ export class DocFiles {
         t.prepare(
           `INSERT INTO doc_files (id, space, thread_id, kind, place, name, tag, labels, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run([id, f.space, thread, f.kind, place, name, f.tag, labels, clock.now()]);
+        ).run([id, f.space, thread, rowKind(f.kind), place, name, f.tag, labels, clock.now()]);
       else
         // One that was asked for by its digest alone keeps the name it came with.
         t.prepare(
           'UPDATE doc_files SET kind = ?, name = coalesce(?, name), tag = ?, labels = ? WHERE id = ?',
-        ).run([...[f.kind, f.name === f.tag ? null : name, f.tag, labels, id]]);
+        ).run([...[rowKind(f.kind), f.name === f.tag ? null : name, f.tag, labels, id]]);
       return {
         id,
         wantsEntries:

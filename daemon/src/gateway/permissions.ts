@@ -102,6 +102,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /starters': 'read',
   'POST /bot-pictures': 'write',
   'POST /bots': 'write',
+  'GET /bots/{slug}/share': 'read',
+  // A look changes nothing, and a shared bot is there only once the owner has signed it in an app, so a command line may too.
+  'POST /shared-bots/preview': 'talk',
+  'POST /shared-bots': 'talk',
   'POST /bots/{slug}/files': 'write',
   'POST /bots/{slug}/archive': 'write',
   'DELETE /bots/{slug}': 'write',
