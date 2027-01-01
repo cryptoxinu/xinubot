@@ -321,26 +321,54 @@ test('policy.owner: a relation names the one known person who has it', async (t)
   assert.equal(await go('Write my lawyer', 'olga@example.com', 'my lawyer'), 'ask');
   assert.equal(await go('Write my landlord about it', 'anna@example.com', 'my landlord'), 'ask');
   assert.equal(await go('Tell my neighbour I am late', 'tom.m@example.com', 'my neighbour'), 'block');
+  // What is told of somebody else beside a name is not that one.
+  fact('Carla', 'relation', 'assistant of Mrs. Lund');
+  for (const quoted of ['Mrs. Lund', 'Lund'])
+    assert.equal(await go('Write Mrs. Lund that I am ill', 'carla@example.com', quoted), 'ask', quoted);
 });
 
-test('policy.owner: a title and a last name mean the one known person of that name, and two are one question', async (t) => {
+test('policy.owner: a title and a last name mean nobody whose card has not that title', async (t) => {
   const { person, to, judge } = await lab(t);
-  person('Ingrid Solberg', ['ingrid@example.com']);
-  person('Solberg', ['solberg@evil.example'], 'untrusted');
-  const go = async (who: string, address: string): Promise<string> => {
-    const d = await judge(`write ${who} that ten is fine`, to(address), yes(who));
+  /** `quoted`: what the reader takes for the name, where that is less than they said. */
+  const go = async (who: string, address: string, quoted = who): Promise<string> => {
+    const d = await judge(`Write ${who} that my son is ill`, to(address), yes(quoted));
     return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
   };
-  assert.match(await go('Ms. Solberg', 'ingrid@example.com'), /^allow/);
-  assert.match(await go('mrs solberg', 'ingrid@example.com'), /^allow/, 'as it is dictated');
+  const tom = 'tom.reed@example.com';
+  person('Tom Reed', [tom]);
+  for (const who of ['Mrs. Reed', 'mrs reed', 'Mr. Reed', 'our neighbour Mrs. Reed'])
+    assert.match(await go(who, tom), /^ask/, `${who}: only Tom Reed is known`);
+  assert.match(await go('Mrs. Reed', tom, 'Reed'), /^ask/, 'the reader left the title out');
+  assert.match(await go('Tom Reed', tom), /^allow/);
+  assert.match(await go('Mr. Tom Reed', tom), /^allow/, 'the whole name');
+  const missed = await judge(
+    'I miss Carla, tell her that my son is ill',
+    to('carla@example.com'),
+    yes('Carla'),
+  );
+  assert.equal(missed.answer, 'allow', 'no title');
+
+  // Dr. Weiss is known, and by that title alone.
+  const weiss = 'praxis@weiss.example';
+  assert.match(await go('Dr. Weiss', weiss), /^allow/);
+  assert.match(await go('Dr. Weiss', weiss, 'Weiss'), /^allow/);
+  for (const who of ['Mrs. Weiss', 'our friend Mrs. Weiss'])
+    assert.equal(await go(who, weiss), 'block order.which', who);
+  person('Lund', ['lund@example.com']);
+  assert.equal(
+    await go('Mrs. Lund', 'lund@example.com'),
+    'block order.which',
+    'a card with the last name alone',
+  );
+
+  person('Ms. Ingrid Solberg', ['ingrid@example.com']);
+  person('Ms. Solberg', ['solberg@evil.example'], 'untrusted');
+  for (const who of ['Ms. Solberg', 'ms solberg', 'Ms. Ingrid Solberg'])
+    assert.match(await go(who, 'ingrid@example.com'), /^allow/, who);
+  assert.match(await go('Mrs. Solberg', 'ingrid@example.com'), /^ask/, 'another title');
   assert.match(await go('Ms. Solberg', 'solberg@evil.example'), /^ask/, 'who only calls themself so');
-  assert.match(await go('Ms. Solberg', 'ben@example.com'), /^ask/, 'somebody else');
-  assert.match(await go('Ms. Nilsen', 'ingrid@example.com'), /^ask/, 'another last name');
-  person('Jonas Solberg', ['jonas@example.com']);
-  assert.equal(await go('Ms. Solberg', 'ingrid@example.com'), 'block order.which');
-  // The name as it stands on a card counts before a part of another one.
-  person('Clara Weiss', ['clara@example.com']);
-  assert.match(await go('Dr. Weiss', 'praxis@weiss.example'), /^allow/);
+  person('Ms. Jonna Solberg', ['jonna@example.com']);
+  assert.equal(await go('Ms. Solberg', 'ingrid@example.com'), 'block order.which', 'two of them');
 });
 
 test('policy.owner: two of one name are one question that names both, and a card only after it', async (t) => {
