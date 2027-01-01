@@ -38,7 +38,10 @@ interface Place {
   fails?: string;
   /** Everything that Chrome has open. */
   targets?: object[];
+  /** What a document says, as Chrome hands it over. */
+  body?: { body: string; base64Encoded: boolean };
 }
+const FOUND = { body: '<h1>Found</h1>', base64Encoded: false };
 /** What Chrome says of the page itself. */
 const OWN = { targetId: 'top', type: 'page', browserContextId: 'run' };
 /** Where a page stands: nothing that several pages share can begin there, unless the test says otherwise. */
@@ -71,6 +74,7 @@ async function guarded(why: (url: URL) => string | null = () => null, place: Pla
     send: (method: string, params: Record<string, unknown> = {}) => {
       sent.push({ method, params });
       if (method === place.fails) return Promise.reject(new Error('it is not known here'));
+      if (method === 'Fetch.getResponseBody') return Promise.resolve(place.body ?? FOUND);
       return Promise.resolve({ frameTree: { frame: { id: 'top' } } });
     },
   };
@@ -90,7 +94,13 @@ async function guarded(why: (url: URL) => string | null = () => null, place: Pla
     const { method, params } = pauses(url, more);
     return method === 'Fetch.fulfillRequest' ? `stays ${String(params['responseCode'])}` : method.slice(6);
   };
-  return { guard, sent, pauses, goes };
+  /** All that Chrome is told of a document that has come. */
+  const comes = async (more: Record<string, unknown>) => {
+    pauses(`${SITE}/found`, { ...doc(), ...more });
+    await settle();
+    return [...sent];
+  };
+  return { guard, sent, pauses, goes, comes };
 }
 const doc = (frameId = 'top') => ({ resourceType: 'Document', frameId });
 
@@ -140,17 +150,46 @@ test('code-stays: each later document of the page is told so before its scripts 
   const { patterns } = (x.sent.at(-1) ?? assert.fail()).params as { patterns: object[] };
   assert.deepEqual(patterns[1], { urlPattern: '*', resourceType: 'Document', requestStage: 'Response' });
   const own = { name: 'Content-Security-Policy', value: "img-src 'self'" };
-  const { method, params } = x.pauses(`${SITE}/found`, {
-    ...{ ...doc(), responseStatusCode: 200, responseHeaders: [own] },
-  });
-  assert.equal(method, 'Fetch.continueResponse');
-  assert.deepEqual(params, {
-    ...{ requestId: 'r1', responseCode: 200 },
-    responseHeaders: [own, { name: 'Content-Security-Policy', value: policyFor(SITE) }],
-  });
+  const word = { name: 'Content-Security-Policy', value: policyFor(SITE) };
+  const packed = [
+    ...[
+      { name: 'Content-Encoding', value: 'br' },
+      { name: 'content-length', value: '9' },
+    ],
+    { name: 'Set-Cookie', value: 'seen=1' },
+  ];
+  // Chrome reads no policy out of headers that are changed on an answer which goes on as it came, so it gets a new one.
+  assert.deepEqual(await x.comes({ responseStatusCode: 200, responseHeaders: [own, ...packed] }), [
+    { method: 'Fetch.getResponseBody', params: { requestId: 'r1' } },
+    {
+      method: 'Fetch.fulfillRequest',
+      params: {
+        ...{ requestId: 'r1', responseCode: 200, responseHeaders: [own, word] },
+        body: Buffer.from(FOUND.body).toString('base64'),
+      },
+    },
+  ]);
   assert.match(policyFor(SITE), /connect-src https:\/\/shop\.example\.com wss:\/\/shop\.example\.com;/);
-  for (const answer of [{ responseStatusCode: 302 }, { responseErrorReason: 'Failed' }])
-    assert.equal(x.goes(`${SITE}/found`, { ...doc(), ...answer }), 'continueRequest');
+  const to = (value: string) => ({ responseHeaders: [{ name: 'Location', value }] });
+  for (const answer of [
+    { responseStatusCode: 302, ...to('/on') },
+    { responseStatusCode: 204 },
+    { responseErrorReason: 'Failed' },
+  ])
+    assert.deepEqual(await x.comes(answer), [
+      { method: 'Fetch.continueRequest', params: { requestId: 'r1' } },
+    ]);
+  // Each of these is shown like any page, so each has to be told too.
+  for (const answer of [
+    { responseStatusCode: 300, ...to('/on') },
+    { responseStatusCode: 302 },
+    { responseStatusCode: 302, ...to('') },
+    { responseStatusCode: 404 },
+  ]) {
+    const last = (await x.comes(answer)).at(-1);
+    assert.equal(last?.method, 'Fetch.fulfillRequest', JSON.stringify(answer));
+    assert.deepEqual((last.params['responseHeaders'] as object[]).at(-1), word, JSON.stringify(answer));
+  }
   assert.deepEqual(
     [`${SITE}/a`, 'about:blank', 'data:,a', `${OTHER}/`, 'wss://shop.example.com/', 'no address'].map((a) =>
       isElsewhere(a, SITE),
@@ -204,6 +243,21 @@ test('code-stays: Chrome is told to ask no worker of the site for a page that is
     assert.deepEqual(x.sent[1]?.params, { bypass: true });
     const old = await guarded(undefined, { fails: bypass });
     await assert.rejects(old.guard[shuts](SITE), /it is not known here/, shuts);
+  }
+});
+
+test('code-stays: a document whose text Chrome does not hand over is not shown, and one that is no text stays as it is', async () => {
+  const fails = await guarded(undefined, { fails: 'Fetch.getResponseBody' });
+  await fails.guard.keepTo(SITE);
+  assert.deepEqual((await fails.comes({ responseStatusCode: 200 })).at(-1), {
+    method: 'Fetch.failRequest',
+    params: { requestId: 'r1', errorReason: 'BlockedByClient' },
+  });
+  for (const body of ['iVBORw0KGgo=', '']) {
+    const x = await guarded(undefined, { body: { body, base64Encoded: true } });
+    await x.guard.keepTo(SITE);
+    // An answer without this field would go on as it came, and without its policy.
+    assert.equal((await x.comes({ responseStatusCode: 200 })).at(-1)?.params['body'], body);
   }
 });
 
@@ -942,8 +996,10 @@ test('learned.within: nothing that a script sends in the meantime reaches anothe
     'not all is looked at',
   );
   stopped();
-  const { params } = x.pauses(`${SITE}/found`, { ...doc(), responseStatusCode: 200, responseHeaders: [] });
-  assert.deepEqual(params['responseHeaders'], [{ name: 'Content-Security-Policy', value: policyFor(SITE) }]);
+  const told = (await x.comes({ responseStatusCode: 200, responseHeaders: [] })).at(-1);
+  assert.deepEqual(told?.params['responseHeaders'], [
+    { name: 'Content-Security-Policy', value: policyFor(SITE) },
+  ]);
   await x.guard.letOut();
   assert.deepEqual(x.sent.at(-1)?.params['patterns'], [{ urlPattern: '*', resourceType: 'Document' }]);
   assert.equal(x.goes(`${OTHER}/a`), 'continueRequest');

