@@ -1,6 +1,7 @@
 import Foundation
 import XinuCompat
 import XinuProtocol
+import XinuStore
 
 /// A link that holds a whole bot. Only its form is looked at here: what it holds is read by the Mac, and nothing is added
 /// by opening one.

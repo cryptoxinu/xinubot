@@ -145,7 +145,9 @@
     func share(_ slug: Slug) throws -> Data {
       guard let bot = bots.first(where: { $0.slug == slug }) else { throw refusal(.notFound) }
       var out = newBots.shared
-      (out.name, out.look) = (bot.name, BotLook(shape: bot.look.shape, colour: bot.look.colour))
+      out.name = bot.name
+      // Its picture stays here. A bot without a look of its own goes with the one that is there.
+      if let look = bot.look { out.look = BotLook(shape: look.shape, colour: look.colour) }
       return try json(
         BotShareAnswer(
           bot: out, link: newBots.fitsNoLink ? nil : FakeBots.link, file: "{}\n",
