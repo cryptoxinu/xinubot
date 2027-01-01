@@ -61,7 +61,7 @@ struct CallsParts: View {
         .padding(.horizontal, Space.page).accessibilityIdentifier("calls.problem")
       }
       part("Phone service", id: "calls.line") { service }
-      if model.isLineOn {
+      if view.line?.state == .on {
         part("Where you are reached", id: "calls.number") { reached }
         part("How your bots call", id: "calls.choice") { choices }
         part("Calls to you", id: "calls.answering") { answering }

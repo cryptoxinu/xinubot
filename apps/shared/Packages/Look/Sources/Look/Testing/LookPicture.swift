@@ -30,8 +30,8 @@
     }
 
     /// Says what differs. Empty when all is well. A view that `hasField` is drawn in a window, for without one the
-    /// system puts a bar in the place of a field for text. So is one that `hasMenu` on the phone, which leaves the words
-    /// of a menu out.
+    /// system puts a bar in the place of a field for text, and a sign for "no entry" in that of a
+    /// `Picker`. So is one that `hasMenu` on the phone, which leaves the words of a menu out.
     public static func check(
       _ view: some View, _ name: String, width: CGFloat? = 393, size: DynamicTypeSize = .large,
       hasField: Bool = false, hasMenu: Bool = false, beside file: String = #filePath
@@ -53,13 +53,15 @@
     }
 
     /// A whole page of the app in a window of this size, drawn once all that the page reads has come. Until
-    /// `isThere` it is not looked at.
+    /// `isThere` it is not looked at. A page that keeps something from one drawing to the next is made anew for each of
+    /// the `schemes`.
     public static func checkPage(
       _ page: some View, _ name: String, window: CGSize, size: DynamicTypeSize = .large,
-      beside file: String = #filePath, once isThere: () -> Bool = { true }
+      schemes: [ColorScheme] = [.light, .dark], beside file: String = #filePath,
+      once isThere: () -> Bool = { true }
     ) async -> [String] {
       var problems: [String] = []
-      for scheme in [ColorScheme.light, .dark] {
+      for scheme in schemes {
         let whole = still(page.frame(width: window.width, height: window.height), size, scheme)
         let image = await WindowPicture.settled(whole, scheme, once: isThere)
         if let problem = compare(image, Reference(name, scheme, beside: file), Shelf.asked) {

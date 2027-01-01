@@ -11,6 +11,21 @@ import XinuProtocol
 
 @testable import XinuFeatures
 
+/// A Mac of its own inside another one, as GitHub lends them, has no part that the careful reader of pictures needs.
+private let isVirtual: Bool = {
+  var (is1, size): (Int32, Int) = (0, 4)
+  return sysctlbyname("kern.hv_vmm_present", &is1, &size, nil, 0) == 0 && is1 != 0
+}()
+
+extension Trait where Self == ConditionTrait {
+  /// For a test that has words read out of a picture.
+  fileprivate static var readsPictures: Self {
+    .disabled(
+      if: isVirtual,
+      "a virtual Mac cannot read them; runs by hand: the tests of XinuFeatures on a real Mac")
+  }
+}
+
 /// L84a on the device: what stands on a photo is read here. The card and the passport are specimens of nobody.
 @MainActor @Suite struct ScanTests {
   /// Lines on a light card, as a photo of it has them.
@@ -44,7 +59,7 @@ import XinuProtocol
     return data as Data
   }
 
-  @Test func theFiguresOfACardAreRead() async throws {
+  @Test(.readsPictures) func theFiguresOfACardAreRead() async throws {
     let data = try photo(
       ["FIRST EXAMPLE BANK", "4111 1111 1111 1111", "VALID THRU 12/31"], font: "Helvetica")
     let text = try await PhotoReader.text(in: data)
@@ -53,7 +68,7 @@ import XinuProtocol
     #expect(ScanStep.of(text) == .read(lines: 3))
   }
 
-  @Test func theLinesForMachinesAreRead() async throws {
+  @Test(.readsPictures) func theLinesForMachinesAreRead() async throws {
     let lines = [
       "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
       "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
@@ -65,7 +80,7 @@ import XinuProtocol
     #expect(read.contains("L898902C36UT07408122F1204159"))
   }
 
-  @Test func whatIsNoPictureSaysSo() async throws {
+  @Test(.readsPictures) func whatIsNoPictureSaysSo() async throws {
     await #expect(throws: PhotoReader.NoPicture.self) {
       try await PhotoReader.text(in: Data("no picture".utf8))
     }
@@ -105,7 +120,7 @@ import XinuProtocol
   }
 
   /// What is shared or dropped: a text is read as it is, a longer one not in part, and other bytes not at all.
-  @Test func aFileIsReadByWhatItIs() async throws {
+  @Test(.readsPictures) func aFileIsReadByWhatItIs() async throws {
     func file(_ data: Data, _ type: UTType) -> PickedFile {
       PickedFile(data: data, name: "a", type: type)
     }

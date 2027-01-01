@@ -245,12 +245,24 @@ import XinuSync
 
     @MainActor private final class Way { var isDone = false }
 
+    /// Light and dark each have an app of their own. A desk that was used before opens its talk before the bots are
+    /// known, and then the header never learns of the computer.
     private func window(
       _ name: String, _ scene: String, _ place: String, _ layer: String?, _ size: CGSize
     ) async throws {
+      for scheme in [ColorScheme.light, .dark] {
+        try await window(name, scene, place, layer, size, scheme)
+      }
+    }
+
+    private func window(
+      _ name: String, _ scene: String, _ place: String, _ layer: String?, _ size: CGSize,
+      _ scheme: ColorScheme
+    ) async throws {
       let (demo, _) = try await open(.scene(scene))
       let desk = Desk()
-      let app = AppView(client: demo.client, scanner: demo.scanner, desk: desk)
+      let app = AppView(
+        client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens)
       // The window goes where the picture is as soon as it knows its bots.
       let way = Way()
       let going = Task {
@@ -261,7 +273,9 @@ import XinuSync
         way.isDone = true
       }
       defer { going.cancel() }
-      let problems = await LookPicture.checkPage(app, "window-\(name)", window: size) { way.isDone }
+      let problems = await LookPicture.checkPage(
+        app, "window-\(name)", window: size, schemes: [scheme]
+      ) { way.isDone }
       #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
     }
   #endif

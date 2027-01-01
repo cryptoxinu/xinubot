@@ -51,7 +51,6 @@ final class CallsModel {
   }
 
   var lineAccount: String? { account ?? view?.lines.first?.accountId }
-  var isLineOn: Bool { view?.line?.state == .on }
 
   func read() async { await run { try await $0.callsView() } }
 

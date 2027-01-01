@@ -56,6 +56,8 @@ import XinuProtocol
       grid(items, across: 2, down: 4).frame(width: 306, height: 126)
       grid(items, across: 2, down: 3).frame(width: 306, height: 106)
     }
+    // As `WidgetFace` has it: the square does not grow with the letters.
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     let largest = size == .large ? "" : "-largest"
     let problems = LookPicture.check(
       sheet.padding(Space.l), "widgets" + largest, width: 393, size: size)

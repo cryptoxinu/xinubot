@@ -8,7 +8,6 @@ import XinuSync
 /// Whether this phone says when its owner comes home and leaves. The place stays on the phone.
 public struct RoomsHome: View {
   private let desk: HomeDesk
-  @Environment(\.dynamicTypeSize) private var textSize
 
   private let houses: [HouseElsewhere]
   public init(desk: HomeDesk, houses: [HouseElsewhere] = []) {
@@ -58,12 +57,7 @@ public struct RoomsHome: View {
   }
 
   private var acts: some View {
-    // At the largest letters two acts have no room beside each other.
-    let row =
-      textSize.isAccessibilitySize
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s))
-      : AnyLayout(HStackLayout(spacing: Space.l))
-    return row {
+    ActRow {
       if PresenceWords.needsSettings(desk) {
         Pill("Open Settings", id: "home.settings") { desk.openSettings() }
       } else if !desk.isOn {

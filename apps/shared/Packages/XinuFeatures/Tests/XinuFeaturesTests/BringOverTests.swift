@@ -145,8 +145,10 @@ import XinuSync
         BringOverFoot(list: list, save: {}, close: {})
       }
       .padding(Space.page)
+      // Until it is over it has the picker of the space, which the system draws only in a window.
       let problems = LookPicture.check(
-        view, "vault-bring-\(name)-\(size == .large ? "usual" : "largest")", size: size)
+        view, "vault-bring-\(name)-\(size == .large ? "usual" : "largest")", size: size,
+        hasField: !list.isOver)
       #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
     }
     expectAlike("ask", list(2))

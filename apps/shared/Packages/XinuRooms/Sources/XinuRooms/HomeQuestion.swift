@@ -21,19 +21,32 @@ struct HomeQuestion: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       HomeProblem(model: model)
-      Acts {
-        WordButton(LocalizedStringKey(HomeWords.no(network)), id: "home.no") {
-          model.saysNoHome(network)
+      // Beside each other only where both stand on one line.
+      ViewThatFits(in: .horizontal) {
+        Acts {
+          no
+        } main: {
+          yes
         }
-        .padding(.trailing, Space.xs).padding(.vertical, Space.s)
-      } main: {
-        Pill(LocalizedStringKey(HomeWords.yes(network)), id: "home.yes") {
-          model.saysHome(network)
+        VStack(alignment: .leading, spacing: Space.s) {
+          yes
+          no
         }
       }
       .disabled(model.isSayingHome)
     }
     .padding(Space.l).frame(maxWidth: .infinity, alignment: .leading).ground(.card)
+  }
+
+  private var yes: some View {
+    Pill(LocalizedStringKey(HomeWords.yes(network)), id: "home.yes") { model.saysHome(network) }
+  }
+
+  private var no: some View {
+    WordButton(LocalizedStringKey(HomeWords.no(network)), id: "home.no") {
+      model.saysNoHome(network)
+    }
+    .padding(.trailing, Space.xs).padding(.vertical, Space.s)
   }
 }
 
