@@ -23,6 +23,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   money: 'Your money at a glance',
   capture: 'Rows from what you tell',
   'sheet-links': 'Trackers that follow a sheet',
+  'task-routines': 'Work you taught your bot to repeat',
   'task-rules': 'What you said of how work is done',
   tasks: 'What you teach your bots',
   'task-lookup': 'Comparing prices and offers',

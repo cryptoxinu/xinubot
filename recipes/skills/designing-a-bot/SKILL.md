@@ -8,41 +8,40 @@ metadata:
 
 # Designing a bot
 
-The result is a bot with one job, few tools and clear limits, that the owner has seen whole and signed.
+Give the bot one job, few tools and clear limits. Show the owner the whole draft before they sign.
 
 ## 1. Is there one already?
 
-Look at the bots of this space, which stand in your prompt. When one is near, read it with `bot_admin.export` and look at
-its text. If a sentence more would do and they did not ask for a new one, use `bot_admin.propose_edit` on that bot and
-stop here. If they did, make the new one and name the other in a line.
+Check the bots in this space. Read a close match with `bot_admin.export`. If they asked for a new bot, make it and
+mention the existing one. Otherwise, if a small edit would do, use `bot_admin.propose_edit` and stop.
 
 ## 2. Before you ask
 
-Each wish for a bot has one interview. Begin it with `bot_admin.design`: `wish` is what they wrote, and `fields` is all
-that you can fill in from it. It gives you an `interview`, which every later call for this bot names. Called with
-nothing, it lists the ones of this chat that are not over, also one that was laid aside.
+Start one `bot_admin.design` interview per wish. Pass their words as `wish` and everything they answered as `fields`.
+Reuse the returned `interview` for that bot. Repeating a wish returns the same interview. For two bots in one sentence,
+start the second with `another`. An empty call lists unfinished interviews in this chat.
 
 For each field give one of these:
 
-- `said`: what it means, and the exact words of the owner. Code looks for them in what they typed or answered, so copy
-  them and never put them better.
-- `default`: your best guess, where they said nothing. Without one these hold: the space of this chat, the fewest tools
-  that the job names, it writes to nobody but them, it sends nothing without asking, and it does nothing by itself.
-- `open`: only where a wrong guess would cost them more than a question.
+- `said` pairs your interpretation (`value`) with an exact quote (`words`). Include any qualification or negation.
+  Code checks their typed words and answers. An answer counts only for the fields asked about.
+- `default` covers gaps. Assume this chat's space, minimal tools, writing only to the owner, asking before sending
+  and no automatic work.
+- `open` asks where guessing would cost more than a question. Use it to retract a mistaken `said`, or replace that
+  with their corrected words.
 
-What it is for has no default. If it is not said, ask that. For the rest take a default, as a draft shows more than a
-question. When nothing is open, ask nothing and go to 3.
+The job itself needs the owner's words. Ask if missing. Use defaults elsewhere and go to 3 when nothing is open.
+Never ask which space this chat is in.
 
-Ask with `ask` in the same call: one question, its `fields`, and your suggestions as `options`. Fill in the answer the
-same way. What they have said is not asked again, and after six questions there are no more. A question about anything
-else goes through `ask_owner`. When they want the bot no more, give `drop`.
+Use `ask` in the same call with one question, its `fields` and suggested `options`. Record the answer as above.
+Clarify an ambiguous answer once. Stop after six questions. Use `ask_owner` for unrelated questions and `drop`
+if they abandon the bot.
 
 ## An old bot of theirs
 
-When they want a bot that they had elsewhere, they paste its text or attach it as a file. Call `bot_admin.bring_over`: it
-makes a draft of each with the words as they were. Ask nothing first. Go on with 4, and change its words only when they
-want that. What it names and does not have here, such as an app or a routine, you say below the card in one line. Its
-memories come over on the page Import, and not through you.
+When asked to import an old bot pasted or attached here, call `bot_admin.bring_over` without a question. Show each draft as received in
+step 4. Change its wording only on request. Mention any missing app or routine in one line below the card.
+Memories come only through the Import page.
 
 ## 3. Draft
 
@@ -64,6 +63,7 @@ single hyphens. The file is one object:
 ```json
 {
   "schemaVersion": 1,
+  "interview": "the id that design gave",
   "profile": { "name": "Trips", "role": "Finds and compares trips", "soul": "# Trips\n\n…" },
   "memory": { "core": "", "notes": [] },
   "skills": [],
@@ -77,17 +77,17 @@ single hyphens. The file is one object:
 `soul` is the text of SOUL.md, `memory.core` the facts, `tools` the names. An automation is `{ "slug", "automation" }`,
 with the object that `automation.json` would hold.
 
-Send it with `send_card.file`. If something is wrong, the answer names every fault: correct them all in one new file.
-Below the card say in one plain sentence what you took without being told, such as "It writes to nobody but you, and
-only when you ask it". Then write three short answers as the bot would give them: to a usual request, to one at its
-limit, and to one where something is missing. Whatever the owner corrects goes into a new file and a new card. A
-correction of an answer is mostly a missing line in SOUL.md.
+The card shows all six fields, their source words and your interpretation or default. Correct the interview first.
+Send the draft with `send_card.file`. Fix all reported faults together in a new file.
+
+Below the card, explain assumptions in one sentence. Show three short sample answers covering an ordinary request,
+a limit and missing information. Put each correction into a new file and send a fresh card. A corrected answer
+often means a missing line in SOUL.md.
 
 ## 5. Make it
 
 When they say it is right, call `bot_admin.create` once, with `slug`, a `reason` and as `recipeBlob` the `blob` that
-`send_card.file` gave you for the last file. Name the `interview` too, which ends with it. Give `spaces` only when it is
-to work in more than the space of this chat.
+`send_card.file` gave you for the last file. Give `spaces` only when it is to work in more than the space of this chat.
 
 Their "looks good" is not the approval: the sheet shows every file, and they sign there. If they refuse, ask what is wrong
 and do not call again with the same text. When the slug belongs to a bot that was put away, say that they can bring it

@@ -8,6 +8,7 @@ import { XinuError } from '../errors.ts';
 import { NotPlain } from '../plain-yaml.ts';
 import { SKILL_FILE, isSkillName, readSkill, requireSize } from './folder.ts';
 import { hasUnshown, hidesNothing } from './hidden.ts';
+import { sitesIn } from './find.ts';
 import { listed } from './listed.ts';
 import { hasPlainName, newScripts } from './scripts.ts';
 import type { ListedSkill, SkillFiles } from './types.ts';
@@ -41,8 +42,16 @@ export interface PlannedChange {
   tools: string[];
   /** It could be used where it is not used now, which takes a signature. */
   isWider: boolean;
+  /** The owner has switched it on by their signature, and it stays on with this text. */
+  staysOn: boolean;
   /** What the owner is told beside the text, in words of ours. */
   notes: string[];
+}
+/** Whether a skill is used now, as its setting has it and not only its text. */
+export interface Switched {
+  isOn: boolean;
+  /** The owner has switched it on by a signature that holds for the text that it has now. */
+  isSigned: boolean;
 }
 
 const wrong = (field: string, why: string): never => {
@@ -59,11 +68,19 @@ const textOf = (data: Uint8Array | undefined): string => new TextDecoder().decod
 
 /**
  * What a proposal would make of a skill, or why it may not be made. It reads nothing and writes nothing. `space`: that
- * of the run. Whatever was read before, a script and a tool are put before the owner in full, for their signature (R-709).
+ * of the run. Scripts and tools go on the sheet in full for a signature (R-709).
+ * `tainted`: something from outside was read before. `switched`: how the skill is now, by its setting.
  */
 export function planned(
   ask: SkillProposal,
-  o: { folder: string; key: string; before: SkillFiles; space: string },
+  o: {
+    folder: string;
+    key: string;
+    before: SkillFiles;
+    space: string;
+    tainted: boolean;
+    switched: Switched;
+  },
 ): PlannedChange {
   if (!isSkillName(ask.name)) wrong('name', 'a name has small letters, digits and single hyphens');
   const { before } = o;
@@ -102,15 +119,18 @@ export function planned(
   });
   if (files.length === 0) throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
   const isWider = isEdit && isUsedMore(was, text);
-  const notes = isEdit ? notesOf({ was, wanted: textOf(main), isWider }) : [];
-  return { skill, before, after, files, scripts, tools, isWider, notes };
+  const staysOn = isEdit && o.switched.isSigned && !isWider && !o.tainted;
+  const notes = isEdit
+    ? notesOf({ was, wanted: textOf(main), isWider, tainted: o.tainted, switched: o.switched })
+    : [];
+  return { skill, before, after, files, scripts, tools, isWider, staysOn, notes };
 }
 
 function retired(ask: SkillProposal, o: { before: SkillFiles; key: string }): PlannedChange {
   for (const field of ['files', 'removed'] as const)
     if ((ask[field] ?? []).length > 0) wrong(field, 'nothing is changed or deleted when it is retired');
   const { before } = o;
-  const none = { files: [], scripts: [], tools: [], isWider: false, notes: [] };
+  const none = { files: [], scripts: [], tools: [], isWider: false, staysOn: false, notes: [] };
   return { skill: read(before, ask, o.key), before, after: before, ...none };
 }
 
@@ -205,21 +225,43 @@ function switchedAs(was: string, text: string): string {
     lost.map((path) => [path, keyAt(was, path)] as const),
   );
 }
-/** Whether it could be picked up where it is not now: by another description, one more occasion, or one exception less. */
-function isUsedMore(was: string, now: string): boolean {
+/**
+ * Whether it could be picked up where it is not now: by another description, one more occasion, one exception less, or one
+ * more site in its steps. The finder takes no other word of these steps for a reason to use it (`About.isFixed`).
+ */
+export function isUsedMore(was: string, now: string): boolean {
   const [a, b] = [readSkill(was), readSkill(now)];
   const isIn = (all: readonly string[]) => (x: string) => all.some((y) => y.trim() === x.trim());
   return (
-    sentenceOf(was) !== sentenceOf(now) || !b.when.every(isIn(a.when)) || !a.notFor.every(isIn(b.notFor))
+    sentenceOf(was) !== sentenceOf(now) ||
+    !b.when.every(isIn(a.when)) ||
+    !a.notFor.every(isIn(b.notFor)) ||
+    !sitesIn(b.body).every(isIn(sitesIn(a.body)))
   );
 }
-function notesOf({ was, wanted, isWider }: { was: string; wanted: string; isWider: boolean }): string[] {
+/** What will really hold once the owner has taken it, by the setting of the skill and not by what the edit says of it. */
+function notesOf(o: {
+  was: string;
+  wanted: string;
+  isWider: boolean;
+  tainted: boolean;
+  switched: Switched;
+}): string[] {
+  const { was, wanted, isWider, tainted, switched } = o;
   const { off, onlyByName } = readSkill(was);
   const isTouched = SWITCHES.some((path) => !isKept(was, wanted, path));
+  // Its text says off, so it is on by a signature that was about the text that it has now.
+  const isOnBySignature = switched.isOn && off;
   return [
-    ...(off ? ['It is switched off and stays so. Only you turn it on, in its settings.'] : []),
+    ...(switched.isOn ? [] : ['It is switched off and stays so. Only you turn it on, in its settings.']),
     ...(onlyByName ? ['It is still used only when it is called by its name.'] : []),
-    ...(isTouched && !off && !onlyByName ? ['It stays switched on, as it is now.'] : []),
+    ...(isOnBySignature && !tainted && isWider
+      ? ['It goes off with this change, until you turn it on again in its settings.']
+      : isOnBySignature && tainted
+        ? ['It stays switched on if you sign this change. With a yes alone it goes off.']
+        : isOnBySignature || (isTouched && switched.isOn && !onlyByName)
+          ? ['It stays switched on, as it is now.']
+          : []),
     ...(isWider ? ['It would be used at other times than now, so it takes your signature.'] : []),
   ];
 }

@@ -1,3 +1,4 @@
+import { available, editedFiles, taskFolder } from '../pick/available.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import { changesOf } from '../../bots/home-log.ts';
 import { requireRoom } from '../../bots/rules-text.ts';
@@ -33,18 +34,7 @@ import { type Changed, changedBy, rulesBeside, sayRule } from './changed.ts';
 import { changeOf, renamed, renaming, ruled, rulesMeant, takesBack, withoutRules } from './change.ts';
 import { draftOf } from './draft.ts';
 import { wordsAt } from './evidence.ts';
-import {
-  filesOf,
-  folderOf,
-  rootOf,
-  spaceIn,
-  spaceOf,
-  taskAt,
-  taskOf,
-  takenNames,
-  tasksOf,
-  textFile,
-} from './files.ts';
+import { filesOf, folderOf, rootOf, spaceIn, spaceOf, taskAt, taskOf, takenNames, tasksOf } from './files.ts';
 import { type Did, didBefore, didIn, madeFromRun, requireOnlyDone } from './from-run.ts';
 import { filesBack, requireOwnFolder, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
@@ -63,7 +53,7 @@ import {
   type Found,
   isAskedFirst,
   isLineId,
-  isTainted,
+  meansIt,
   namesIt,
   nothingSaidOf,
   numbered,
@@ -73,12 +63,13 @@ import {
   same,
   stepIds,
   tasksLike,
+  tasksNamed,
   titled,
   titlesIn,
   withoutTitles,
 } from './keep-parts.ts';
-import { type Last, type Receipt, lastOf } from './last.ts';
-import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
+import { type Last, type Receipt, justDiscussed, lastOf } from './last.ts';
+import type { Loss } from './loss.ts';
 import { type Places, type Proposal, madeOf, requireFits } from './proposal.ts';
 import { codesOf } from './codes.ts';
 import { doubtedCodes, learntLine, listed } from './receipt.ts';
@@ -98,6 +89,7 @@ import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
 import { stricterIn, uncheckedIn } from './unchecked.ts';
 import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
+import { takesAway, takesRuleAway } from './evident.ts';
 import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
@@ -119,7 +111,7 @@ export interface Placed extends ReadStatement {
   messageId: string;
   /** Items of the vault that a task gets a reference to, and the tasks that can be meant. */
   gives?: { items: KeptItem[]; tasks: string[] };
-  /** Whoever wants it, the owner taps for it first: they had said that these words are for somebody else. */
+  /** It may be a one-off request or a text meant for somebody else. */
   asks?: true;
   /** The offered values that these words take, and whether they surely do. */
   uses?: { offers: Offer[]; isSure: boolean };
@@ -155,7 +147,7 @@ export interface KeepParts {
   useOffered: (t: Tx, item: string, source: Source) => ReplacedLine;
 }
 
-/** One unread part could be the limit on everything else in the message. */
+/** One unread part could be the limit on everything else in the message, or say that nothing is to go. */
 function requireRead(said: readonly Said[]): void {
   if (said.some((s) => s.hasUnread === true))
     throw new XinuError('invalid_argument', 'part of the instruction is still in the vault', {
@@ -179,11 +171,39 @@ export class Keep {
 
   /** The tasks and rules that a statement can touch, and what "that" means in this thread. */
   around(r: Reader, w: Pick<Where, 'bot' | 'space' | 'threadId'>) {
-    const view = this.#p.home().view(r);
+    const view = available(r, this.#p.home());
     const tasks = tasksOf(view, w.bot, w.space);
     const last = lastOf(r, w.threadId, w.bot);
     const recent = tasks.find((t) => t.id === last.task)?.name ?? null;
     return { view, tasks, last: { ...last, task: recent }, rules: rulesOf(view, w.bot, w.space) };
+  }
+
+  /** One explicit order moves the whole folder. Its space in SKILL.md is unchanged. */
+  share(t: Tx, w: Where & { id: string }): Reply {
+    const { view, tasks } = this.around(t, w);
+    const previous = justDiscussed(t, w.threadId, w.bot, w.id);
+    const task = tasks.find((x) => x.id === previous);
+    if (view === null || task === undefined)
+      return { home: 'task', text: 'Which task should all your bots have?' };
+    const from = folderOf(w.bot, task.name);
+    const to = 'skills/' + task.name;
+    if (view.list(to).length > 0)
+      return { home: 'task', text: 'There is already a shared skill with that name.' };
+    const files = view.list(from).flatMap((path) => {
+      const text = view.read(path);
+      if (text === null) throw new XinuError('conflict', 'The task changed while it was being shared.');
+      return [
+        { path, text: null },
+        { path: to + path.slice(from.length), text },
+      ];
+    });
+    const info = this.#commit(t, w, 'edit', files);
+    return {
+      home: 'task',
+      task: task.id,
+      receipt: receiptOf('changed', info, task),
+      text: `All your bots in this space can now do **${task.title}**.`,
+    };
   }
 
   /** What the last answer changed, as it is called, in the order in which a number means one of them. */
@@ -249,43 +269,45 @@ export class Keep {
     return null;
   }
 
-  /**
-   * Does what was planned, in the transaction that answers the owner. Where this chat has read text from outside, what
-   * code is not sure of, and all that takes something away, is a question first (R-529). So is what the owner had
-   * announced as a text for somebody else.
-   */
+  /** Decide once, before doing the work. A clear order still holds after a page was read (R-709). */
   carryOut(
     t: Tx,
     w: Where,
     said: readonly Said[],
-    s: Pick<Placed, 'sure' | 'asks'>,
+    s: Pick<Placed, 'sure' | 'asks' | 'messageId'>,
     doing: Doing,
     proposal: Proposal | null,
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
-    if ('messageId' in wish) requireRead(said.filter((s) => s.messageId === wish.messageId));
-    if ((w.tapped !== true && doing.asks === true) || isAskedFirst(t, w, s))
+    // What takes away, renames or takes back names no words in its wish. It is of the message that asked for it.
+    const from = 'messageId' in wish ? [s.messageId, wish.messageId] : [s.messageId];
+    if (wish.do !== 'nothing') requireRead(said.filter((x) => from.includes(x.messageId)));
+    if ((w.tapped !== true && doing.asks === true) || isAskedFirst(w, s))
       return this.#confirm(t, w, said, wish);
     try {
       return t.savepoint(() => this.#do(t, w, said, wish, proposal));
     } catch (e) {
-      if (e instanceof NeedsTap) return this.#confirm(t, w, said, wish, e.loss);
       const title = takenTitle(e);
       if (title === null) throw e;
       return { text: `There is a **${title}** already. Do you mean that one?`, home: 'task' };
     }
   }
-  /** What the owner chose on a card, with the words of its button. Null: nothing is to be done. */
+  /**
+   * What the owner chose on a card, with the words of its button. Null: nothing is to be done. `messageId`: the message
+   * that the card asks about. A tap says yes to what was shown, and what was not read of that message was not.
+   */
   chosen(
     t: Tx,
     w: Where,
-    on: { wish: Wish; option: string },
-    said: (messageId: string) => Said[],
+    on: { wish: Wish; option: string; messageId: string },
+    said: (messageIds: string[]) => Said[],
   ): Reply | null {
+    const { messageId } = on;
     const wish = this.#shownRule(t, w, on.wish, on.option);
-    const own = 'messageId' in wish ? said(wish.messageId) : [];
-    return this.carryOut(t, { ...w, tapped: true }, own, { sure: true }, { wish }, null);
+    if (wish.do === 'nothing') return null;
+    const own = said('messageId' in wish ? [messageId, wish.messageId] : [messageId]);
+    return this.carryOut(t, { ...w, tapped: true }, own, { sure: true, messageId }, { wish }, null);
   }
   /** Whether a button still has what it was made for. */
   isThere(r: Reader, w: Where, { wish, option }: { wish: Wish; option: string }): boolean {
@@ -310,12 +332,12 @@ export class Keep {
     );
     return only === undefined || others.length > 0 ? wish : { ...wish, rule: only };
   }
-  #confirm(t: Reader, w: Where, said: readonly Said[], wish: Wish, loss?: Loss): Reply {
+  #confirm(t: Reader, w: Where, said: readonly Said[], wish: Wish): Reply {
+    let loss: Loss | undefined;
     const { tasks } = this.around(t, w);
     const task = 'task' in wish ? tasks.find((x) => x.id === wish.task) : undefined;
     const rule = wish.do === 'drop_rule' ? this.#ruleOf(t, w, wish) : null;
-    if (loss === undefined && task !== undefined && this.#endsTask(t, w, wish))
-      loss = { tasks: [task.title], words: [] };
+    if (task !== undefined && this.#endsTask(t, w, wish)) loss = { tasks: [task.title], words: [] };
     return confirmedOn(wish, {
       ...{ words: 'messageId' in wish ? wordsAt(said, wish) : '' },
       ...(task === undefined ? {} : { title: task.title }),
@@ -652,36 +674,52 @@ export class Keep {
     const task = tasks.find((x) => x.name === s.task);
     if (s.act === 'undo') return this.#undo(r, w, s, words, task ?? null, last);
     if (s.act === 'rename') return this.#renaming(tasks, words, s, last.task);
+    const named = tasksNamed(tasks, words);
     if (s.home === 'task') {
       // Whoever says which one it is may be wrong where the words fit several and name none.
-      const alike = s.sure || namedTask(words, tasks.map(known)) !== null ? [] : tasksLike(tasks, words);
+      const alike = s.sure || named.length > 0 ? [] : tasksLike(tasks, words);
       const like = task === undefined ? tasksLike(tasks, words) : alike.length > 1 ? alike : [task];
       const [only] = like;
-      if (only === undefined || like.length > 1)
-        return reply(
-          whichTask(like.length === 0 ? tasks : like, 'Which one should I forget?', (x) => ({
-            ...{ do: 'drop_task', task: x.id },
-          })),
-        );
+      const which = (of: readonly TaskJson[]): Doing | null =>
+        reply(whichTask(of, 'Which one should I forget?', (x) => ({ do: 'drop_task', task: x.id })));
+      if (only === undefined || like.length > 1) return which(like.length === 0 ? tasks : like);
       const wish: Wish = { do: 'drop_task', task: only.id };
-      if (s.sure || OF_A_TASK.test(plain)) return { wish };
+      if (s.sure) return { wish };
+      // The model says which task it is and that it is to go. The words have to say both, of this very task, or the owner
+      // is asked: by a card with each one that can be meant where they name another.
+      const isNamed = meansIt(tasks, words, only);
+      const asked = (): Doing | null =>
+        isNamed || named.length === 0 ? { wish, asks: true } : which([...new Set([...named, only])]);
+      if (OF_A_TASK.test(plain) && takesAway(words)) return isNamed ? { wish } : asked();
       // "Cancel the rental car" is work, and whoever takes it for a removal is wrong (R-529).
-      if (ORDINARY.test(plain)) return null;
-      return UNLEARNS.test(plain) ? { wish } : { wish, asks: true };
+      // Where the words may be a text for somebody else, the owner says which it is.
+      if (ORDINARY.test(plain)) return s.asks === true ? asked() : null;
+      return UNLEARNS.test(plain) && takesAway(words) && isNamed ? { wish } : asked();
     }
+    const isClear = s.sure || takesRuleAway(words);
+    const removes = (wish: Wish): Doing => (isClear ? { wish } : { wish, asks: true });
     // "Forget that rule": the one that was said last.
-    if (nothingSaidOf(words) && last.receipt?.change === 'rule')
-      return { wish: { do: 'undo', version: last.receipt.version } };
-    const named = task !== undefined && namesIt([task], words, task.name) ? task.name : undefined;
-    const like = this.#rulesLike(r, w, words, named);
+    if (nothingSaidOf(words) && last.receipt?.change === 'rule') {
+      const wish: Wish = { do: 'undo', version: last.receipt.version };
+      // That one is of the bot, and the words name a task.
+      return named.length > 0 ? { wish, asks: true } : removes(wish);
+    }
+    // The words say whose rule it is, whatever the model says. Only where that task has none like it can another be meant.
+    const its = named.length === 1 ? named[0] : task;
+    const isScoped = its !== undefined && namesIt([its], words, its.name);
+    const own = isScoped ? this.#rulesLike(r, w, words, its.name) : [];
+    const like = own.length > 0 ? own : this.#rulesLike(r, w, words);
     const [only] = like;
-    if (only !== undefined && like.length === 1)
-      return {
-        wish: {
-          ...{ do: 'drop_rule', rule: only.rule },
-          ...(only.task === undefined ? {} : { task: only.task.id }),
-        },
+    if (only !== undefined && like.length === 1) {
+      const wish: Wish = {
+        ...{ do: 'drop_rule', rule: only.rule },
+        ...(only.task === undefined ? {} : { task: only.task.id }),
       };
+      // A rule of another task than the one that the words name, or one of the bot or of all bots.
+      const isOfNamed = named.some((x) => x.id === only.task?.id);
+      const isOfOther = (isScoped && own.length === 0) || (named.length > 0 && !isOfNamed);
+      return isOfOther ? { wish, asks: true } : removes(wish);
+    }
     return reply(whichRule(like, s.home));
   }
   /**
@@ -698,6 +736,10 @@ export class Keep {
   ): Doing | null {
     const isNamed = task !== null && namesIt([task], words, task.name);
     const { isFresh } = last;
+    // A quiet suggestion follows the work itself. A bare “that” can mean either the work or
+    // the suggestion. A named removal still goes through at once.
+    const pickedUp =
+      last.receipt?.change === 'picked_up' && !isNamed && !OF_A_TASK.test(spokenPlainly(words));
     const names = task === null ? [] : titlesIn([task]);
     const changes = this.#changesOf(r, w, last);
     const read = saysUndo(words, { names, changes, isFresh });
@@ -717,10 +759,12 @@ export class Keep {
       const isOther = of.length > 0 && picked !== undefined && !meantBy.includes(picked);
       const plain = spokenPlainly(words);
       const isEnough = isFresh || !this.#endsTask(r, w, all) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
-      return says === 'ask' || isOther || !isEnough ? { wish: all, asks: true } : { wish: all };
+      return pickedUp || says === 'ask' || isOther || !isEnough ? { wish: all, asks: true } : { wish: all };
     }
     const doing = this.#undoing(r, w, task, last.receipt);
-    if (doing === null || !('wish' in doing) || s.sure) return doing;
+    if (doing === null || !('wish' in doing)) return doing;
+    if (pickedUp) return { ...doing, asks: true };
+    if (s.sure) return doing;
     const plain = spokenPlainly(words);
     const isOther = task !== null && !isNamed && task.id !== last.receipt?.task;
     const isOfLast = isFresh && task?.id === last.receipt?.task;
@@ -733,8 +777,8 @@ export class Keep {
     if (wish.do !== 'undo' || wish.task === undefined) return false;
     const home = this.#p.home();
     return (
-      taskOf(home.sides(r, wish.version).before, w.bot, wish.task) === null &&
-      taskOf(home.view(r), w.bot, wish.task) !== null
+      taskOf(available(r, home, home.sides(r, wish.version).before), w.bot, wish.task) === null &&
+      taskOf(available(r, home), w.bot, wish.task) !== null
     );
   }
   /** The last change of a task, or what was answered last. The card keeps which one, whatever comes after it. */
@@ -745,7 +789,7 @@ export class Keep {
     receipt: (Receipt & { version: string }) | null,
   ): Doing | null {
     if (task !== null && task.id !== receipt?.task) {
-      const version = changesOf(r, folderOf(w.bot, task.name), 1)[0]?.changeId;
+      const version = changesOf(r, taskFolder(this.#p.home().view(r), w.bot, task.name), 1)[0]?.changeId;
       return version === undefined ? null : { wish: { do: 'undo', task: task.id, version } };
     }
     if (receipt === null) return null;
@@ -832,10 +876,10 @@ export class Keep {
   }
   /** The whole folder goes in one commit, and one tap brings it back. */
   remove(t: Tx, w: Who, id: string): Reply {
-    const view = this.#p.home().view(t);
+    const view = available(t, this.#p.home());
     const task = taskOf(view, w.bot, id);
     if (task === null) throw new XinuError('not_found', 'there is no such task');
-    const files = filesBack(view, null, folderOf(w.bot, task.name));
+    const files = filesBack(this.#p.home().view(t), null, taskFolder(view, w.bot, task.name));
     const info = this.#commit(t, w, 'remove', files);
     return {
       ...{ text: `Done. I have forgotten **${task.title}**.`, home: 'task' as const, task: id },
@@ -844,8 +888,8 @@ export class Keep {
   }
   /** One change taken back: the last one, or the one that is named (rule 14). */
   undo(t: Tx, w: Who, id: string, version?: string): Reply {
-    const name = this.#folderAt(t, w.bot, id, version);
-    const back = takeBack(this.#p.home(), t, w.bot, { name, id }, version);
+    const where = this.#folderAt(t, w.bot, id, version);
+    const back = takeBack(this.#p.home(), t, w.bot, { ...where, id }, version);
     const info = this.#commit(t, w, 'revert', back.files, { reverts: back.change.changeId });
     if (back.gone?.madeBy === 'bot')
       notAgain(t, w.bot, back.gone, { id: this.#p.newId('tmb'), at: this.#p.clock.now() });
@@ -931,18 +975,18 @@ export class Keep {
   /** The task as it was after an earlier change, with everything in its folder. */
   bringBack(t: Tx, w: Who, id: string, version: string): CommitInfo {
     const home = this.#p.home();
-    const name = this.#folderAt(t, w.bot, id, version);
+    const { name, folder } = this.#folderAt(t, w.bot, id, version);
     const { change, after } = home.sides(t, version);
-    if (taskAt(after, w.bot, name)?.id !== id)
+    if (taskAt(available(t, home, after), w.bot, name)?.id !== id)
       throw new XinuError('not_found', 'there is no such version of this task');
-    requireOwnFolder(home.view(t), w.bot, name, id);
-    const files = filesBack(home.view(t), after, folderOf(w.bot, name));
+    requireOwnFolder(available(t, home), w.bot, name, id, folder);
+    const files = filesBack(home.view(t), after, folder, taskFolder(after, w.bot, name));
     if (files.length === 0) throw new XinuError('conflict', 'it is so already');
     return this.#commit(t, w, 'revert', files, { reverts: change.changeId });
   }
   /** One line of the note goes: a place, a step, a rule or something that is asked for. */
   removeLine(t: Tx, w: Who, of: string, line: string): CommitInfo {
-    const view = this.#p.home().view(t);
+    const view = available(t, this.#p.home());
     const task = taskOf(view, w.bot, of);
     if (task === null) throw new XinuError('not_found', 'there is no such task');
     const [part, id = ''] = line.split(':');
@@ -963,16 +1007,22 @@ export class Keep {
   }
 
   /** The folder of a task by its id, also of one that is gone: a version of it says how it was called. */
-  #folderAt(r: Reader, bot: string, id: string, version?: string): string {
+  #folderAt(r: Reader, bot: string, id: string, version?: string): { name: string; folder: string } {
     const home = this.#p.home();
-    const now = taskOf(home.view(r), bot, id);
-    if (now !== null) return now.name;
+    const at = (view: HomeView | null) => {
+      const task = taskOf(available(r, home, view), bot, id);
+      return task === null ? null : { name: task.name, folder: taskFolder(view, bot, task.name) };
+    };
+    const now = at(home.view(r));
+    if (now !== null) return now;
     const versions =
-      version === undefined ? changesOf(r, rootOf(bot), GONE_AMONG).map((c) => c.changeId) : [version];
+      version === undefined
+        ? [rootOf(bot), 'skills/'].flatMap((root) => changesOf(r, root, GONE_AMONG).map((c) => c.changeId))
+        : [version];
     for (const v of versions) {
       const { before, after } = home.sides(r, v);
-      const was = taskOf(before, bot, id) ?? taskOf(after, bot, id);
-      if (was !== null) return was.name;
+      const was = at(after) ?? at(before);
+      if (was !== null) return was;
     }
     throw new XinuError('not_found', 'there is no such task');
   }
@@ -995,7 +1045,11 @@ export class Keep {
   }
 
   #write(t: Tx, w: Who & Pick<Where, 'space'>, task: TaskJson, verb: 'create' | 'edit'): CommitInfo {
-    return this.#commit(t, w, verb, filesOf(w.bot, task, w.space));
+    if (verb === 'create') return this.#commit(t, w, verb, filesOf(w.bot, task, w.space));
+    const view = available(t, this.#p.home());
+    if (taskAt(view, w.bot, task.name)?.id !== task.id)
+      throw new XinuError('not_found', 'there is no such task');
+    return this.#commit(t, w, verb, editedFiles(view, w.bot, task, w.space));
   }
   #commit(
     t: Tx,
@@ -1005,12 +1059,7 @@ export class Keep {
     { reverts, by }: { reverts?: string; by?: Actor } = {},
   ): CommitInfo {
     const view = this.#p.home().view(t);
-    // Every way to take something away comes by here, and none has a check of its own (R-529).
-    if (w.threadId !== undefined && w.tapped !== true && isTainted(t, w.threadId)) {
-      const loss = lossOf(view, files);
-      if (!isNoLoss(loss)) throw new NeedsTap(loss);
-    }
-    checkTitles(view, w.bot, files);
+    checkTitles(available(t, this.#p.home(), view), w.bot, files);
     for (const { path, text } of files)
       if (text !== null && path.endsWith('/corrections.md')) requireRoom(path, text, view?.read(path) ?? '');
     const info = this.#p.home().commitIn(t, {
@@ -1020,8 +1069,11 @@ export class Keep {
     });
     // Runs that work on it go on by it as it is now (rule 37).
     for (const { path, text } of files)
-      if (text !== null && path.endsWith('/task.json'))
-        revise(t, { bot: w.bot, task: (JSON.parse(text) as TaskJson).id, version: info.changeId });
+      if (text !== null && path.endsWith('/task.json')) {
+        const task = (JSON.parse(text) as TaskJson).id;
+        const bots = path.startsWith('skills/') ? this.#p.bots(t).map((b) => b.slug) : [w.bot];
+        for (const bot of bots) revise(t, { bot, task, version: info.changeId });
+      }
     return info;
   }
 }
@@ -1072,11 +1124,11 @@ const placeOf = ({ messageId, start, end }: Span): Span => ({ messageId, start, 
 /** No two tasks of one space have one title, however the second came to it: by a name, an undo or a version of before. */
 function checkTitles(view: HomeView | null, bot: string, files: readonly HomeFile[]): void {
   for (const { path, text } of files) {
-    const name = /\/skills\/([^/]+)\/task\.json$/u.exec(path)?.[1];
+    const name = /\/skills\/([^/]+)\/task\.json$/u.exec('/' + path)?.[1];
     if (name === undefined || text === null) continue;
     const { title } = JSON.parse(text) as TaskJson;
     if (taskAt(view, bot, name)?.title === title) continue;
-    const front = files.find((f) => f.path === textFile(bot, name))?.text;
+    const front = files.find((f) => f.path === path.replace(/task\.json$/u, 'SKILL.md'))?.text;
     const space = front === undefined || front === null ? spaceOf(view, bot, name) : spaceIn(front);
     const other = tasksOf(view, bot, space ?? undefined).find(
       (t) => t.name !== name && sameTitle(t.title, title),

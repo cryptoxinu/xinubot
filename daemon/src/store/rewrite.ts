@@ -3,6 +3,7 @@ import { validateEventFrame } from '@xinu/proto/validators';
 import { append, eventRow } from './events.ts';
 import { mirrorMessage } from './fts.ts';
 import { cleanBlock, ownBlock, runFor } from './messages.ts';
+import { moveInterviews, wordsOf } from './moved-places.ts';
 import { putState, readState } from './owner-state.ts';
 import { moveTaught } from './taught-places.ts';
 import { type EventRow, type Open, cleaned, fail, json, text } from './tx.ts';
@@ -27,7 +28,10 @@ export function rewriteMessage(o: Open, id: string, blocks: readonly MessageBloc
     fail('invalid_argument', 'a message keeps the blocks it has');
   o.db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([JSON.stringify(next), id]);
   mirrorMessage(o.db, id, next);
-  if (isOwners) moveTaught(o.db, id, old, next);
+  if (isOwners) {
+    moveTaught(o.db, id, old, next);
+    moveInterviews(o.db, id, wordsOf(old), wordsOf(next));
+  }
   o.inboxTouched = true;
   for (const [blockIndex, block] of next.entries()) {
     if (JSON.stringify(block) === JSON.stringify(old[blockIndex])) continue;

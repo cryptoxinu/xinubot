@@ -210,6 +210,9 @@ function assembled(
   used.push(...(isOwnRule ? [] : [whenAt ?? placeOf(said, when) ?? []].flat()));
 
   const sites = sitesSaid(said);
+  const fields = [...new Set(p.result.fields.map(clean))]
+    .filter((f) => f !== '' && isNamed(said, f))
+    .slice(0, 30);
   const sources: TaskSource[] = [];
   const idOf = new Map<string, string>();
   const placed: Span[] = [];
@@ -236,10 +239,15 @@ function assembled(
     const id = idFor(name, new Set(sources.map((x) => x.id)));
     if (sources.some((x) => x.label === label)) continue;
     idOf.set(clean(s.label).toLowerCase(), id).set(name.toLowerCase(), id);
+    const page =
+      spoken === undefined || known?.connection !== undefined || fields.length !== 1 || fields[0] !== 'price'
+        ? null
+        : pricePage(said, spoken.at, spoken.origin, o.whole);
     sources.push({
       ...{ id, label },
       ...(origin === undefined ? {} : { origin }),
-      route: known?.connection === undefined ? 'browser' : 'interface',
+      route: page !== null ? 'fetch' : known?.connection === undefined ? 'browser' : 'interface',
+      ...(page === null ? {} : { page }),
       ...(known?.connection === undefined ? {} : { connection: known.connection }),
     });
   }
@@ -261,9 +269,6 @@ function assembled(
       from: [at],
     });
   }
-  const fields = [...new Set(p.result.fields.map(clean))]
-    .filter((f) => f !== '' && isNamed(said, f))
-    .slice(0, 30);
   const rules: TaskRule[] = [];
   for (const r of p.rules) {
     const quote = quoted(r.words, 'the rule');
@@ -338,6 +343,33 @@ function assembled(
   };
   return { task, notSure, missed: missed.map((at) => wordsAt(said, at)) };
 }
+/** Keep the exact path in the teaching sentence. A host suggested by the writer is not a page. */
+function pricePage(said: readonly Said[], at: Span, origin: string, whole?: readonly Span[]): string | null {
+  const text = said.find((s) => s.messageId === at.messageId)?.words ?? '';
+  const start = at.start - 'https://'.length;
+  if (start < 0 || text.slice(start, at.start).toLowerCase() !== 'https://') return null;
+  const raw =
+    text
+      .slice(start)
+      .split(/[\s<>"']/u, 1)[0]
+      ?.replace(/[.,;!?)]+$/u, '') ?? '';
+  if (
+    whole !== undefined &&
+    !whole.some((w) => w.messageId === at.messageId && w.start <= start && start + raw.length <= w.end)
+  )
+    return null;
+  const url = URL.parse(raw);
+  return url !== null &&
+    url.origin === origin &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    url.href.length <= LIMITS.text
+    ? url.href
+    : null;
+}
+
 /** What of the words of a statement a proposal does not hold. */
 export const missedBy = (p: Proposal, said: readonly Said[]): string[] =>
   assembled(p, said, {

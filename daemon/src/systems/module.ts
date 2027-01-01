@@ -5,6 +5,7 @@ import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
+import { idMaker } from '../ids.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerFeeds } from '../scheduler/feeds.ts';
@@ -30,6 +31,7 @@ import { PACKAGES, automationSlug } from './manifest.ts';
 import { PackageStore } from './packages.ts';
 import { PageViews } from './page-views.ts';
 import './port.ts';
+import { stepReader } from './read-step.ts';
 import type { FormInput } from './result.ts';
 import { mountSystems } from './routes.ts';
 import { type Stored, type SystemId, findSystem, findVersion, packagesNamed, runsWhere } from './rows.ts';
@@ -121,7 +123,12 @@ export function systemsModule(o: {
         start: (t, s, step, key, labels) => goOn(t, s, step, key, labels),
       });
       settleNow = () => {
-        systems.settle();
+        // Nobody waits for this, so what one of them throws here would end the daemon.
+        try {
+          systems.settle();
+        } catch (e) {
+          h.log.error('systems.settle', e);
+        }
         cleaning = cleaning
           .then(() => (isOpen ? cleanHistory(p) : undefined))
           .catch((e: unknown) => h.log.error('systems.history', e));
@@ -232,6 +239,7 @@ export function systemsModule(o: {
         views.hide(t, id);
         removed.forEach((fn) => fn(t, id));
       };
+      const newId = idMaker(h.clock);
       h.provide('systems', {
         paperDays: (r, id, digest) =>
           paperDays(ledgerFor(r, id, findVersion(r, id, digest)?.draft.system.book), digest),
@@ -240,6 +248,11 @@ export function systemsModule(o: {
           return s === null ? null : healthOf(p, r, s).health;
         },
         onRemoved: (fn) => void removed.push(fn),
+        readStep: stepReader({
+          ...{ p, newId: () => newId('occ'), runner: () => runner },
+          fetchPage: () => h.optional('fetchPage'),
+          changed: (at) => h.store.tx((t) => systems.changedOnDisk(t, at)),
+        }),
         code: {
           run: (x, signal) => runner.code({ id: `code_${randomUUID()}`, ...x }, signal),
           tests: ({ files, tests }, signal) =>

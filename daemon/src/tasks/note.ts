@@ -1,17 +1,18 @@
+import { available } from './pick/available.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { GIVEN_TOKENS } from '../prompt/built-in-sources.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { sessionOf } from '../skills/hints.ts';
-import { type TaskRun, taskRunsOf } from './pick/runs.ts';
+import { type TaskRun, taskOfRun, taskRunsOf } from './pick/runs.ts';
 import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
 import type { RuleRow } from './plan-types.ts';
 import { soFar } from './rules/so-far.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
-import { taskOf, tasksOf } from './teach/files.ts';
+import { tasksOf } from './teach/files.ts';
 import { listed } from './teach/receipt.ts';
 import { taughtOf } from './teach/taught.ts';
 
@@ -187,7 +188,7 @@ function newsOfRules(r: Reader, home: HomeRepo, w: { runId: string; bot: string;
   if (typeof then !== 'string') return none;
   const wordsAt = (view: Parameters<typeof rulesOf>[0]): Map<string, RuleHome> =>
     new Map(rulesOf(view, w.bot, w.space).map((x) => [flat(x.words, Infinity), x.home]));
-  const [before, now] = [wordsAt(home.sides(r, then).after), wordsAt(home.view(r))];
+  const [before, now] = [wordsAt(available(r, home, home.sides(r, then).after)), wordsAt(available(r, home))];
   // One that is not whole here says so.
   const short = (x: string): string => (flat(x).length < x.length ? `${flat(x)} [and more]` : x);
   return {
@@ -313,7 +314,7 @@ export function taskNote(
   w: { runId: string; bot: string; space: string },
   of: { messageIds: readonly string[]; doubts: readonly Doubted[]; changes?: readonly string[] },
 ): string {
-  const view = home.view(r);
+  const view = available(r, home);
   const news = newsOfRules(r, home, w);
   const kept = taughtOf(r, of.messageIds);
   const lines: string[] = [];
@@ -341,7 +342,7 @@ export function taskNote(
       '\n',
     );
   const runs = taskRunsOf(r, w.runId).flatMap((run) => {
-    const task = taskOf(view, w.bot, run.task);
+    const task = taskOfRun(view, run);
     return task === null ? [] : [{ run, task }];
   });
   const [current] = runs;

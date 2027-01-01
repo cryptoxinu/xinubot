@@ -230,6 +230,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.propose': BOTS,
   'bots.picture': BOTS,
   'bots.export': BOTS,
+  'bots.take_task': BOTS,
   'bots.bring_over':
     'Turn the text of an old bot that you put into the chat into a draft, which makes no bot by itself',
   'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',

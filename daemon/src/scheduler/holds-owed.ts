@@ -33,6 +33,8 @@ export function owedHolds(clock: Clock): Holds {
       owe(t, { does: 'end', on, cause });
     },
     nameOf: (r, id) => findAutomation(r, id)?.slug ?? null,
+    // Whoever has something to say of one says it at the next start with the scheduler.
+    tell: () => null,
   };
 }
 export const owedAccountHolds = (clock: Clock): AccountHolds => accountHolds(owedHolds(clock));

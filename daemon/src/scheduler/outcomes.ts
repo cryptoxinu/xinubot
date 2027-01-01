@@ -162,6 +162,10 @@ export class Outcomes {
       const forRun = found.forRun === undefined ? {} : { forRun: found.forRun };
       return this.#ask(t, f, { task: f.a.prompt ?? '', ...context, ...forRun, ...kept });
     }
+    if (found.mayTell?.(t) === false) {
+      move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      return null;
+    }
     const job = findJob(f.a.job?.runner ?? '');
     const { wake } = found;
     // Without a word of its own at the end a job has kept nothing yet, and with one that is done already nothing is again.
@@ -516,6 +520,11 @@ export class Outcomes {
     const pause = Math.max(BROKEN_AGAIN_MS, pauseAfter(s.failures));
     patchStored(t, s, { nextDueAt: this.#p.clock.now() + pause });
     this.#countFailure(t, s, s.slug);
+  }
+
+  /** The day that its task is for is behind us (rule 41 of L89). It ends with it, and says so. */
+  dayOver(t: Tx, s: Stored, a: Automation): void {
+    this.tell(t, s, 'automation_over', `“${a.name}” has ended: the day that it was for is over.`);
   }
 
   /** Work for one time came too late for it (rule 13). It is over, and the owner may still have it (rule 58). */

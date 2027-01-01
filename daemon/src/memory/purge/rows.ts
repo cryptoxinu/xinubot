@@ -7,6 +7,7 @@ import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { composeRows } from '../../compose/purge.ts';
 import { RUNS_OF_ROWS, documentRows } from '../../documents/purge.ts';
+import { interviewRows } from '../../bots/designer/purge.ts';
 import { callRows } from '../../calls/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { deskWorkRows } from '../../desk/work-purge.ts';
@@ -498,6 +499,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...deskWorkRows,
   ...composeRows,
   ...systemRows,
+  ...interviewRows,
   ...foundRows,
   ...pictureRows,
   ...wikiRows,

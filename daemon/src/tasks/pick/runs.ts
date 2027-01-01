@@ -12,7 +12,8 @@ import type { Reached } from '../rules/progress.ts';
 import type { KeptRates } from '../compare/rates.ts';
 import type { Used } from '../lookup/planned.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { spaceOf, taskAt, taskFile, tasksOf } from '../teach/files.ts';
+import { pathOfTask } from './available.ts';
+import { spaceOf, taskAt, taskOf, tasksOf } from '../teach/files.ts';
 
 /** What the lookup of a run has to know after a new start of the daemon, and what a later question can use again (L89d). */
 export interface Look {
@@ -40,6 +41,8 @@ export interface TaskRun extends Resolved {
   rules?: RuleRow[];
   /** The revision of which the bot was told last. */
   told: number;
+  /** Of a routine that goes on by its task as it was, for the owner has changed it so that the two do not fit. */
+  asItWas?: TaskJson;
   look?: Look;
   again?: 'open' | 'used';
   maybe?: Maybe;
@@ -62,6 +65,7 @@ interface Plan extends Resolved, Partial<Reached> {
   /** The run is over and others to whom it gave work away are not: how it ended is told once they are ready. */
   waits?: true;
   told?: number;
+  asItWas?: TaskJson;
   look?: Look;
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
@@ -75,6 +79,7 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...(plan.maybe === undefined ? {} : { maybe: plan.maybe }),
     ...(plan.refused === undefined ? {} : { refused: plan.refused }),
     ...(plan.rules === undefined ? {} : { rules: plan.rules }),
+    ...(plan.asItWas === undefined ? {} : { asItWas: plan.asItWas }),
     ...(plan.look === undefined ? {} : { look: plan.look }),
     ...(plan.steps === undefined
       ? {}
@@ -95,6 +100,12 @@ export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolea
     .prepare(`SELECT * FROM task_runs WHERE run_id IN ${runsOfOrder(orderRun('?1'))} ORDER BY rowid`)
     .all([runId])
     .map(read);
+
+/** The task that a run works on, with its steps and rules. Null: the owner has removed it. */
+export function taskOfRun(view: HomeView | null, run: TaskRun): TaskJson | null {
+  const now = taskOf(view, run.bot, run.task);
+  return now === null ? null : (run.asItWas ?? now);
+}
 
 /** What runs of this talk have left to others, and what is still to be told of it. */
 export const waitingIn = (r: Reader, threadId: string): TaskRun[] =>
@@ -153,12 +164,15 @@ export function startTask(
     task: string;
     threadId: string;
     runId: string;
+    /** The task as it was after an older change, for a routine that goes by that. */
+    asItWas?: { task: TaskJson; version: string };
   },
 ): (TaskRun & { asked: boolean; json: TaskJson }) | null {
-  const json = taskAt(o.view, o.bot, o.task);
-  if (json === null) return null;
-  const there = taskRunsOf(t, o.runId).find((x) => x.task === json.id);
-  if (there !== undefined) return { ...there, json };
+  const now = taskAt(o.view, o.bot, o.task);
+  if (now === null) return null;
+  const there = taskRunsOf(t, o.runId).find((x) => x.task === now.id);
+  if (there !== undefined) return { ...there, json: there.asItWas ?? now };
+  const json = o.asItWas?.task ?? now;
   const where = {
     bot: o.bot,
     space: spaceOf(o.view, o.bot, o.task) ?? '',
@@ -167,8 +181,11 @@ export function startTask(
     at: o.at,
   };
   const reached: Reached = { steps: [], sources: [] };
-  const plan: Plan = { ...resolveInputs(t, json, where), ...reached };
-  const version = lastChangeOf(t, taskFile(o.bot, o.task))?.changeId ?? '';
+  const plan: Plan = {
+    ...{ ...resolveInputs(t, json, where), ...reached },
+    ...(o.asItWas === undefined ? {} : { asItWas: json }),
+  };
+  const version = o.asItWas?.version ?? lastChangeOf(t, pathOfTask(o.view, o.bot, o.task))?.changeId ?? '';
   t.prepare(
     'INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
   ).run([o.id, o.runId, o.bot, json.id, version, JSON.stringify(cleaned(t, plan, o.threadId)), o.at]);
@@ -181,6 +198,7 @@ export function startTask(
     ...{ rev: 1, told: 1 },
     ...{ inputs: plan.inputs, missing: plan.missing, reached },
     asked: false,
+    ...(o.asItWas === undefined ? {} : { asItWas: json }),
     json,
   };
 }
@@ -243,12 +261,13 @@ export function reopen(t: Tx, row: TaskRun, isAll: boolean): void {
 }
 /**
  * The owner has changed a task while runs work on it: each goes on by it as it is now, as a new revision of its plan, in
- * the transaction of the change (rule 37 of the lane). What was done before stays done. Nobody else makes a revision.
+ * the transaction of the change (rule 37 of the lane). What was done before stays done. Nobody else makes a revision. A
+ * routine that goes by the task as it was does so to the end of its run.
  */
 export const revise = (t: Tx, o: { bot: string; task: string; version: string }): void =>
   void t
     .prepare(
-      `UPDATE task_runs SET rev = rev + 1, version = ? WHERE bot = ? AND task = ? AND EXISTS (
+      `UPDATE task_runs SET rev = rev + 1, version = ? WHERE bot = ? AND task = ? AND plan ->> '$.asItWas' IS NULL AND EXISTS (
          SELECT 1 FROM runs x JOIN runs own ON own.id = task_runs.run_id
          WHERE x.root_id = own.root_id AND x.state IN ('queued', 'running', 'needs_owner'))`,
     )

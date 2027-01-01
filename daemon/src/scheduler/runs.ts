@@ -2,6 +2,7 @@ import type { Json, Labels, RunState } from '@xinu/proto';
 import { writeOrigin } from '../engine/origin.ts';
 import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { actsView } from './acts.ts';
 import { NONE } from '../tools/labels.ts';
@@ -10,6 +11,7 @@ import { type Automation, type AutomationId, runsADay, runsWithoutTools } from '
 import { isOvertaken } from './beside.ts';
 import { labelsOfAll, move, saveState, stateAccount, wakeKey } from './occurrences.ts';
 import { RESULTS, threadFor } from './delivery.ts';
+import { type BeginTask, type TaskAutomation, isOfTask } from './forms.ts';
 import type { Parts } from './parts.ts';
 import { causeOf, hasShown } from './registries.ts';
 import { type Occurrence, type Stored, occurrencesWhere } from './rows.ts';
@@ -75,13 +77,14 @@ export function queueRun(
       ...{ threadId, runId: id, role: 'system', source: 'automation', origin },
       blocks: texts.map((text) => ({ type: 'text' as const, text })),
     });
+  const order = isOfTask(a) ? taskOrder(p, t, a, { id, bot: s.bot, space: s.space, threadId }) : '';
   const may = isPlain ? [] : actsView(t, s, a).filter((x) => !x.asks);
   const right = may.length === 0 ? [] : [`${ORDERED}\n${may.map((x) => `- ${x.words}`).join('\n')}`];
   // Only the exact prompt of this firing gets a block of its own, always the second: `approvedTask` reads it there. A
   // fallback written by the scheduler is no order.
   const heading = `${isPlain ? PLAIN : ALONE}\n\n“${a.name}”:`;
-  if (s.authority?.by === 'signed' && w.task === a.prompt) say([heading, w.task, ...right], 'system');
-  else say([[`${heading} ${w.task}`, ...right].join('\n\n')], 'system');
+  if (s.authority?.by === 'signed' && w.task === a.prompt && order === '') say([heading, w.task, ...right], 'system');
+  else say([[`${heading} ${order}${w.task}`, ...right].join('\n\n')], 'system');
   if (w.context !== undefined) say([`${FOUND}\n${w.context}`], 'untrusted');
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
@@ -92,6 +95,12 @@ export function queueRun(
   if (w.before?.length) keep(p, t, s, beforeKey(o.id), JSON.stringify(w.before));
   if (w.wake !== undefined) keep(p, t, s, wakeKey(o.id), t.clean(JSON.stringify(w.wake), null));
   return id;
+}
+
+function taskOrder(p: Parts, t: Tx, a: TaskAutomation, run: Parameters<BeginTask>[2]): string {
+  const begin = p.beginTask();
+  if (begin === null) throw new XinuError('unsupported', 'a task cannot be run by the clock yet');
+  return `${begin(t, a, run)}\n`;
 }
 
 /**

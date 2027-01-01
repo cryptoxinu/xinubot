@@ -4,7 +4,8 @@ import { Registry } from '../../registry.ts';
 export interface ShownFile {
   name: string;
   data: Uint8Array;
-  /** Of the chat that it is shown in. */
+  /** The chat that it is shown in, and its space. */
+  threadId: string;
   space: string;
 }
 /** Checks a file and answers the text under its name on the card, or null for none. It throws to refuse the file. */

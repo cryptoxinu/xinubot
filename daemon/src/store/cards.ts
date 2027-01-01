@@ -5,6 +5,7 @@ import type { Row } from './driver.ts';
 import { append, checkItem } from './events.ts';
 import { cardWaits } from './inbox.ts';
 import { refuseSecrets } from './messages.ts';
+import { moveInterviews } from './moved-places.ts';
 import { bringBack } from './thread-record.ts';
 import { type Open, cleaned, fail, json, maybe, requireLabels, text, unionLabels } from './tx.ts';
 
@@ -196,6 +197,8 @@ export function putCard(o: Open, c: NewCard): string {
   return id;
 }
 
+const answerIn = (body: Json): string => (body as unknown as QuestionCard).answer ?? '';
+
 /**
  * Changes a card. The first final answer stands: a later one is told who gave it and when. Labels are only added, as
  * what they came from may still be in the card (R-022).
@@ -234,6 +237,7 @@ export function updateCard(o: Open, id: string, patch: CardPatch): void {
     if (kind === 'file' && next[0] !== old[0] && patch.labels === undefined)
       fail('invalid_argument', 'another file comes with its labels');
     for (const file of old) dropRef(o, file);
+    if (kind === 'question') moveInterviews(o.db, id, answerIn(json(row, 'body')), answerIn(body));
   }
   o.db
     .prepare(

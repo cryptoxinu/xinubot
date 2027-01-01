@@ -184,6 +184,7 @@ function inAutomation(c: Case): boolean {
   if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
+  if (work?.isOver === true) return false;
   return (
     work === null ||
     ALWAYS_THERE.has(a.tool) ||
@@ -269,7 +270,14 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design', 'picture', 'plug_in.add'],
+  ...[
+    'mandate.propose',
+    'skill_admin.learn',
+    'bot_admin.design',
+    'bot_admin.take_task',
+    'picture',
+    'plug_in.add',
+  ],
 ]);
 
 /**

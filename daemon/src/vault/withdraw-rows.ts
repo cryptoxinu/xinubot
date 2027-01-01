@@ -122,6 +122,7 @@ export class Rows {
     this.#views();
     this.#tasks();
     this.#taught();
+    this.#interviews();
     rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
     this.#jobs();
@@ -331,6 +332,22 @@ export class Rows {
         this.#t
           .prepare('UPDATE taught SET wish = ? WHERE rowid = ?')
           .run([JSON.stringify(next), Number(x['n'])]);
+    }
+  }
+
+  /** What a model has made of the owner's words for a bot that is not there yet. Where the words stand has moved already. */
+  #interviews(): void {
+    for (const x of this.#rows(
+      `SELECT key, value FROM meta WHERE key GLOB 'bot_interview:*' AND value ->> '$.thread' ${inThreads}`,
+    )) {
+      const { values, ...kept } = parsed(x['value']) as JsonObject;
+      if (values === undefined) continue;
+      // Below this name every field is content.
+      const next = swapped({ values }, this.#reach.at(wordOf(kept['thread']), Infinity));
+      if (!isSame(next, { values }))
+        this.#t
+          .prepare('UPDATE meta SET value = ? WHERE key = ?')
+          .run([JSON.stringify({ ...kept, ...next }), String(x['key'])]);
     }
   }
 

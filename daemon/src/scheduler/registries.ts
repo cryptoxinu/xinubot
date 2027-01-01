@@ -76,6 +76,11 @@ export interface JobOutput {
   wake?: { context: string; task?: string };
   /** Of what it has read beside its input. */
   labels?: Labels;
+  /**
+   * In the transaction that would tell it: whether those who read its cards may still hear of what it has read. With a no
+   * nothing is told and no state is saved.
+   */
+  mayTell?(r: Reader): boolean;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
   over?: Over;
   /**

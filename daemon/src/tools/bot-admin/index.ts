@@ -1,6 +1,13 @@
 import type { BotRecipe, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
-import { type DraftParts, MAX_SHOWN_BYTES, checkedDraft } from '../../bots/designer/draft.ts';
+import {
+  type DraftParts,
+  MAX_SHOWN_BYTES,
+  checkedDraft,
+  draftOf,
+  interviewOf,
+  withTalk,
+} from '../../bots/designer/draft.ts';
 import { MOST_OLD, type OldText, carried, oldTextsIn, piecesOf } from '../../bots/designer/old-texts.ts';
 import { HIDDEN } from '../../memory/tombstones.ts';
 import type { Edits } from '../../bots/edits.ts';
@@ -43,10 +50,12 @@ import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
-import { endInterview } from '../../bots/designer/interview.ts';
+import { endInterview, requireTold } from '../../bots/designer/interview.ts';
+import { talkOf } from '../../bots/designer/talk.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
 import { DESIGN, type DesignArgs, designing } from './design.ts';
+import { TAKE, type TakeArgs, draftOfTaken, pageOfRecipe, taskFileFrom, taskIn } from './tasks.ts';
 
 const NAME = 'bot_admin';
 const NONE = { readsPrivate: false, returnsUntrusted: false };
@@ -102,7 +111,10 @@ const CREATE = {
     },
     mode: { type: 'string', description: 'Ignored: only the owner sets it' },
     grants: { type: 'array', items: {}, description: 'Ignored: only the owner gives them' },
-    interview: { ...text(64), description: 'Of design, when it led to this bot: it ends here' },
+    interview: {
+      ...text(64),
+      description: 'Of design, when it led to this bot: it ends here. Not needed when the draft names it',
+    },
     reason: text(300),
   },
   required: ['slug', 'reason'],
@@ -156,7 +168,14 @@ const BRING = { type: 'object', properties: {}, additionalProperties: false };
 const MAX_OLD_BYTES = 1_000_000;
 const EXPORT = {
   type: 'object',
-  properties: { bot: text(64), includeNotes: { type: 'boolean' } },
+  properties: {
+    bot: text(64),
+    includeNotes: { type: 'boolean' },
+    task: {
+      ...text(64),
+      description: 'The name of one task of the bot: only that is saved, for somebody else',
+    },
+  },
   required: ['bot'],
   additionalProperties: false,
 };
@@ -174,6 +193,11 @@ interface CreateArgs {
   look?: { shape: string; colour: string };
   model?: Record<string, string>;
   interview?: string;
+}
+interface ExportArgs {
+  bot: string;
+  includeNotes?: boolean;
+  task?: string;
 }
 interface EditArgs {
   bot: string;
@@ -201,13 +225,19 @@ export function botAdmin(o: BotAdminParts): Tool {
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
     const { slug } = args;
     const spaces = spacesOf(args, ctx);
+    const now = o.clock.now();
     if (!isBotSlug(slug)) wrong('slug', 'is no short name');
     if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
-    const { recipe, draft } = await recipeFor(args, ctx);
-    const { bot } =
-      draft === undefined
-        ? folderOf(recipe, { slug, spaces, check: (p, t) => o.repo.check(p, t) })
-        : o.store().readTx((r) => checkedDraft(r, o.draft, { text: draft, slug, spaces }));
+    const { recipe, draft, interview } = await recipeFor(args, ctx);
+    const bot = o.store().readTx((r) => {
+      const made =
+        draft === undefined
+          ? folderOf(recipe, { slug, spaces, check: (p, t) => o.repo.check(p, t) })
+          : checkedDraft(r, o.draft, { text: draft, slug, spaces });
+      const isDraft = draft !== undefined || args.name !== undefined;
+      const about = { threadId: ctx.threadId, now, isDraft };
+      return withTalk(made.bot, talkOf(r, { ...about, ...(interview === undefined ? {} : { interview }) }));
+    });
     if (args.model === undefined) return bot;
     const models = Object.entries(args.model).map(([role, ref]) => {
       const cut = ref.indexOf('/');
@@ -215,7 +245,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     });
     const path = `bots/${slug}/BOT.yaml`;
     return {
-      slug,
+      ...bot,
       files: bot.files.map((f) => {
         if (f.path !== path) return f;
         const { file, says } = readBot(f.text ?? '');
@@ -229,17 +259,20 @@ export function botAdmin(o: BotAdminParts): Tool {
   async function recipeFor(
     args: CreateArgs,
     ctx: ToolContext,
-  ): Promise<{ recipe: BotRecipe; draft?: string }> {
+  ): Promise<{ recipe: BotRecipe; draft?: string; interview?: string }> {
     const { recipeBlob, name, soul } = args;
+    const named = args.interview === undefined ? {} : { interview: args.interview };
     const ways = [args.starter, recipeBlob, name].filter((x) => x !== undefined);
     if (ways.length !== 1) wrong('starter', 'or recipeBlob or name: give one of the three');
-    if (args.starter !== undefined) return { recipe: starter(args.starter) };
+    if (args.starter !== undefined) return { recipe: starter(args.starter), ...named };
     if (recipeBlob !== undefined) {
       if (!o.store().readTx((r) => isAttached(r, ctx.threadId, recipeBlob)))
         throw new XinuError('not_found', 'no such file in this chat', { field: 'recipeBlob' });
       const draft = await textOf(o.blobs(), recipeBlob, MAX_RECIPE_BYTES);
-      const { recipe } = readRecipe(parsed(draft));
-      return isDraft(ctx, recipeBlob, draft) ? { recipe, draft } : { recipe };
+      if (!isDraft(ctx, recipeBlob, draft)) return { ...readRecipe(parsed(draft)), ...named };
+      const { given, interview: ofDraft } = draftOf(draft);
+      const interview = interviewOf(args.interview, ofDraft);
+      return { ...readRecipe(given), draft, ...(interview === undefined ? {} : { interview }) };
     }
     if (name === undefined || soul === undefined) return wrong('soul', 'goes with name');
     const { recipe } = readRecipe({
@@ -252,15 +285,16 @@ export function botAdmin(o: BotAdminParts): Tool {
       memory: { core: args.memory ?? '', notes: [] },
       ...{ skills: [], automations: [], plugins: [], gettingStarted: '', tools: args.tools ?? [] },
     });
-    return { recipe };
+    return { recipe, ...named };
   }
   const isDraft = (ctx: ToolContext, sha: string, text: string): boolean =>
     (parsed(text) as { exportedAt?: unknown } | null)?.exportedAt === undefined &&
     o.store().readTx((r) => writtenHere(r, ctx.threadId, sha)) !== null;
 
-  function create(args: CreateArgs & JsonObject, ctx: ToolContext): ToolResult {
+  async function create(args: CreateArgs & JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const { key, approved } = ctx;
     if (key === undefined || approved === undefined) throw new EffectNotApplied();
+    const { interview } = await recipeFor(args, ctx);
     const made = o.store().tx((t) => {
       const row = t
         .prepare(
@@ -272,8 +306,11 @@ export function botAdmin(o: BotAdminParts): Tool {
       const { labels } = o.labels().read(ctx.threadId);
       const { recipeBlob } = args;
       const file = recipeBlob === undefined ? { isOutside: false } : writtenHere(t, ctx.threadId, recipeBlob);
-      if (args.starter === undefined && file !== null)
-        endInterview(t, args.interview, { threadId: ctx.threadId, now: o.clock.now() });
+      if (interview !== undefined) {
+        const here = { threadId: ctx.threadId, now: o.clock.now() };
+        requireTold(t, interview, here);
+        endInterview(t, interview, here);
+      }
       return makeBot(t, o, {
         text: new TextDecoder().decode(approved.payload),
         signed: {
@@ -466,24 +503,34 @@ export function botAdmin(o: BotAdminParts): Tool {
     });
   }
 
-  async function exported(
-    args: { bot: string; includeNotes?: boolean },
-    ctx: ToolContext,
-  ): Promise<ToolResult> {
-    const { recipe, removed } = o.store().readTx((r) => {
+  /** What leaves is only written here: the owner sees the file, and what is in it, before it goes anywhere (rule 27). */
+  async function exported(args: ExportArgs, ctx: ToolContext): Promise<ToolResult> {
+    const { name, text, page, told } = o.store().readTx((r) => {
       const bot = botHere(r, args.bot, ctx);
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
+      const there = audienceOfRun(r, ctx.runId);
+      const [now, redactor] = [o.clock.now(), o.redactor()];
+      if (args.task !== undefined) {
+        const of = { bot: args.bot, task: args.task, space: ctx.space };
+        const { left, ...file } = taskFileFrom(
+          r,
+          { repo: o.repo, redactor, at: now, mayHear: (path) => mayHearFile(r, there, path) },
+          of,
+        );
+        return { ...file, told: { staysHere: left } };
+      }
       const view = o.repo.view(r);
       if (view === null) throw new XinuError('conflict', 'there is nothing to export yet');
-      const there = audienceOfRun(r, ctx.runId);
-      return recipeOf(r, {
+      const { recipe, removed } = recipeOf(r, {
         mayHear: (path) => mayHearFile(r, there, path),
-        ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true },
-        ...{ now: o.clock.now(), redactor: o.redactor() },
+        ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true, now, redactor },
       });
+      return {
+        ...{ name: `${args.bot}${RECIPE_FORM}`, text: recipeText(recipe), page: pageOfRecipe(recipe) },
+        told: { removed: removed.map((x) => ({ ...x })) },
+      };
     });
-    const name = `${args.bot}${RECIPE_FORM}`;
-    const data = new TextEncoder().encode(recipeText(recipe));
+    const data = new TextEncoder().encode(text);
     if (data.byteLength > MAX_RECIPE_BYTES)
       throw new XinuError('invalid_argument', 'the bot is too large for one file');
     const labels: Labels = {
@@ -494,10 +541,22 @@ export function botAdmin(o: BotAdminParts): Tool {
     const { sha256: blob } = o
       .store()
       .tx((t) => o.blobs().putIn(t, data, { mediaType: 'application/json', origin: 'agent', labels }));
-    // The owner sees the file before it goes anywhere (rule 27).
-    const cardId = ctx.cards.create('file', { blob, name });
+    const cardId = ctx.cards.create('file', { blob, name, ...(page === null ? {} : { preview: page }) });
     // As the file tools take it, which begin in `files/`.
-    return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
+    return answer({ path: name, cardId, ...told });
+  }
+
+  /** A task that somebody sent waits for the owner's yes, whatever the bot makes of it. */
+  async function takeTask(args: TakeArgs, ctx: ToolContext): Promise<ToolResult> {
+    if (!o.store().readTx((r) => isAttached(r, ctx.threadId, args.blob)))
+      throw new XinuError('not_found', 'no such file in this chat', { field: 'blob' });
+    const taken = await taskIn(o.blobs(), args.blob, o.clock.now());
+    const { bot, space, threadId, runId } = ctx;
+    const proposalId = o.store().tx((t) => {
+      const draft = draftOfTaken(t, o, taken, { bot, space, threadId, runId, ...args });
+      return o.proposals().queue(t, draft);
+    });
+    return answer({ status: 'queued', proposalId, leftOut: taken.left });
   }
 
   /**
@@ -556,9 +615,8 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, save a bot as a recipe file, or take over an old bot (bring_over) from text or a file the owner put in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
-    localSummary:
-      'Make a bot, read and propose changes of a bot’s texts, set its picture, save a bot as a file.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, save a bot as a recipe file or one of its tasks as a task file, take in a task file that is in this chat, or take over an old bot (bring_over) from text or a file the owner put in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
+    localSummary: 'Make a bot, read and propose edits, set its picture, import or export bots and tasks.',
     operations: {
       design: { schema: DESIGN, effect: 'internal_write', deletes: false, labels: NONE },
       create: { schema: CREATE, effect: 'external_effect', deletes: false, labels: NONE },
@@ -566,6 +624,7 @@ export function botAdmin(o: BotAdminParts): Tool {
       propose_edit: { schema: EDIT, effect: 'internal_write', deletes: false, labels: NONE },
       set_picture: { schema: PICTURE, effect: 'internal_write', deletes: false, labels: NONE },
       export: { schema: EXPORT, effect: 'internal_write', deletes: false, labels: NONE },
+      take_task: { schema: TAKE, effect: 'internal_write', deletes: false, labels: NONE },
       bring_over: { schema: BRING, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     async facts(op, given, ctx) {
@@ -599,9 +658,10 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
         if (op === 'set_picture') return setPicture(args as Parameters<typeof setPicture>[0], ctx);
         if (op === 'bring_over') return bringOver(ctx);
-        return exported(args as { bot: string; includeNotes?: boolean }, ctx);
+        if (op === 'take_task') return takeTask(args as TakeArgs, ctx);
+        return exported(args as ExportArgs, ctx);
       }),
-    resume: (_, args, _ctx, end) => Promise.try(() => design.resume(args as DesignArgs, end)),
+    resume: (_op, _args, ctx, end) => Promise.try(() => design.resume(ctx, end)),
     about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
@@ -620,7 +680,8 @@ const SUMMARY: Partial<Record<string, string>> = {
     design: 'Working out a new bot with you',
     create: 'Making a bot',
     read: 'Reading the texts of a bot',
-    export: 'Saving a bot as a file',
+    export: 'Saving it as a file',
+    take_task: 'Reading a task from a file',
     set_picture: 'Changing the picture of a bot',
     bring_over: 'Taking over the text of an old bot',
   },

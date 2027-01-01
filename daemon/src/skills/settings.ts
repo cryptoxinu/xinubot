@@ -2,10 +2,12 @@ import type { Json } from '@xinu/proto';
 import { WORK } from '../desk/work-open.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { writeMeta } from '../gateway/meta.ts';
 import { type Trust, itemsInForce } from '../policy/signed-items.ts';
 import { hidesNothing } from './hidden.ts';
 import { ALLOWED, scriptIn, scriptKey } from './scripts.ts';
 import { MAX_SUMMARY } from './listed.ts';
+import type { Tx } from '../store/index.ts';
 import type { ListedSkill, SkillOrigin } from './types.ts';
 
 /** What the owner has signed of one skill: a signed item of the kind `thing_setting` with the key `skill:<source>:<name>`. */
@@ -87,23 +89,69 @@ export function settingIn(v: unknown): SkillSetting | null {
   };
 }
 
-export type SkillSettings = ReadonlyMap<string, { value: SkillSetting | null; trust: Trust; since: number }>;
-export const settingsOf = (r: Reader): SkillSettings =>
-  new Map(
+interface Item {
+  value: SkillSetting | null;
+  trust: Trust;
+  since: number;
+  /**
+   * Later texts of the same skill for which the setting holds too: edits that let it be used at no other time, each taken
+   * by the owner on a card that said that the skill stays on (rule 23). Of whose words they are it says nothing.
+   */
+  carried?: readonly string[];
+}
+export type SkillSettings = ReadonlyMap<string, Item>;
+const CARRIED = 'skill_carried:';
+export function settingsOf(r: Reader): SkillSettings {
+  const carried = new Map(
+    r
+      .prepare(`SELECT key, value FROM meta WHERE key GLOB '${CARRIED}*'`)
+      .all([])
+      .map((x) => [String(x['key']).slice(CARRIED.length), JSON.parse(String(x['value'])) as Carried]),
+  );
+  return new Map(
     itemsInForce(r, 'thing_setting')
       .filter((i) => i.key.startsWith(SKILL_KEY) && i.value !== null && scriptIn(i.key) === null)
-      .map((i) => [i.key, { value: settingIn(i.value), trust: i.trust, since: i.since }]),
+      .map((i) => {
+        const value = settingIn(i.value);
+        const more = carried.get(i.key);
+        // It is of the one setting that was signed then, and of no later one.
+        const to = more !== undefined && more.from === value?.digest ? { carried: more.to } : {};
+        return [i.key, { value, trust: i.trust, since: i.since, ...to }];
+      }),
   );
+}
+interface Carried {
+  /** The digest that the owner has signed. */
+  from: string;
+  to: string[];
+}
+/** Whether the owner has switched it on by their signature, for the text that it has now. */
+export function isSignedOn(
+  s: Pick<ListedSkill, 'key' | 'digest' | 'origin'>,
+  settings: SkillSettings,
+): boolean {
+  const item = settings.get(s.key);
+  return item?.trust === 'in_force' && item.value?.enabled === true && isAbout(s, item);
+}
+const MOST_CARRIED = 20;
+/** The setting that is in force holds for this text of the skill too. */
+export function carrySetting(t: Tx, key: string, digest: string, now: number): void {
+  const item = settingsOf(t).get(key);
+  if (item?.value == null) return;
+  const to = [...new Set([...(item.carried ?? []), digest])].slice(-MOST_CARRIED);
+  writeMeta(t, `skill_carried:${key}`, { from: item.value.digest, to }, now);
+}
 
 const IMPORTED: readonly SkillOrigin[] = ['external', 'plugin'];
 export const isImported = (s: Pick<ListedSkill, 'origin'>): boolean => IMPORTED.includes(s.origin);
 
 /**
  * Whether the owner's word was about this text. For a skill that comes with the program it is about each of its versions:
- * its words came with a release that the owner signed (L95, rule 24). For any other it ends when a byte changes.
+ * its words came with a release that the owner signed (L95, rule 24). For any other it ends when a byte changes, but for
+ * an edit of a skill of their own bots that is no wider and that they took themselves.
  */
-const isAbout = (s: Pick<ListedSkill, 'digest' | 'origin'>, set: SkillSetting): boolean =>
-  s.origin === 'builtin' || set.digest === s.digest;
+const isAbout = (s: Pick<ListedSkill, 'digest' | 'origin'>, { value, carried = [] }: Item): boolean =>
+  s.origin === 'builtin' || value?.digest === s.digest || (!isImported(s) && carried.includes(s.digest));
 
 /** Why a skill is off, or null when it is on. What takes away counts without a signature; what gives needs one. */
 export function whyOff(s: ListedSkill, settings: SkillSettings): OffReason | null {
@@ -111,7 +159,7 @@ export function whyOff(s: ListedSkill, settings: SkillSettings): OffReason | nul
   const set = item?.value ?? null;
   if (item !== undefined && (set === null || !set.enabled)) return 'switched_off';
   const signed = set !== null && item?.trust === 'in_force';
-  if (signed && isAbout(s, set)) return null;
+  if (signed && isAbout(s, item)) return null;
   if (isImported(s)) return signed ? 'changed' : 'not_enabled';
   return s.off === true ? 'not_enabled' : null;
 }
@@ -136,8 +184,7 @@ export function isVouched(
 /** The line that the owner wrote for a skill of somebody else, while the setting that holds it counts. */
 export function lineOf(s: ListedSkill, settings: SkillSettings): string {
   const item = settings.get(s.key);
-  const set = item?.trust === 'in_force' ? item.value : undefined;
-  const line = set && isAbout(s, set) ? set.localSummary : undefined;
+  const line = item?.trust === 'in_force' && isAbout(s, item) ? item.value?.localSummary : undefined;
   return line === undefined || line === '' ? s.line : line;
 }
 

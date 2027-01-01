@@ -2372,7 +2372,8 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L11 | `ProposalRecord`, `ProposalCard` | `diffBlob?` | The digest of the stored file with the whole text, read through `GET /blobs/{sha}` |
 | L11 | `POST /proposals/{id}/resolve` | `pendingId?` in the answer | What of it gives a bot more waits for a signature as a change of its own |
 | L11 | tool `bot_admin` | `read { bot?, path? }`; `propose_edit` answers `{ status: 'pending', pendingId, left? }` for a right of a bot | CHANGES 388, 1790 |
-| L27b | tool `bot_admin` | `design { interview?, wish?, fields?, ask?, drop? }`, internal_write, waits for the answer to `ask`; `create { interview? }` | CHANGES 1351 |
+| L89c | tool `bot_admin` | `export { bot, task }` saves one task as `<name>.xinu-task.json` and answers `{ path, cardId, staysHere }`; `take_task { blob, reason }`, internal_write, answers `{ status: 'queued', proposalId, leftOut }` | CHANGES 1837 |
+| L27b | tool `bot_admin` | `design { interview?, wish?, another?, fields?, ask?, drop? }`, internal_write, waits for the answer to `ask`; `create { interview? }`; a draft `<slug>.xinu-recipe.json` may name its `interview?`, which is no part of the bot | CHANGES 1351, 1396 |
 | L11 | end of a run | `state_reason`: `left_space`, `archived`, `bot_removed`, `bot_invalid` | The bot has left the space of the run, was put away or removed, or the key that signed its rights has ended. It is written in the transaction of the change |
 | L11 | `POST /imports`, kind `recipe` | `name?` beside `slug` | In the place of the recipe's name. A name that is that of another bot, or looks like it, fails with `conflict` and `details { reason: 'name_in_use', field, bot, proposed }` |
 | L70b | record, setting | `backup.destination: operator` or `own` | R-342, point 1 |

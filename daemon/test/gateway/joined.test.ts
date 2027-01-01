@@ -38,6 +38,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'systems',
       'task-lookup',
       'tasks',
+      'task-routines',
       'web',
       'transcripts',
       'browser',

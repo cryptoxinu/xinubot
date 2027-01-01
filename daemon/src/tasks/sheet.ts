@@ -1,3 +1,4 @@
+import { available, pathOfTask } from './pick/available.ts';
 import type { TaskList, TaskNote } from '@xinu/proto';
 import type { HomeRepo } from '../bots/home-repo.ts';
 import { type LoggedChange, changesOf } from '../bots/home-log.ts';
@@ -5,7 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { TaskJson } from './schema/types.ts';
 import { codesOf } from './teach/codes.ts';
-import { cut, folderOf, spaceOf, taskAt, taskFile, taskOf, tasksOf } from './teach/files.ts';
+import { cut, spaceOf, taskAt, taskOf, tasksOf } from './teach/files.ts';
 import { ruleIds, stepIds } from './teach/keep-parts.ts';
 import { doesLine, inputWords } from './teach/receipt.ts';
 import { ownRule, voiced } from './teach/voice.ts';
@@ -29,7 +30,7 @@ function usedOf(r: Reader, bot: string, task: string): { used: number; lastUsedA
 
 /** "What [bot] can do": every task it has, in the owner's words turned to its voice. */
 export function listOf(r: Reader, home: HomeRepo, bot: string, spaces: readonly string[]): TaskList {
-  const view = home.view(r);
+  const view = available(r, home);
   return {
     bot,
     tasks: tasksOf(view, bot).flatMap((t) => {
@@ -101,11 +102,12 @@ function whatOf({ change, before, after }: Version): string {
  * another one that had its folder before.
  */
 function versionsOf(r: Reader, home: HomeRepo, bot: string, { name, id }: TaskJson): Version[] {
-  return changesOf(r, folderOf(bot, name), EARLIER + 1).flatMap((change) => {
-    if (!change.paths.includes(taskFile(bot, name))) return [];
+  const path = pathOfTask(home.view(r), bot, name);
+  return changesOf(r, path.slice(0, path.lastIndexOf('/')), EARLIER + 1).flatMap((change) => {
+    if (!change.paths.includes(path)) return [];
     const { before, after } = home.sides(r, change.changeId);
     const [was, is] = [before, after].map((view) => {
-      const task = taskAt(view, bot, name);
+      const task = taskAt(available(r, home, view), bot, name);
       return task?.id === id ? task : null;
     });
     return is == null ? [] : [{ change, before: was ?? null, after: is }];
@@ -119,7 +121,7 @@ export function noteOf(
   id: string,
   spaces: readonly string[],
 ): TaskNote {
-  const view = home.view(r);
+  const view = available(r, home);
   const task = taskOf(view, bot, id);
   const space = task === null ? null : spaceOf(view, bot, task.name);
   if (task === null || space === null || !spaces.includes(space))

@@ -100,6 +100,18 @@ test('purge.whose: a kind that nobody knows is named to no device, whether a tal
   assert.deepEqual(both(x, refs), [[id('msg', 1)], [id('msg', 1)]]);
 });
 
+test('purge.whose: a bot interview follows the privacy of its talk', async (t) => {
+  const x = await memoryStart(t);
+  const own = x.chat({ privateTo: PHONE });
+  const shared = x.chat();
+  x.tx((tx) => {
+    const save = tx.prepare('INSERT INTO meta (key, value, created_at) VALUES (?, ?, 5)');
+    save.run(['bot_interview:one', JSON.stringify({ thread: own })]);
+    save.run(['bot_interview:two', JSON.stringify({ thread: shared })]);
+  });
+  assert.deepEqual(both(x, ['biv:one', 'biv:two']), [['biv:one', 'biv:two'], ['biv:two']]);
+});
+
 async function vault(t: TestContext): Promise<{ x: MemoryTest; own: string; refs: string[] }> {
   const x = await memoryStart(t);
   const own = x.chat({ privateTo: PHONE });

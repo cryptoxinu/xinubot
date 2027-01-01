@@ -91,6 +91,8 @@ export interface AutomationWork {
   models: { provider: string; model: string; profile?: string }[];
   /** What a run begins with, since its session knows nothing of the one before. */
   labels: Labels;
+  /** What it was begun for is not in force any more. It uses nothing at all, also not what tells the owner. */
+  isOver?: true;
 }
 /** `result`: the news of a child that ended after its parent. `report`: the same of a task that was handed on. */
 export type Link = 'consult' | 'spawn' | 'handoff' | 'result' | 'report';

@@ -91,6 +91,7 @@ import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { type LookupOptions, lookupModule } from './tasks/lookup/module.ts';
 import { tasksModule } from './tasks/module.ts';
+import { routinesModule } from './tasks/routine/module.ts';
 import { taskRulesModule } from './tasks/rules/module.ts';
 import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
@@ -261,6 +262,8 @@ export const modules = (o: {
           { module: tasksModule() },
         ]
       : []),
+    // The same tasks at a time or on a watch (L89c).
+    ...(o.waits === undefined ? [{ module: routinesModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // What is said in films, podcasts and recordings (W37). Beside the pages it needs the files, and the recogniser of this Mac.
     ...(o.waits === undefined ? [{ module: transcriptsModule({ folder: o.dir.root }) }] : []),

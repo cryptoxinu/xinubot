@@ -32,6 +32,7 @@ export type RefStart =
   | 'och_'
   | 'och:'
   | 'lse_'
+  | 'biv:'
   | 'tsk_'
   | 'ofr_'
   | 'trn_'

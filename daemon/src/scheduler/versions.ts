@@ -42,7 +42,7 @@ import {
   readAutomation,
 } from './automation.ts';
 import { lapseOffers } from './convert-offer.ts';
-import { type CostLine, costLine } from './cost-line.ts';
+import { type CostLine, NO_COST, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
 import { type FeedTo, findFeeds } from './feeds.ts';
 import { formOf, requireForm } from './forms.ts';
@@ -280,8 +280,15 @@ export class Versions implements Automations, AutomationDigests {
     for (const fn of this.#onEnded) fn(t, id, reason);
   }
 
+  /** For whoever reads it, so it always has an answer: one row that throws would close the whole list to the owner. */
   costLine(a: Automation, bot: string): CostLine {
-    return costLine(a, formOf(a, bot, this.#p.taskForm()));
+    try {
+      return costLine(a, formOf(a, bot, this.#p.taskForm()));
+    } catch (e) {
+      // What it is made of has gone since: a task or its day, or a job of another version.
+      if (e instanceof XinuError) return a.budget.perRunMicro > 0 ? costLine(a, 'model') : NO_COST;
+      throw e;
+    }
   }
 
   /** Of a job of ours code alone makes one, and nobody puts another in its place. */
@@ -339,7 +346,8 @@ export class Versions implements Automations, AutomationDigests {
       job.mayPropose?.(a.job.params, from, r);
     }
     // A reminder may come at any minute (rule 53).
-    if (findJob(a.job?.runner ?? '')?.onTime !== true) requireForm(a, formOf(a, bot, this.#p.taskForm()));
+    if (findJob(a.job?.runner ?? '')?.onTime !== true)
+      requireForm(a, formOf(a, bot, this.#p.taskForm(), from.threadId));
     const [lost] = lostModels(this.#p, a);
     if (lost !== undefined)
       refuse(`no work without the owner can use ${lost.provider}/${lost.model}`, 'models');

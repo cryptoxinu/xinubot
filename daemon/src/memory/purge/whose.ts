@@ -214,6 +214,10 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'vws:': ofThread('SELECT thread_id FROM views WHERE id = ?', 'key'),
     'vwe:': ofThread('SELECT thread_id FROM views WHERE id = ?', 'key'),
     // Work.
+    'biv:': ofThread(
+      "SELECT value ->> '$.thread' AS thread_id FROM meta WHERE key = 'bot_interview:' || ?",
+      'key',
+    ),
     lse_: ofRun('SELECT run_id FROM leases WHERE id = ?'),
     tsk_: belongs('SELECT root_run_id, thread_id FROM tasks WHERE id = ?', {
       ...{ root_run_id: 'runId', thread_id: 'threadId' },
