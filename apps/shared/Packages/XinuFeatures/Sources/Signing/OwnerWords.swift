@@ -82,6 +82,8 @@ enum OwnerWords {
     case .restore(let copy):
       copy.step == .place ? "Put your copy in place" : "Bring your copy to this computer"
     case .call(let call): "Call \(call.sheet.business) once"
+    case .phoneLine: "Let your bots call through \(CallWords.service)"
+    case .answering: "Let a bot answer your calls"
     case .unlock: "Open Xinu Bot"
     case .lock(let lock): lock.isOn ? "Change how Xinu Bot locks" : "Turn off the lock of Xinu Bot"
     case .pin(let pin): pin.purpose == .off ? "Turn off your PIN" : "Set a new PIN"
@@ -134,6 +136,8 @@ enum OwnerWords {
     case .retire: "Leave for good"
     case .restore(let copy): copy.step == .place ? "Put it in place" : "Bring it"
     case .call: CallWords.act
+    case .phoneLine: "Use this number"
+    case .answering: "Let it answer"
     case .unlock: "Open"
     case .lock(let lock): lock.isOn ? "Use this" : "Turn it off"
     case .pin(let pin): pin.purpose == .off ? "Turn it off" : "Use this PIN"
@@ -317,6 +321,22 @@ enum OwnerWords {
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
       // It has a page of its own, where all of it stands.
       case .call(let call): [("Number", CallWords.number(call.sheet.number))]
+      case .phoneLine(let line):
+        [
+          ("Calls come from", CallWords.number(line.sheet.number)),
+          ("A call begins like this", line.sheet.opening),
+          ("In a month at most", CallWords.money(line.sheet.monthMicro)),
+          ("Each call", "Has a sheet of its own that you sign"),
+        ]
+      case .answering(let answering):
+        [
+          ("It says first", answering.sheet.greeting),
+          ("You are reached at", CallWords.number(answering.sheet.callback.number)),
+          ("Appointments", CallWords.times(answering.sheet.appointments)),
+          ("At most", CallWords.month(answering.sheet)),
+          ("Tells about you", "Nothing"),
+          ("Pays or signs", "Never"),
+        ]
       case .rollback(let rollback): [("Version", rollback.version)]
       case .restart(let restart):
         [("Back about", Words.moment(Date(millis: restart.expectedBackAt), now: now))]
@@ -398,6 +418,7 @@ enum OwnerWords {
       } else {
         "Your data stays as it is. Your bots stop for a few minutes."
       }
+    case .phoneLine(let line): line.sheet.rules
     case .restart:
       "Your bots stop, and what is on its way gets up to 30 seconds to end. Xinu Bot restarts nothing itself: somebody does that at the Mac. Everything goes on by itself when the Mac is back, or half an hour after the time above if nobody restarts it."
     case .device(let device) where device.deviceKind == .node:

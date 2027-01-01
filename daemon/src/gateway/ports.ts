@@ -10,6 +10,7 @@ import type {
   DeviceRecord,
   HealthComponent,
   HealthResult,
+  CallNow,
   HouseFrame,
   HouseNow,
   Json,
@@ -410,8 +411,18 @@ export interface DeltaSink {
   restart(d: { threadId: string; messageId: string }): void;
   /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
   house(key: string, make: () => HouseNow | null): void;
+  /** What has just been said in a call, to every app that may see its thread. It is stored nowhere on this way. */
+  call(threadId: string, now: CallNow, o?: 'always'): void;
   lookScreen(deviceId: string): LookScreen | undefined;
 }
+/**
+ * How a call stands that a phone follows by a run of its own (R-697). It stands in for that run on the lock screen and
+ * nowhere else. Null: the run is no call.
+ */
+export type FollowedCall = (
+  r: Pick<Tx, 'prepare'>,
+  runId: string,
+) => { state: string; needs: string | null; endedAt: number | null } | null;
 
 /**
  * Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone, which may wait for
@@ -430,11 +441,13 @@ export interface NodeSocket {
   onMessage(fn: (text: string) => void): void;
   onClose(fn: () => void): void;
   close(code: number): void;
+  /** So many bytes wait to be sent. */
+  waiting(): number;
 }
 export interface SocketHandler {
   open(s: NodeSocket, c: CallContext): void;
 }
-export type SocketRoute = '/node' | '/notices' | '/computer/{id}';
+export type SocketRoute = '/node' | '/notices' | '/computer/{id}' | '/calls/{id}/sound';
 
 /** What `client_ops` keeps of an answer that hands content back. */
 export type AnswerRef = { ref: string; id: string };
@@ -566,6 +579,7 @@ declare module '../host.ts' {
     pairing: PairingService;
     openStreams: OpenStreams;
     deltas: DeltaSink;
+    followedCall: FollowedCall;
     gateway: { listen(): Promise<() => Promise<void>> };
   }
 }

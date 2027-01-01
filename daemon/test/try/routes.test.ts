@@ -189,6 +189,17 @@ const CLOSED: readonly string[] = [
   // The house and the computers.
   ...[
     'GET /errands',
+    'GET /calls',
+    'POST /calls/choice',
+    'POST /calls/number',
+    'POST /calls/line/offer',
+    'POST /calls/line',
+    'POST /calls/line/off',
+    'POST /calls/answering/offer',
+    'POST /calls/answering',
+    'POST /calls/answering/off',
+    'GET /calls/{id}/text',
+    'WS /calls/{id}/sound',
     'POST /calls/{id}/sign',
     'GET /computers',
     'POST /computers/{id}/start',

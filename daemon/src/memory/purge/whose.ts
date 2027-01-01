@@ -58,6 +58,11 @@ const belongs =
   };
 const ofRun = (sql: string, by?: 'key'): Rule => belongs(sql, { run_id: 'runId' }, by);
 const ofThread = (sql: string, by?: 'key'): Rule => belongs(sql, { thread_id: 'threadId' }, by);
+// A transcript line, including a note about a handover, has the audience of its call. The key is <call>:<n>.
+const callLine = ofThread(
+  "SELECT thread_id FROM call_talks WHERE call_id = substr(?1, 1, instr(?1, ':') - 1)",
+  'key',
+);
 const denial = ofRun('SELECT run_id FROM actions WHERE id = ?', 'key');
 
 /** `<bot>/<slug>` of an automation: as with its files, for whom it was asked for and for whom it works. */
@@ -140,6 +145,15 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       return source.startsWith('mtg_') && x.other(source);
     },
     'cll:': ofThread('SELECT thread_id FROM calls WHERE action_id = ?', 'key'),
+    'cli:': ofThread('SELECT thread_id FROM call_ins WHERE call_id = ?', 'key'),
+    'clt:': ofThread('SELECT thread_id FROM call_talks WHERE call_id = ?', 'key'),
+    'cln:': callLine,
+    'clw:': callLine,
+    'clp:': ofThread(
+      'SELECT t.thread_id FROM call_promises p JOIN call_talks t ON t.call_id = p.call_id WHERE p.id = ?',
+      'key',
+    ),
+    'cls:': EVERYONE,
     'clb:': EVERYONE,
     // The memory.
     fct_: belongs('SELECT source_msg FROM facts WHERE id = ?', { source_msg: 'messageId' }),

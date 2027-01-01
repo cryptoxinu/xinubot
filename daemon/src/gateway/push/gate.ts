@@ -38,7 +38,11 @@ const SAFETY = new Set([
   'house_danger',
   'outcome_unchecked',
   'outcome_unknown',
+  // Somebody waits on the line for the owner, for some twenty seconds (R-697).
+  'call_wants_you',
 ]);
+/** Of the card of a call: nothing is dialled before the owner has done their part. */
+export const CALL_WAITS = 'waits';
 /** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
 const WORTH_KNOWING = new Set([
   // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it. Whoever has
@@ -71,6 +75,8 @@ const WORTH_KNOWING = new Set([
   'draft_not_sent',
   // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
   'update_safety',
+  // Somebody has called, and the bot has answered (R-698). Or it can answer and call nobody any more.
+  ...['call_answered', 'phone_line_closed'],
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */
@@ -83,6 +89,8 @@ export function levelOf(
   if (i.kind === 'answer' || i.kind === 'result') return 'active';
   // What a bot noticed by itself: only what is worth it asks to be heard, and nothing of it ever rings like an alarm.
   if (i.kind === 'find' || i.kind === 'digest') return i.isWorthIt === true ? 'active' : null;
+  // A call goes on only once the owner has said where they are reached, or has signed. One that runs is followed elsewhere.
+  if (i.kind === 'call') return i.class === CALL_WAITS ? 'time_sensitive' : null;
   if (i.kind !== 'notice') return null;
   // The suffix identifies one text setup or renewal so expiry updates the same card.
   if (/^text_(?:setup|renew)_[0-9a-f]{64}$/.test(i.class ?? '')) return 'active';

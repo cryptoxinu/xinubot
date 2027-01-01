@@ -433,6 +433,7 @@ struct WorkspaceView: View {
       jump = .rooms
       rooms.open(id)
     case .computer(let id): jump = .surface(ComputerSurface.route(id))
+    case .call(let id): jump = .surface(CallSurface.route(id))
     }
   }
 }

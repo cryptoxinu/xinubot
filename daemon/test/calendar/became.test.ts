@@ -19,6 +19,7 @@ import { factsOf, textOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { gym, pass, soon, tooLate } from '../support/calendar-stops.ts';
 import type { AtWork } from '../support/engine-start.ts';
+import { until } from '../support/model-lab.ts';
 
 // What became of a change whose answer was lost (R-633, points 1 and 2). It is done only where the service shows it, it is
 // not done only where the owner says so, and whatever comes of it, one event is one event.
@@ -181,7 +182,9 @@ for (const op of OPS)
       if (one.name === 'clear') assert.equal(factsOf(c)['done'], op, textOf(c));
       await w.end();
       if (end === 'open' || one.later !== undefined) {
-        await pass(x, LATER, 40);
+        // Let the scheduled lookup run across the fixture socket without advancing its timeout as well.
+        await x.clock.jump(LATER);
+        await until(`the late lookup for ${name}`, () => cardOf(x, id).actions[0] !== 'open');
         const card = cardOf(x, id);
         assert.deepEqual([actionOf(s, id).state, card.state], ['unconfirmed', 'open'], name);
         assert.deepEqual(card.actions, ['look_again', op === 'create' ? 'not_there' : 'not_done'], name);
@@ -191,7 +194,7 @@ for (const op of OPS)
       if (one.later !== undefined) {
         one.later(s);
         x.press(cardOf(x, id).id, 'look_again');
-        await pass(x, 5000);
+        await until(`the owner's lookup for ${name}`, () => actionOf(s, id).state !== 'unconfirmed');
       }
       const { state } = actionOf(s, id);
       assert.equal(state, end === 'done' ? 'confirmed' : 'unconfirmed', `${name}: ${textOf(c)}`);

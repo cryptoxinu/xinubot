@@ -262,6 +262,19 @@ extension Store {
     stream { try readCard(id, $0) }
   }
 
+  /// The card of one call, by the name that the call has everywhere else. Nil: it is not here.
+  public func observeCall(_ id: ActionId) -> AsyncStream<CardRecord?> {
+    stream { db in
+      let found: [CardRecord] = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards
+        WHERE kind = 'call' AND opened(json) ->> '$.body.callId' = ?
+        """, [id])
+      return found.first
+    }
+  }
+
   /// Read together so coalescing card updates cannot hide a withdrawn proposal.
   public func observeSigningCard(_ id: CardId, proposal: ActionId?) -> AsyncStream<SigningCard> {
     stream { try readSigningCard(id, proposal, $0) }

@@ -114,6 +114,26 @@ test('purge.whose: a bot interview follows the privacy of its talk', async (t) =
   assert.deepEqual(both(x, ['biv:one', 'biv:two']), [['biv:one', 'biv:two'], ['biv:two']]);
 });
 
+test('purge.whose: a private call, its live and kept text, note and promise are named only on its device', async (t) => {
+  const x = await memoryStart(t);
+  const thread = x.chat({ privateTo: PHONE });
+  const call = id('act', 8);
+  x.tx((tx) => {
+    tx.prepare(
+      "INSERT INTO call_talks (call_id, way, run_id, thread_id, created_at) VALUES (?, 'in', ?, ?, 5)",
+    ).run([call, id('run', 9), thread]);
+    tx.prepare(
+      `INSERT INTO call_ins (call_id, service_id, bot, space, thread_id, run_id, state, epoch, most_micro, labels, created_at, updated_at)
+       VALUES (?, 'incoming', 'primary', 'work', ?, ?, 'done', 1, 0, '{}', 5, 6)`,
+    ).run([call, thread, id('run', 9)]);
+    tx.prepare(
+      "INSERT INTO call_promises (id, call_id, kind, what, state, created_at) VALUES ('one', ?, 'message', 'Hi', 'open', 5)",
+    ).run([call]);
+  });
+  const refs = [`cli:${call}`, `clt:${call}`, `cln:${call}:1`, `clw:${call}:2`, 'clp:one'];
+  assert.deepEqual(both(x, refs), [refs, []]);
+});
+
 async function vault(t: TestContext): Promise<{ x: MemoryTest; own: string; refs: string[] }> {
   const x = await memoryStart(t);
   const own = x.chat({ privateTo: PHONE });

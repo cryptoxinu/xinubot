@@ -10,6 +10,15 @@ public struct FollowedRun: Sendable {
   public let run: RunId
   public let thread: ThreadId
   public let state: RunState
+  /// It is a call: whom with, and where a tap leads.
+  public var call: FollowedCall?
+}
+
+public struct FollowedCall: Sendable, Hashable {
+  public let id: ActionId
+  public let who: String
+
+  public init(id: ActionId, who: String) { (self.id, self.who) = (id, who) }
 }
 
 /// Shows a run on the lock screen, where the app can do that. Without one there is no button for it.

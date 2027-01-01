@@ -2,6 +2,297 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "routes.json",
   "$defs": {
+    "CallTextQuery": {
+      "description": "after: the rev that the device has.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "after": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "rev", "lines", "isKept", "isOver"],
+      "properties": {
+        "callId": { "$ref": "common.json#/$defs/ActionId" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "lines": {
+          "description": "Each line that is another since `after`, by n.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/CallLine" },
+          "maxItems": 2000
+        },
+        "more": {
+          "description": "There are more of them than fit: read again after this rev.",
+          "type": "boolean"
+        },
+        "isKept": { "type": "boolean" },
+        "isOver": { "type": "boolean" }
+      }
+    },
+    "CallCalendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "label"],
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "PhoneLineView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet", "state"],
+      "properties": {
+        "sheet": { "$ref": "signing.json#/$defs/PhoneLineSheet" },
+        "state": {
+          "description": "closed: the service takes no more calls of this account.",
+          "type": "string",
+          "enum": ["on", "off", "closed"]
+        },
+        "problem": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "PhoneLineAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "label"],
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "PhoneLineWish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "accountId", "number", "monthMicro"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "number": { "type": "string", "maxLength": 30 },
+        "monthMicro": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PhoneLineOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet"],
+      "properties": {
+        "sheet": { "$ref": "signing.json#/$defs/PhoneLineSheet" }
+      }
+    },
+    "CallsView": {
+      "description": "The page of calls: what is possible, and what the owner has chosen.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canCall", "canAnswer", "keepsText", "takes", "opening", "lines", "voice", "voices", "answers", "calendars", "spentMicro"],
+      "properties": {
+        "canCall": { "description": "A phone service is connected.", "type": "boolean" },
+        "canAnswer": { "description": "It has a number of its own, at which the bot can answer.", "type": "boolean" },
+        "keepsText": { "type": "boolean" },
+        "takes": {
+          "description": "How the owner takes a call over.",
+          "type": "string",
+          "enum": ["app", "phone"]
+        },
+        "opening": {
+          "description": "says_it: the first words say that the call is automated.",
+          "type": "string",
+          "enum": ["plain", "says_it"]
+        },
+        "line": { "$ref": "#/$defs/PhoneLineView" },
+        "voice": {
+          "$ref": "#/$defs/CallVoice"
+        },
+        "lines": {
+          "description": "Connected accounts of a phone service, one of which can be put on a sheet.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/PhoneLineAccount" },
+          "maxItems": 20
+        },
+        "voices": {
+          "description": "Those that are connected.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/CallVoice" },
+          "maxItems": 3
+        },
+        "answers": { "description": "The bot answers now.", "type": "boolean" },
+        "sheet": { "description": "The one that holds, or the last one that did.", "$ref": "signing.json#/$defs/AnsweringSheet" },
+        "name": { "type": "string", "maxLength": 60 },
+        "number": { "description": "Where the owner is reached, proved by a code.", "type": "string", "maxLength": 16 },
+        "asked": { "description": "A code went to this number and was not typed yet.", "type": "string", "maxLength": 16 },
+        "problem": { "type": "string", "maxLength": 300 },
+        "calendars": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CallCalendar" },
+          "maxItems": 50
+        },
+        "spentMicro": { "description": "For all calls of this month. One that still runs counts with its most.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallVoice": {
+      "type": "string",
+      "enum": ["gemini", "grok", "openai"]
+    },
+    "CallSoundBeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "beat" }
+      }
+    },
+    "CallSoundTake": {
+      "description": "The owner speaks from here on, once `owner` answers it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "take" }
+      }
+    },
+    "CallSoundGive": {
+      "description": "The bot goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "give" }
+      }
+    },
+    "CallSoundSaid": {
+      "description": "What the owner says: 16-bit samples, 16,000 a second, one channel, the lower byte first, up to a quarter of a second.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "n", "data"],
+      "properties": {
+        "kind": { "const": "sound" },
+        "n": { "type": "integer", "minimum": 0 },
+        "data": { "type": "string", "maxLength": 12000 }
+      }
+    },
+    "CallSoundHello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "speaks"],
+      "properties": {
+        "kind": { "const": "hello" },
+        "speaks": { "type": "boolean" }
+      }
+    },
+    "CallSoundOwner": {
+      "description": "Whether this device speaks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "speaks"],
+      "properties": {
+        "kind": { "const": "owner" },
+        "speaks": { "type": "boolean" }
+      }
+    },
+    "CallSoundHeard": {
+      "description": "The frame after it has so many bytes of both sides, in the same form.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "bytes"],
+      "properties": {
+        "kind": { "const": "sound" },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CallSoundRefused": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "message"],
+      "properties": {
+        "kind": { "const": "refused" },
+        "message": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "CallSoundClosed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reason"],
+      "properties": {
+        "kind": { "const": "closed" },
+        "reason": {
+          "type": "string",
+          "enum": ["over", "gone", "silent"]
+        }
+      }
+    },
+    "CallSoundAsk": {
+      "description": "What a device says on WS /calls/{id}/sound.",
+      "oneOf": [
+        { "$ref": "#/$defs/CallSoundBeat" },
+        { "$ref": "#/$defs/CallSoundTake" },
+        { "$ref": "#/$defs/CallSoundGive" },
+        { "$ref": "#/$defs/CallSoundSaid" }
+      ]
+    },
+    "CallSoundTell": {
+      "description": "What the daemon says on WS /calls/{id}/sound.",
+      "oneOf": [
+        { "$ref": "#/$defs/CallSoundBeat" },
+        { "$ref": "#/$defs/CallSoundHello" },
+        { "$ref": "#/$defs/CallSoundOwner" },
+        { "$ref": "#/$defs/CallSoundHeard" },
+        { "$ref": "#/$defs/CallSoundRefused" },
+        { "$ref": "#/$defs/CallSoundClosed" }
+      ]
+    },
+    "CallsChoice": {
+      "description": "What is not named stays.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "keepText": { "type": "boolean" },
+        "takes": {
+          "type": "string",
+          "enum": ["app", "phone"]
+        },
+        "opening": {
+          "type": "string",
+          "enum": ["plain", "says_it"]
+        },
+        "voice": { "$ref": "#/$defs/CallVoice" }
+      }
+    },
+    "CallsNumber": {
+      "description": "Where the owner is reached: name and number, and then the code that went there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 60 },
+        "number": { "type": "string", "maxLength": 30 },
+        "code": { "type": "string", "maxLength": 12 }
+      }
+    },
+    "AnsweringWish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "minutes", "monthMicro"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "minutes": { "description": "The longest call.", "type": "integer", "minimum": 1, "maximum": 10 },
+        "monthMicro": { "type": "integer", "minimum": 0 },
+        "appointments": { "$ref": "signing.json#/$defs/AnsweringTimes" }
+      }
+    },
+    "AnsweringOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet"],
+      "properties": {
+        "sheet": { "$ref": "signing.json#/$defs/AnsweringSheet" }
+      }
+    },
     "Operation": {
       "description": "A mutation that needs no more than its id.",
       "type": "object",
@@ -8464,6 +8755,73 @@
       "mutation": false,
       "query": { "$ref": "#/$defs/ErrandsQuery" },
       "response": { "$ref": "#/$defs/ErrandsAnswer" }
+    },
+    "GET /calls": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/CallsView" } },
+    "POST /calls/choice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/CallsChoice" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/number": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/CallsNumber" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/line/offer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/PhoneLineWish" },
+      "response": { "$ref": "#/$defs/PhoneLineOffer" }
+    },
+    "POST /calls/line": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["phone_line"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/line/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/answering/offer": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AnsweringWish" },
+      "response": { "$ref": "#/$defs/AnsweringOffer" }
+    },
+    "POST /calls/answering": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["answering"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "POST /calls/answering/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/CallsView" }
+    },
+    "WS /calls/{id}/sound": {
+      "auth": "device",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/CallSoundAsk" }],
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "#/$defs/CallSoundTell" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
+    },
+    "GET /calls/{id}/text": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/CallTextQuery" },
+      "response": { "$ref": "#/$defs/CallText" }
     },
     "POST /calls/{id}/sign": {
       "auth": "device",

@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { CallsView } from '@xinu/proto';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { until } from '../support/model-lab.ts';
+import { CALLER, type Desk, ZONE, day, desk, notes } from './support/desk.ts';
+import { OWNER } from './support/office.ts';
+
+// What a caller is told, what stands in the calendar and what the owner reads are one and the same.
+
+const OTHER = '+12125550177';
+const promises = (x: Desk): Record<string, unknown>[] =>
+  x.d.rows('SELECT kind, what, state FROM call_promises ORDER BY rowid').map((row) => ({ ...row }));
+/** The owner is reached at another number from now on. */
+async function movesTo(x: Desk, number: string): Promise<CallsView> {
+  const n = x.line.codes.length;
+  await x.d.phone.change('POST', '/calls/number', { ...OWNER, number });
+  await until('the code', () => x.line.codes.length > n);
+  const code = x.line.codes.at(-1)?.code ?? '';
+  return (await x.d.phone.change('POST', '/calls/number', { code })) as unknown as CallsView;
+}
+
+test('caller.whole_time: a longer appointment is moved only where all of it is free', async (t) => {
+  const x = await desk(t);
+  await x.answers({ from: '16:00', to: '18:00' });
+  const book = x.calendars.book(sam);
+  const at = (time: string): { at: string; zone: string } => ({ at: `${day(2)}T${time}`, zone: ZONE });
+  const own = book.put({ title: 'Ash Bell: a visit', start: at('10:00'), end: at('11:00') });
+  for (let n = 0; n < 15; n += 1)
+    book.put({
+      ...{ title: 'Every day at five', start: { at: `${day(n)}T17:00`, zone: ZONE } },
+      end: { at: `${day(n)}T18:00`, zone: ZONE },
+    });
+  x.line.thinks = () => ({});
+  await x.rings();
+  const free = await x.free();
+  const late = free.findIndex((f) => /4:30/.test(f)) + 1;
+  const early = free.findIndex((f) => /4:00/.test(f)) + 1;
+  assert.ok(late > 0 && early > 0, free.join(' | '));
+  const moves = (slot: number) => () => ({
+    ...{ say: 'Done.', caller: { name: 'Ash Bell' } },
+    promise: { kind: 'move', what: 'The visit', slot, from: `${day(2)}T10:00` },
+  });
+  x.line.thinks = (thought) => (thought.not === undefined ? moves(late)() : {});
+  x.line.they('This is Ash Bell. Can we make it half past four?');
+  await until('it is refused', () => /not free any more/.test(x.line.thoughts.at(-1)?.not ?? ''));
+  assert.equal(own.start.at, `${day(2)}T10:00`);
+  x.line.thinks = moves(early);
+  x.line.they('Then four?');
+  await until('it is said', () => x.line.now().said.some((s) => /moved to .*4:00/.test(s)));
+  assert.equal(promises(x).filter((p) => p['state'] === 'made').length, 1);
+});
+
+test('caller.only_taken: a move that the calendar has only taken is not said to be made, and nor is an undo', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  const book = x.calendars.book(sam);
+  const from = `${day(2)}T10:00`;
+  const event = book.put({
+    ...{ title: 'Ash Bell: a visit', start: { at: from, zone: ZONE } },
+    end: { at: `${day(2)}T10:30`, zone: ZONE },
+  });
+  const moves = {
+    ...{ say: 'Done, it is moved.', caller: { name: 'Ash Bell' } },
+    promise: { kind: 'move', what: 'The visit', slot: 1, from },
+  };
+  const states = (): unknown[] => promises(x).map((p) => p['state']);
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  x.calendars.acceptsNext = 'later';
+  x.line.thinks = (thought) => (thought.not === undefined ? moves : {});
+  x.line.they('This is Ash Bell. Can we move my visit?');
+  await until('it is refused', () => /cannot find or move/.test(x.line.thoughts.at(-1)?.not ?? ''));
+  assert.ok(!x.line.now().said.some((s) => /moved/.test(s)));
+  assert.equal(event.start.at, from);
+  assert.deepEqual(states(), ['unsure']);
+
+  x.line.thinks = () => moves;
+  x.line.they('Could you try it again?');
+  await until('it is said', () => x.line.now().said.some((s) => /^All right, it's moved to /.test(s)));
+  assert.deepEqual(states(), ['unsure', 'made']);
+  const moved = event.start.at;
+  assert.notEqual(moved, from);
+  x.calendars.acceptsNext = 'later';
+  await x.answer(x.card(), { kind: 'undo', promise: x.now().promises?.[1]?.id ?? '' });
+  await until('the undo is over', () => !['made', 'undoing'].includes(String(states()[1])));
+  assert.equal(states()[1], 'unsure');
+  assert.equal(event.start.at, moved);
+});
+
+test('caller.two_at_once: two callers want the same time, and one of them has it', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  const book = x.calendars.book(sam);
+  x.line.thinks = () => ({});
+  await x.rings();
+  const [first = ''] = await x.free();
+  const one = x.line.now();
+  await x.rings('+12125550102');
+  assert.equal((await x.free())[0], first);
+  const two = x.line.now();
+  x.line.thinks = (thought) =>
+    thought.not === undefined
+      ? { say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 } }
+      : { say: 'That one is gone, sorry.' };
+  for (const call of [one, two]) x.line.they('The first one, please.', { on: call });
+  const has = (c: typeof one, words: RegExp): boolean => c.said.some((s) => words.test(s));
+  await until('both have an answer', () =>
+    [one, two].every((c) => has(c, /That's set/) || has(c, /gone, sorry/)),
+  );
+  assert.equal([one, two].filter((c) => has(c, /That's set/)).length, 1);
+  assert.equal(book.entries.filter((e) => /: Appointment$/.test(e.title) && !e.gone).length, 1);
+});
+
+test('caller.gone_before: they hang up before they hear that it is set, and the owner reads that', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  x.line.isSlow = true;
+  x.line.thinks = () => ({ say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 } });
+  x.line.they('The first one, please.');
+  await until('it is being said', () => x.line.now().said.some((s) => /That's set/.test(s)));
+  x.line.spoken({ cut: true });
+  x.line.now().isOver = true;
+  const body = await x.over();
+  assert.equal(body.promises?.[0]?.state, 'made');
+  const date = body.promises?.[0]?.what.slice('Appointment: '.length) ?? '';
+  assert.ok(date.length > 0);
+  const doubt = `Nobody can say whether they heard it: All right, ${date}. That's set.`;
+  assert.deepEqual(body.left, [doubt]);
+  assert.ok(notes(x.d)[0]?.includes(`Still open: ${doubt}`));
+});
+
+test('caller.said_again: they talk into the words that it is set, and hear them with the next ones', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  const [first = ''] = await x.free();
+  x.line.isSlow = true;
+  x.line.thinks = () => ({ say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 } });
+  x.line.they('The first one, please.');
+  await until('it is being said', () => x.line.now().said.some((s) => /That's set/.test(s)));
+  x.line.thinks = () => ({ say: 'Parking is free.' });
+  x.line.they('And is there parking?');
+  const again = `All right, ${first}. That's set. Parking is free.`;
+  await until('it is said once more', () => x.line.now().said.at(-1) === again);
+  x.line.spoken();
+  await until('nothing is open', () => x.now().left === undefined);
+  assert.equal(promises(x).length, 1);
+});
+
+test('caller.switched_off: whoever switches answering off or is reached elsewhere counts up to the moment of picking up', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  let isOff = false;
+  x.line.before = async (q) => {
+    if (q !== 'service' || isOff) return;
+    isOff = true;
+    await x.d.phone.change('POST', '/calls/answering/off', {});
+  };
+  x.line.rings(CALLER);
+  await until('it is switched off meanwhile', () => isOff);
+  await x.d.waited(60_000);
+  assert.equal(x.line.takes.length, 0);
+  assert.deepEqual(x.cards(), []);
+});
+
+test('caller.new_number: with another number of the owner nobody is answered before they sign again', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  const view = await movesTo(x, OTHER);
+  assert.equal(view.answers, false);
+  x.line.rings(CALLER);
+  await x.d.waited(60_000);
+  assert.equal(x.line.takes.length, 0);
+  await x.answers({ appointments: false });
+  await until('the one that rings is answered', () => x.line.takes.length === 1);
+});
+
+test('caller.rings_new: during a call the owner is rung where they are reached now', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  await x.rings();
+  await movesTo(x, OTHER);
+  await x.answer(x.card(), { kind: 'take' });
+  await until('their telephone rings', () => x.line.now().owner === 'rings');
+  assert.equal(x.line.now().ownerAt, OTHER);
+});
+
+test('caller.urgent_kept: an emergency is with the owner though the caller hangs up while they wait', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  await x.rings();
+  const words = "It's an emergency, the basement is under water.";
+  x.line.they(words);
+  await until('the owner is wanted', () => x.now().live?.needs === 'urgent');
+  assert.deepEqual(promises(x), [{ kind: 'message', what: words, state: 'open' }]);
+  x.line.they('Please come to Mill Street.');
+  await until('that is there too', () => /Mill Street/.test(x.now().caller?.wants ?? ''));
+  x.line.now().isOver = true;
+  const body = await x.over();
+  assert.equal(body.caller?.kind, 'urgent');
+  assert.match(notes(x.d)[0] ?? '', /^Urgent\. Unknown caller called\. It's an emergency.*Mill Street/);
+});
+
+test('caller.owed: whoever asks for a person is owed a call back at once, and not once the owner has come', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  await x.rings();
+  x.line.they('Is this a recording?');
+  await until('the owner is wanted', () => x.now().live?.needs === 'who');
+  assert.deepEqual(
+    promises(x).map((p) => [p['kind'], p['state']]),
+    [['call_back', 'open']],
+  );
+  assert.match(x.now().left?.[0] ?? '', /asked who or what was speaking/);
+  await x.answer(x.card(), { kind: 'take' });
+  await until('their telephone rings', () => x.line.now().owner === 'rings');
+  x.line.owner(true);
+  await until('they are on the line', () => x.now().live?.owner === 'on');
+  assert.deepEqual([promises(x), x.now().left], [[], undefined]);
+});
+
+test('caller.words_count: a call back that the bot only speaks of is written down', async (t) => {
+  const x = await desk(t);
+  await x.answers({ appointments: false });
+  await x.rings();
+  x.line.thinks = () => ({ say: "I'll get back to you about that. Goodbye.", ends: true });
+  x.line.they('Do you repair bicycles?');
+  const body = await x.over();
+  assert.deepEqual(
+    body.promises?.map((p) => [p.what, p.state]),
+    [['Get back to them. They said: Do you repair bicycles?', 'open']],
+  );
+});

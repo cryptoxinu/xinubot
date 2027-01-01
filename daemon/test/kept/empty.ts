@@ -46,6 +46,8 @@ export const EMPTY: Readonly<Record<string, string>> = {
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
   plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',
   plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',
+  call_lines_now: 'only while a call goes on',
+  ...{ call_ins: 'only once somebody has called', call_promises: 'only once somebody has called' },
   plan_waits:
     'only once a run the owner did not start waits for a plan sign-in that his own work holds, which needs a leave',
   task_offers: 'only once a run has looked up the places of a taught task, which needs a Chrome',

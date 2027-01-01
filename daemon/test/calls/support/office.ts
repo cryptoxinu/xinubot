@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { CallAnswer, CallCard, CallSheet, Json, JsonObject } from '@xinu/proto';
+import type { CallAnswer, CallCard, CallSheet, Json, JsonObject, PhoneLineSheet } from '@xinu/proto';
 import type { Wish } from '../../../src/calls/types.ts';
 import { finds, plays, says } from '../../kept/talk.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { sameInternet } from '../../support/mail-daemon.ts';
-import { until } from '../../support/model-lab.ts';
-import type { Seen } from '../../support/scripted-provider/script.ts';
-import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
+import { until, untilTold } from '../../support/model-lab.ts';
+import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
+import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 import { type FakeLine, SERVICE, VOICE, startLine } from './fake-line.ts';
 
 export const BUSINESS = 'Fennel Kitchen';
@@ -22,13 +22,16 @@ export const OWNER = { name: 'Robin Lark', number: '(312) 555-0167' };
 /** What the owner says to have one made. */
 export const ORDER = `Call ${BUSINESS} and ask for a table for two. Their page is ${PAGE}`;
 
+/** The bot takes this for two calls to the same number. */
+export const ASKS_TWICE = 'and then once more';
 /** What the owner says to hear what came of it. */
 export const ASKS_AFTER = 'What did they say?';
 
 /** In millionths of a dollar. */
 export const RATES = { minute: 20_000, lookUp: 5_000, second: 1_000 };
 export const MINUTES = 5;
-export const mostOf = (r = RATES): number => r.lookUp + MINUTES * r.minute + MINUTES * 60 * r.second;
+/** The look-up, the line with the telephone of the owner as a second one, and the voice at its dearest. */
+export const mostOf = (r = RATES): number => r.lookUp + 2 * MINUTES * r.minute + MINUTES * 60 * r.second;
 
 const hourIn = (zone: string, at: number): number =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).hour;
@@ -80,7 +83,13 @@ export interface Office {
   /** The owner says where they are reached, and types the code that came there. */
   reached(o?: typeof OWNER): Promise<Shown>;
   /** Asks for the call in a new thread, and gives what the bot was told of it. */
-  orders(o?: { said?: string; asks?: Partial<Wish>; thread?: string }): Promise<string>;
+  orders(o?: {
+    said?: string;
+    asks?: Partial<Wish>;
+    thread?: string;
+    /** Another way to say it than from an app that proves nothing. */
+    by?: (thread: string, said: string) => Promise<JsonObject>;
+  }): Promise<string>;
   /** Asks in this chat what came of the call, and gives what the bot was told. */
   hears(threadId: string): Promise<string>;
   /** The same up to a sheet that can be signed. */
@@ -140,10 +149,28 @@ export function phoned({ d, line }: Pick<Office, 'd' | 'line'>): Phoned {
   return x;
 }
 
+/** The number of the bot, and what all its calls of one month may cost. */
+export const BOTS_NUMBER = '+16465550120';
+export const MONTH = 500_000_000;
+/** The owner signs the sheet of the phone service. */
+export async function signLine(d: WholeDaemon, monthMicro = MONTH): Promise<PhoneLineSheet> {
+  const wish = { accountId: SERVICE.accountId, number: BOTS_NUMBER, monthMicro };
+  const { sheet } = await d.phone.change('POST', '/calls/line/offer', wish);
+  const authority = d.phone.own({ kind: 'phone_line', sheet: sheet as Json }) as unknown as JsonObject;
+  await d.phone.change('POST', '/calls/line', { authority });
+  return sheet as unknown as PhoneLineSheet;
+}
+
 /** The whole daemon with a phone line that is not real, the page of a business, and prices for everything. */
 export async function office(
   t: TestContext,
-  o: { hasPrices?: false; more?: Parameters<typeof wholeDaemon>[2] } = {},
+  o: {
+    hasPrices?: false;
+    isSigned?: false;
+    more?: Parameters<typeof wholeDaemon>[2];
+    /** What the model says that reads the orders of the owner. Without it there is none. */
+    reads?: (seen: Seen) => Turn;
+  } = {},
 ): Promise<Office> {
   const web = await startFixtureWeb(t);
   web.set(`${HOST}${PATH}`, page());
@@ -152,21 +179,36 @@ export async function office(
   const talk = plays({
     // Of two that know the same words the first one is played.
     [ASKS_AFTER]: [finds('call', 'status', {}), says('So it went.')],
+    [ASKS_TWICE]: [
+      () => finds('call', 'propose', asks),
+      () => finds('call', 'propose', { ...asks, asks: 'A table for three tonight at seven.' }),
+      says('It is with you now.'),
+    ],
     ' ': [() => finds('call', 'propose', asks), says('It is with you now.')],
   });
-  const d = await wholeDaemon(t, talk, { web, phone: line.phone, ...o.more });
+  const { reads } = o;
+  const model = (seen: Seen): Turn =>
+    seen.model === BACKGROUND ? (reads?.(seen) ?? says('{}')) : talk(seen);
+  const chat = (): Seen | undefined => d.script.seen.findLast((s) => s.model !== BACKGROUND);
+  const d = await wholeDaemon(t, model, {
+    ...{ web, phone: line.phone },
+    ...(reads === undefined ? {} : { background: true }),
+    ...o.more,
+  });
   assert.equal(await d.host.need('calls'), 'ready');
   const x: Office = {
     ...{ d, web, line, ...phoned({ d, line }) },
-    async orders({ said = ORDER, asks: change = {}, thread } = {}) {
+    async orders({ said = ORDER, asks: change = {}, thread, by } = {}) {
       asks = wish(d.host.clock.now(), change);
-      const state = await d.ask(thread ?? (await d.thread()), said);
+      const at = thread ?? (await d.thread());
+      const state =
+        by === undefined ? await d.ask(at, said) : await d.settled((await by(at, said))['runId'] as string);
       assert.equal(state, 'succeeded', d.lines.slice(-5).join('\n'));
-      return toldIn(d.script.seen.at(-1));
+      return toldIn(chat());
     },
     async hears(threadId) {
       assert.equal(await d.ask(threadId, ASKS_AFTER), 'succeeded', d.lines.slice(-5).join('\n'));
-      return toldIn(d.script.seen.at(-1));
+      return toldIn(chat());
     },
     async sheet() {
       await x.orders();
@@ -176,15 +218,22 @@ export async function office(
     },
   };
   if (o.hasPrices !== false) await x.prices();
+  if (o.isSigned !== false) await signLine(d);
   return x;
 }
 
 /** For a daemon that is a process of its own: the same web and the same line. */
-export function sameWorld({ d, web, line }: Office): NodeJS.ProcessEnv {
+export function sameWorld({ d, web, line }: Pick<Office, 'd' | 'web' | 'line'>): NodeJS.ProcessEnv {
   const folder = join(dirname(d.root), 'authority');
   mkdirSync(folder, { recursive: true });
-  return { ...sameInternet(web, folder), XINU_TEST_LINE: line.url };
+  const passed = String(d.host.clock.now() - Date.now());
+  return { ...sameInternet(web, folder), XINU_TEST_LINE: line.url, XINU_TEST_PASSED: passed };
 }
 /** No number was dialled more often than this in all. */
 export const dialled = (x: Pick<Office, 'line'>, times: number): void =>
   assert.equal(x.line.dials.length, times, `it was dialled ${String(x.line.dials.length)} times`);
+
+/** As `until`, for what has to be asked of the daemon. */
+export async function soon(what: string, done: () => Promise<boolean>): Promise<void> {
+  await untilTold(what, done);
+}

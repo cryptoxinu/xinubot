@@ -1,4 +1,4 @@
-import type { BotRecord, CardRecord, MessageBlock, NoticedKind } from '@xinu/proto';
+import type { BotRecord, CallCard, CardRecord, MessageBlock, NoticedKind } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { beganAll, ownerStopped } from '../../engine/links.ts';
 import { findOfCard } from '../../finders/rows.ts';
@@ -12,6 +12,7 @@ import type { Visibility } from '../private.ts';
 import { HOLDS_UP } from './gate.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 import { WHILE_CLOSED } from '../../policy/closed-app.ts';
+import { CALL_WAITS } from './gate.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -94,6 +95,13 @@ function ofCard(
       return named(`${name} asks for your OK`, card.body.summary);
     case 'question':
       return named(`${name} has a question`, card.body.prompt);
+    case 'call':
+      return card.body.step === 'number'
+        ? named(`${name} needs your number`, `Then it can call ${card.body.business} for you.`)
+        : named(
+            `${name} wants to call ${card.body.business}`,
+            'Read what it says and may agree to, and sign it.',
+          );
     case 'secret_form':
       if (card.body.keeps === true) return named(`${name} needs a key from you`, card.body.why);
       if (card.body.once !== undefined) return named(`${name} needs you to sign in`, card.body.why);
@@ -145,6 +153,8 @@ export function messageOf(
     const card = cardRecord(row);
     if (!visible.card(card)) return null;
     if (card.kind === 'files' && !card.body.candidates.length) return null;
+    // A call that the owner has ordered whole goes by itself in this moment.
+    if (card.kind === 'call' && card.body.step !== how) return null;
     const { title, body, ...face } = ofCard(card, botOf(r, card, find));
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
@@ -251,6 +261,13 @@ const asksWhileClosed = (r: Reader, actionId: string): boolean =>
   String(r.prepare('SELECT decision FROM actions WHERE id = ?').get([actionId])?.['decision']).includes(
     `"${WHILE_CLOSED}"`,
   );
+
+/** At which of its steps the card of a call waits for the owner. Who has asked for a code is there already. */
+const callWaits = ({ way, step }: CallCard): 'number' | 'sheet' | null =>
+  way !== 'in' && (step === 'number' || step === 'sheet') ? step : null;
+/** All that was ever told of these cards. Of a call each step that waits is told by itself. */
+export const subjectsOf = (cardIds: readonly string[]): string[] =>
+  cardIds.flatMap((id) => [`card:${id}`, `card:${id}:number`, `card:${id}:sheet`]);
 /** A question that the notice itself can answer: who writes (R-547, point 6). Any other of code is as one of a bot. */
 const askedKind = (r: Reader, card: CardRecord): string | undefined =>
   card.kind === 'question' && isWhoWrites(askedAs(r, card.id)) ? WHO_WRITES : undefined;
@@ -284,17 +301,20 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
         ? 'own_answer'
         : card.kind;
   const asked = askedKind(r, card);
+  const waits = card.kind === 'call' ? callWaits(card.body) : null;
   const isStopped =
     card.kind === 'notice' &&
     run !== undefined &&
     ownerStopped({ state: run['state'], reason: run['reason'] });
   return {
-    ...{ id: card.id, kind: isResult ? 'result' : kind, subject: `card:${card.id}` },
+    ...{ id: card.id, kind: isResult ? 'result' : kind },
+    subject: waits === null ? `card:${card.id}` : `card:${card.id}:${waits}`,
     ...{
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : asked === undefined ? {} : { class: asked }),
+    ...(waits === null ? {} : { class: CALL_WAITS }),
     ...(card.kind === 'approval' && asksWhileClosed(r, card.body.actionId) ? { class: WHILE_CLOSED } : {}),
     ...(isStopped ? { isStopped } : {}),
     ...(isWorthHearing(r, card) ? { isWorthIt: true } : {}),

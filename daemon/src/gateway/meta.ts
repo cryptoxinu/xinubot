@@ -29,6 +29,8 @@ export type MetaKey =
   /** The reminders that a device was given to hold and has not spoken of since. */
   | `list_given:${string}`
   | 'link'
+  /** What the owner has chosen for calls (R-697). */
+  | 'calls_choice'
   | 'successors'
   /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */
   | 'owner_place'

@@ -63,6 +63,21 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // One that is over, and nothing of it is looked up at the start.
   calls: { action_id: 'act_00000000000000000000000CLL', state: 'done' },
   call_callbacks: { state: 'proved' },
+  call_sheets: { kind: 'line', state: 'off' },
+  call_talks: {
+    call_id: 'act_00000000000000000000000CLL',
+    way: 'out',
+    ended_at: 1,
+    needs: null,
+    owner: null,
+    waits: 0,
+    is_kept: 1,
+  },
+  call_lines: { call_id: 'act_00000000000000000000000CLL', who: 'them', state: 'said' },
+  // Whatever stood there at the end of a process goes at the start.
+  call_lines_now: { call_id: 'act_00000000000000000000000CLM', who: 'them', state: 'said' },
+  call_ins: { call_id: 'act_00000000000000000000000CLN', state: 'done', is_cut: 0 },
+  call_promises: { call_id: 'act_00000000000000000000000CLN', kind: 'message', state: 'open' },
   // One online: a link has a folder or an account with a file there, and never both.
   sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.

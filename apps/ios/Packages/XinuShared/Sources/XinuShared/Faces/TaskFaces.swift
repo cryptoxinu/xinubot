@@ -40,13 +40,21 @@ struct TaskLine: View {
 }
 
 /// A followed run on the lock screen. Anybody can read it there, so the title of the work is not in it.
-public struct LockedTask: View {
+public struct LockedTask<Act: View>: View {
   private let state: TaskActivityAttributes.ContentState
   private let isStale: Bool
+  private let who: String?
+  private let act: Act
 
-  public init(_ state: TaskActivityAttributes.ContentState, isStale: Bool) {
+  /// `who`: it is a call with them. `act` is the button below it.
+  public init(
+    _ state: TaskActivityAttributes.ContentState, isStale: Bool, who: String? = nil,
+    @ViewBuilder act: () -> Act = { EmptyView() }
+  ) {
     self.state = state
     self.isStale = isStale
+    self.who = who
+    self.act = act()
   }
 
   public var body: some View {
@@ -54,8 +62,11 @@ public struct LockedTask: View {
       HStack(spacing: Space.m) {
         TaskSign(state)
         VStack(alignment: .leading, spacing: 0) {
-          Text(state.words).font(Letters.lead)
-          TaskLine(state, isStale: isStale)
+          Text(who == nil ? state.words : state.callWords).font(Letters.lead)
+          if let who {
+            Text(verbatim: who).font(Letters.second).foregroundStyle(Tint.text2).lineLimit(1)
+          }
+          if who == nil || isStale { TaskLine(state, isStale: isStale) }
         }
         Spacer(minLength: 0)
         Text(verbatim: "Xinu Bot").font(Letters.caption).foregroundStyle(Tint.text2)
@@ -66,6 +77,7 @@ public struct LockedTask: View {
         ProgressView(value: Double(min(state.stepsDone, total)), total: Double(total))
           .tint(Tint.ink).accessibilityHidden(true)
       }
+      if state.goesOn, !isStale { act }
     }
     .foregroundStyle(Tint.ink).padding(Space.l)
     // The system cuts what is higher than its frame.
@@ -73,20 +85,40 @@ public struct LockedTask: View {
   }
 }
 
+/// How "Take over" looks under a call: as wide as the activity, so that a thumb finds it.
+public struct TakeOverFace: View {
+  public init() {}
+
+  public var body: some View {
+    Label("Take over", systemImage: "mic").font(Letters.message.semibold)
+      .foregroundStyle(Tint.onInk)
+      .frame(maxWidth: .infinity, minHeight: Size.touch)
+      .background(Tint.ink, in: .capsule)
+  }
+}
+
 /// The same in the open island, which anybody can open on a locked phone too.
 public struct IslandTask: View {
   private let state: TaskActivityAttributes.ContentState
   private let isStale: Bool
+  private let who: String?
 
-  public init(_ state: TaskActivityAttributes.ContentState, isStale: Bool) {
+  public init(
+    _ state: TaskActivityAttributes.ContentState, isStale: Bool, who: String? = nil
+  ) {
     self.state = state
     self.isStale = isStale
+    self.who = who
   }
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(state.words).font(Letters.lead)
-      TaskLine(state, isStale: isStale)
+      Text(who == nil ? state.words : state.callWords).font(Letters.lead)
+      if let who, !isStale {
+        Text(verbatim: who).font(Letters.second).foregroundStyle(Tint.text2)
+      } else {
+        TaskLine(state, isStale: isStale)
+      }
     }
     .lineLimit(1)
     .foregroundStyle(Tint.ink)

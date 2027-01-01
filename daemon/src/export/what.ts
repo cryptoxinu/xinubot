@@ -116,8 +116,13 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['errands', 'errand_lines', 'errand_releases', 'run_legs', 'learn_findings', 'wishes'],
     out('working_copies', 'the work behind a chat, without the words on its cards'),
   ),
-  ...all(['calls'], out('working_copies', 'the work behind a call, whose words stand on its card')),
-  ...all(['call_callbacks', 'call_stops'], out(null, 'bookkeeping of this installation')),
+  call_lines: { in: 'the chat of its call, beside the card' },
+  ...all(
+    ['calls', 'call_talks', 'call_ins', 'call_promises'],
+    out('working_copies', 'the work behind a call, whose words stand on its card'),
+  ),
+  call_lines_now: out(null, 'a call that goes on'),
+  ...all(['call_callbacks', 'call_stops', 'call_sheets'], out(null, 'bookkeeping of this installation')),
   ...all(
     [
       'sessions',

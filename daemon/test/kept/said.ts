@@ -105,6 +105,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
       "SELECT id FROM vault_items WHERE state <> 'removed'",
       (id) => `/vault/items/${id}`,
     ),
+    'GET /calls/{id}/text': of('SELECT call_id AS id FROM call_talks', (id) => `/calls/${id}/text`),
     'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /trackers/{space}/{slug}': ['/trackers/personal/answers'],
     'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],

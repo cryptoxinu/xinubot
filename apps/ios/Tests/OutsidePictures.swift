@@ -160,6 +160,17 @@ import XinuSigning
         island(state(.running, 3))
         island(state(.needsOwner, 4))
       }.padding(16), "followed", size: size)
+    func call(_ state: TaskActivityAttributes.ContentState, isStale: Bool = false) -> some View {
+      LockedTask(state, isStale: isStale, who: "Harbour Kitchen") { TakeOverFace() }
+        .frame(width: 361).background(Tint.raised, in: .rect(cornerRadius: 24))
+    }
+    expectAlike(
+      VStack(spacing: 16) {
+        call(state(.running, 0))
+        call(state(.needsOwner, 0))
+        call(state(.running, 0), isStale: true)
+        call(state(.succeeded, 0))
+      }.padding(16), "followed-call", size: size)
   }
 
   // MARK: The share menu

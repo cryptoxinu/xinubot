@@ -8,6 +8,8 @@ public struct TalkGear: Sendable {
   public let voices: any SystemVoices
   public let audio: any AudioSessionController
   public let microphone: any Microphone
+  /// The sound of a call that a bot is in. Without it the owner reads along, and their telephone is rung.
+  public let calls: (any CallSound)?
   /// Where the owner allows the microphone after a no.
   public let openSettings: @MainActor @Sendable () -> Void
   /// Listening and speaking at once. Without it there is no live talk.
@@ -15,7 +17,7 @@ public struct TalkGear: Sendable {
 
   public init(
     input: any SpeechInput, output: any SpeechOutput, voices: any SystemVoices,
-    audio: any AudioSessionController, microphone: any Microphone,
+    audio: any AudioSessionController, microphone: any Microphone, calls: (any CallSound)? = nil,
     openSettings: @escaping @MainActor @Sendable () -> Void, live: LiveGear? = nil
   ) {
     self.input = input
@@ -23,6 +25,7 @@ public struct TalkGear: Sendable {
     self.voices = voices
     self.audio = audio
     self.microphone = microphone
+    self.calls = calls
     self.openSettings = openSettings
     self.live = live
   }
@@ -40,6 +43,22 @@ public struct LiveGear: Sendable {
     keepsAwake: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     (self.input, self.output, self.keepsAwake) = (input, output, keepsAwake)
+  }
+}
+
+/// The part of it that a call needs.
+struct CallGear: Sendable {
+  let sound: any CallSound
+  let audio: any AudioSessionController
+  let microphone: any Microphone
+  let openSettings: @MainActor @Sendable () -> Void
+}
+
+extension TalkGear {
+  var call: CallGear? {
+    calls.map {
+      CallGear(sound: $0, audio: audio, microphone: microphone, openSettings: openSettings)
+    }
   }
 }
 

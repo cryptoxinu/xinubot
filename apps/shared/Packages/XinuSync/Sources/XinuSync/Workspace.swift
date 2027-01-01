@@ -53,6 +53,8 @@ public final class Workspace {
   public private(set) var stillHeld: String?
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// What is said in the calls that run now.
+  public let calls: CallFeed
   /// Whether this phone may say roughly where it is.
   public let nearMe: NearMe
   /// How far the files of waiting messages are.
@@ -219,6 +221,7 @@ public final class Workspace {
     live = LiveTexts()
     news = News()
     house = HouseFeed()
+    calls = CallFeed()
     shares = UploadShares()
     uploads = Uploads(store: store, shares: shares, clock: clock)
     engine = SyncEngine(
@@ -226,7 +229,8 @@ public final class Workspace {
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
-      notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
+      notifier: platform.notifier, live: live, news: news, house: house, calls: calls,
+      uploads: uploads,
       notes: platform.notes, meetings: isTryOut ? nil : platform.meetings,
       files: isTryOut ? nil : platform.files, clock: clock,
       onEpoch: onEpoch,
@@ -573,6 +577,17 @@ public final class Workspace {
     let before = isWatched
     if isOn { watchers.insert(id) } else { watchers.remove(id) }
     if isWatched != before { onWatched?() }
+  }
+
+  /// The owner speaks in a call through this app. Nothing closes it under them, not even the lock of the phone.
+  @ObservationIgnored public private(set) var isOnTheLine = false
+  @ObservationIgnored var onLine: (@MainActor () async -> Void)?
+
+  public func line(isOn: Bool) {
+    guard isOn != isOnTheLine else { return }
+    isOnTheLine = isOn
+    guard !isOn else { return }
+    Task { await onLine?() }
   }
 
   @ObservationIgnored private var hasOneOnItsWay = false
@@ -1520,6 +1535,8 @@ public final class Workspace {
     case .automation: ("POST /automations/enable", [:])
     case .resume: ("POST /resume", [:])
     case .call(let call): ("POST /calls/\(call.sheet.actionId)/sign", [:])
+    case .phoneLine: ("POST /calls/line", [:])
+    case .answering: ("POST /calls/answering", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])

@@ -1343,7 +1343,59 @@ export interface OwnerCall {
   sheet: CallSheet;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerRestore | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerHouseNetwork | OwnerLinkRelay | OwnerHealthKinds | OwnerPlanLeave | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerVaultShow;
+/** The phone service through which the bot calls, whole. Nothing is dialled or answered before it is signed. */
+export interface PhoneLineSheet {
+  service: CallService;
+  provider: "telnyx";
+  number: string;
+  opening: string;
+  rules?: string;
+  monthMicro: number;
+}
+
+/** Connects the phone service. sheet is the one that the daemon offered last, unchanged. */
+export interface OwnerPhoneLine {
+  v: 1;
+  kind: "phone_line";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  sheet: PhoneLineSheet;
+}
+
+export interface AnsweringTimes {
+  accountId: string;
+  zone: string;
+  open: CallOpenTime[];
+  minutes: number;
+  mayMove: boolean;
+}
+
+/** What the bot may do with calls to the owner (R-698), whole. Without appointments it takes messages alone. */
+export interface AnsweringSheet {
+  service: CallService;
+  name: string;
+  greeting: string;
+  callback: CallBack;
+  appointments?: AnsweringTimes;
+  mostSeconds: number;
+  mostMicro: number;
+  monthMicro: number;
+}
+
+/** Switches the answering of calls on. sheet is the one that the daemon offered last, unchanged. */
+export interface OwnerAnswering {
+  v: 1;
+  kind: "answering";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  sheet: AnsweringSheet;
+}
+
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerHostedNotice | OwnerRetire | OwnerRestore | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerHouseAct | OwnerHouseChoice | OwnerHouseCamera | OwnerHouseCameraSound | OwnerHouseNetwork | OwnerLinkRelay | OwnerHealthKinds | OwnerPlanLeave | OwnerSiteFill | OwnerCodeSource | OwnerTakeover | OwnerExport | OwnerPlace | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey | OwnerUnlock | OwnerLock | OwnerPin | OwnerCall | OwnerPhoneLine | OwnerAnswering | OwnerVaultShow;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2136,6 +2188,16 @@ export interface View {
   fixed?: FixedNote[];
   free?: FreeBundle;
   sketch?: SketchItem[];
+}
+
+/** One line of a call. The same n is the same line, and the higher rev is the newer one. */
+export interface CallLine {
+  n: number;
+  rev: number;
+  who: "bot" | "them" | "owner" | "note";
+  text: string;
+  state: "hearing" | "said" | "cut";
+  at: Millis;
 }
 
 /** A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone. */
@@ -2970,6 +3032,15 @@ export interface HouseName {
   alias: string;
   part?: PartId;
   group?: HouseGroupId;
+}
+
+/** What has just been said in a call. It is sent to the apps alone and stored in no event. */
+export interface CallNow {
+  callId: ActionId;
+  before: number;
+  rev: number;
+  lines: CallLine[];
+  over?: boolean;
 }
 
 export interface EventFields {
@@ -3914,9 +3985,9 @@ export interface NoticeCodes {
   sender: string;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). `vault_photo`: the sheet that puts what stands on a photo into the vault, with the message `values.message` and the file `values.blob` (L84a). `vault_sent`: the sheet that keeps what somebody else sent, with the account `values.account`, the message `values.message` and the sender `values.from` (L84b). `vault_item`: the item `id` in the vault, which the device opens itself (R-728). `vault_unseen`: what no device can see any more, to show it on all of them (R-691). `call`: the page of the call `id`, on its card. `closed_requests`: what came in while the app was closed, at the request `id`. `attempts`: the page “Who tried” (R-704). `routines`: the page of the routines, where the owner can stop those that a removed device leaves at work. `wiki`: the wiki of the space `values.space`, at the page `values.page` when one is named (L38). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_photo" | "vault_sent" | "vault_unseen" | "vault_item" | "closed_requests" | "attempts" | "routines" | "wiki";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on" | "vault_photo" | "vault_sent" | "vault_unseen" | "vault_item" | "closed_requests" | "attempts" | "routines" | "wiki" | "call";
   id?: string;
   values?: JsonObject;
 }
@@ -4516,13 +4587,53 @@ export type ErrandAnswer = ErrandStart | ErrandEdit | ErrandClass | ErrandKeepAn
 /** number: the owner says where they are reached. code: the code that went there is asked for. sheet: it can be signed. checking, calling: signed, and nothing can be added. over: outcome says how. */
 export type CallStep = "number" | "code" | "sheet" | "checking" | "calling" | "over";
 
-/** not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again. */
-export type CallOutcome = "done" | "busy" | "no_answer" | "failed" | "not_called" | "closed" | "unknown";
+/** cut: somebody was there, and it ended in the middle. voicemail: only a machine answered. not_called: nothing was dialled. unknown: nobody can say whether the call took place, and nothing dials again. */
+export type CallOutcome = "done" | "cut" | "voicemail" | "busy" | "no_answer" | "failed" | "not_called" | "closed" | "unknown";
 
 /** What the look-ups of the number before the sheet have cost. The price on the sheet does not hold it. */
 export interface CallLookUps {
   count: number;
   micro: number;
+}
+
+/** Why the owner is wanted on the line. who: they ask outright who or what is speaking. urgent: an emergency, or somebody who is upset. asked: they want to speak with the owner. */
+export type CallNeed = "who" | "urgent" | "asked";
+
+/** A call that goes on. Its text is `GET /calls/{id}/text` and the live event `call.now`. */
+export interface CallLive {
+  since: Millis;
+  needs?: CallNeed;
+  until?: Millis;
+  owner?: "called" | "on";
+  by?: "app" | "phone";
+  waits?: boolean;
+}
+
+export interface CallAgreed {
+  what: string;
+  signed: string;
+}
+
+/** Who has called. All of it is what somebody unknown says of themselves. */
+export interface CallCaller {
+  kind: "call" | "urgent" | "spam";
+  number?: string;
+  maybe?: string;
+  name?: string;
+  wants?: string;
+}
+
+export interface CallPromise {
+  id: string;
+  what: string;
+  state: "made" | "open" | "unsure" | "undoing" | "undone" | "stays";
+}
+
+/** What the parts of a call have cost. */
+export interface CallCosts {
+  lookUpMicro: number;
+  lineMicro: number;
+  voiceMicro: number;
 }
 
 /** One call to a business. sheet is what POST /calls/{id}/sign takes, signed. Answers: CallAnswer. */
@@ -4543,7 +4654,16 @@ export interface CallCard {
   said?: string;
   seconds?: number;
   costMicro?: number;
+  costs?: CallCosts;
   again?: boolean;
+  way?: "out" | "in";
+  runId?: RunId;
+  live?: CallLive;
+  agreed?: CallAgreed[];
+  left?: string[];
+  caller?: CallCaller;
+  promises?: CallPromise[];
+  hasText?: boolean;
   stopped?: boolean;
 }
 
@@ -4578,8 +4698,29 @@ export interface CallClose {
   kind: "close";
 }
 
+/** For the bot alone, while it talks. The other side hears nothing of it, and it allows nothing that is not on the sheet. */
+export interface CallWhisper {
+  kind: "whisper";
+  text: string;
+}
+
+/** The telephone of the owner rings, and then they speak. In an app they take a call over on `WS /calls/{id}/sound`. */
+export interface CallTake {
+  kind: "take";
+}
+
+/** The owner is done, and the bot goes on. It knows what was said meanwhile. */
+export interface CallHandBack {
+  kind: "hand_back";
+}
+
+export interface CallUndo {
+  kind: "undo";
+  promise: string;
+}
+
 /** number: who calls and where the owner is reached. never: this number is not to be called again, for good. */
-export type CallAnswer = CallNumber | CallCode | CallOtherNumber | CallAgain | CallHangUp | CallNever | CallClose;
+export type CallAnswer = CallNumber | CallCode | CallOtherNumber | CallAgain | CallHangUp | CallWhisper | CallTake | CallHandBack | CallUndo | CallNever | CallClose;
 
 /** Why a file was meant. `picked_before`: the owner chose it for words like these. */
 export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before";
@@ -4642,6 +4783,152 @@ export interface FilesCard {
   waits?: boolean;
   chosen?: string;
   problem?: string;
+}
+
+/** after: the rev that the device has. */
+export interface CallTextQuery {
+  after?: number;
+}
+
+export interface CallText {
+  callId: ActionId;
+  rev: number;
+  lines: CallLine[];
+  more?: boolean;
+  isKept: boolean;
+  isOver: boolean;
+}
+
+export interface CallCalendar {
+  accountId: string;
+  label: string;
+}
+
+export interface PhoneLineView {
+  sheet: PhoneLineSheet;
+  state: "on" | "off" | "closed";
+  problem?: string;
+}
+
+export interface PhoneLineAccount {
+  accountId: string;
+  label: string;
+}
+
+export interface PhoneLineWish {
+  clientOpId: ClientOpId;
+  accountId: string;
+  number: string;
+  monthMicro: number;
+}
+
+export interface PhoneLineOffer {
+  sheet: PhoneLineSheet;
+}
+
+/** The page of calls: what is possible, and what the owner has chosen. */
+export interface CallsView {
+  canCall: boolean;
+  canAnswer: boolean;
+  keepsText: boolean;
+  takes: "app" | "phone";
+  opening: "plain" | "says_it";
+  line?: PhoneLineView;
+  voice: CallVoice;
+  lines: PhoneLineAccount[];
+  voices: CallVoice[];
+  answers: boolean;
+  sheet?: AnsweringSheet;
+  name?: string;
+  number?: string;
+  asked?: string;
+  problem?: string;
+  calendars: CallCalendar[];
+  spentMicro: number;
+}
+
+export type CallVoice = "gemini" | "grok" | "openai";
+
+export interface CallSoundBeat {
+  kind: "beat";
+}
+
+/** The owner speaks from here on, once `owner` answers it. */
+export interface CallSoundTake {
+  kind: "take";
+}
+
+/** The bot goes on. */
+export interface CallSoundGive {
+  kind: "give";
+}
+
+/** What the owner says: 16-bit samples, 16,000 a second, one channel, the lower byte first, up to a quarter of a second. */
+export interface CallSoundSaid {
+  kind: "sound";
+  n: number;
+  data: string;
+}
+
+export interface CallSoundHello {
+  kind: "hello";
+  speaks: boolean;
+}
+
+/** Whether this device speaks. */
+export interface CallSoundOwner {
+  kind: "owner";
+  speaks: boolean;
+}
+
+/** The frame after it has so many bytes of both sides, in the same form. */
+export interface CallSoundHeard {
+  kind: "sound";
+  bytes: number;
+}
+
+export interface CallSoundRefused {
+  kind: "refused";
+  message: string;
+}
+
+export interface CallSoundClosed {
+  kind: "closed";
+  reason: "over" | "gone" | "silent";
+}
+
+/** What a device says on WS /calls/{id}/sound. */
+export type CallSoundAsk = CallSoundBeat | CallSoundTake | CallSoundGive | CallSoundSaid;
+
+/** What the daemon says on WS /calls/{id}/sound. */
+export type CallSoundTell = CallSoundBeat | CallSoundHello | CallSoundOwner | CallSoundHeard | CallSoundRefused | CallSoundClosed;
+
+/** What is not named stays. */
+export interface CallsChoice {
+  clientOpId: ClientOpId;
+  keepText?: boolean;
+  takes?: "app" | "phone";
+  opening?: "plain" | "says_it";
+  voice?: CallVoice;
+}
+
+/** Where the owner is reached: name and number, and then the code that went there. */
+export interface CallsNumber {
+  clientOpId: ClientOpId;
+  name?: string;
+  number?: string;
+  code?: string;
+}
+
+export interface AnsweringWish {
+  clientOpId: ClientOpId;
+  minutes: number;
+  monthMicro: number;
+  appointments?: AnsweringTimes;
+}
+
+export interface AnsweringOffer {
+  sheet: AnsweringSheet;
 }
 
 /** A mutation that needs no more than its id. */
@@ -11686,6 +11973,7 @@ export type LiveFrame =
   | (LiveFields & { type: "message.delta"; payload: MessageDelta })
   | (LiveFields & { type: "state.changed"; payload: OwnerStateEntry })
   | (LiveFields & { type: "house.now"; payload: HouseNow })
+  | (LiveFields & { type: "call.now"; payload: CallNow })
   | (LiveFields & { type: "house.frame"; payload: HouseFrame })
   | (LiveFields & { type: "place.asked"; payload: PlaceAsked })
   | (LiveFields & { type: "notes.asked"; payload: NotesAsked })
@@ -11793,6 +12081,7 @@ export interface LiveEventPayloads {
   "message.delta": MessageDelta;
   "state.changed": OwnerStateEntry;
   "house.now": HouseNow;
+  "call.now": CallNow;
   "house.frame": HouseFrame;
   "place.asked": PlaceAsked;
   "notes.asked": NotesAsked;
@@ -11882,6 +12171,17 @@ export const ROUTES = {
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /errands": {"method":"GET","path":"/errands","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /calls": {"method":"GET","path":"/calls","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /calls/choice": {"method":"POST","path":"/calls/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/number": {"method":"POST","path":"/calls/number","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/line/offer": {"method":"POST","path":"/calls/line/offer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/line": {"method":"POST","path":"/calls/line","auth":"device","approvalKey":["phone_line"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /calls/line/off": {"method":"POST","path":"/calls/line/off","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/answering/offer": {"method":"POST","path":"/calls/answering/offer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /calls/answering": {"method":"POST","path":"/calls/answering","auth":"device","approvalKey":["answering"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /calls/answering/off": {"method":"POST","path":"/calls/answering/off","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "WS /calls/{id}/sound": {"method":"WS","path":"/calls/{id}/sound","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /calls/{id}/text": {"method":"GET","path":"/calls/{id}/text","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /calls/{id}/sign": {"method":"POST","path":"/calls/{id}/sign","auth":"device","approvalKey":["call"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /mandates": {"method":"GET","path":"/mandates","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /mandates/pending": {"method":"POST","path":"/mandates/pending","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

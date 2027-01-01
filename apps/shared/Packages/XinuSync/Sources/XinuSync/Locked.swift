@@ -368,12 +368,13 @@ extension Workspace {
 
 extension OwnerBody {
   /// What changes who may open or sign, takes data out or away for good, or shows a secret: the owner looks anew for each.
-  /// Confirming a home network also asks at the tap (R-464). Other signatures can use the look that opened the app.
+  /// Confirming a home network also asks at the tap (R-464), and so does what lets a bot speak for the owner on the
+  /// telephone from then on (R-697, R-698). Other signatures can use the look that opened the app.
   var needsNewLook: Bool {
     switch self {
     case .unlock, .lock, .pin, .device, .vaultSetup, .vaultChoice, .vaultDevice, .vaultRekey,
       .vaultShow, .export, .purge, .rollback, .restore, .hostedNotice, .retire, .codeSource,
-      .houseNetwork:
+      .houseNetwork, .phoneLine, .answering:
       true
     case .policy, .limit, .proposal, .automation, .resume, .folder, .resolve, .release, .mandate,
       .houseRemove, .houseNoHeat, .houseAct, .houseChoice, .houseCamera, .houseCameraSound,

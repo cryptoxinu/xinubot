@@ -1,4 +1,4 @@
-import type { CallOutcome, CallSheet, Labels, OwnerSigned } from '@xinu/proto';
+import type { CallOutcome, CallSheet, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
@@ -24,7 +24,10 @@ function callOf(r: Row): Call {
     ...{ id: String(r['action_id']), space: String(r['space']), bot: String(r['bot']) },
     ...{ runId: String(r['run_id']), threadId: String(r['thread_id']), state: r['state'] as CallState },
     ...{ epoch: Number(r['epoch']), request: parsed<Request>(r['request']) },
-    ...{ sheet: parsed<CallSheet>(r['sheet']), authority: parsed<OwnerSigned>(r['authority']) },
+    ...{
+      sheet: parsed<CallSheet>(r['sheet']),
+      authority: parsed<NonNullable<Call['authority']>>(r['authority']),
+    },
     looked: JSON.parse(String(r['looked'])) as Looked[],
     ...{ lookUps: Number(r['look_ups']), lookUpsMicro: Number(r['look_ups_micro']) },
     ...{ labels: JSON.parse(String(r['labels'])) as Labels, createdAt: Number(r['created_at']) },
@@ -71,7 +74,7 @@ export interface CallPatch {
   cardId?: string;
   request?: Request;
   sheet?: CallSheet | null;
-  authority?: OwnerSigned;
+  authority?: NonNullable<Call['authority']>;
   signedAt?: number;
   diallingAt?: number;
   serviceId?: string;
@@ -109,6 +112,11 @@ export const callsOfThread = (r: Reader, threadId: string, most: number): Call[]
     .all([threadId, most])
     .map(callOf);
 
+/** What a purge takes out. Whatever was still on its way to be written then stays away too. */
+const WORDS: ReadonlySet<keyof CallPatch> = new Set(['request', 'sheet', 'authority', 'looked', 'note']);
+const setOf = (k: keyof CallPatch): string =>
+  WORDS.has(k) ? `${COLUMN[k]} = iif(request = '{}', ${COLUMN[k]}, ?)` : `${COLUMN[k]} = ?`;
+
 /**
  * Takes a call from one state to the next, with what is known by then. Null when it is in none of the states that it is
  * taken from: whoever comes second changes nothing.
@@ -122,7 +130,7 @@ export function move(
   const set = Object.entries(patch) as [keyof CallPatch, unknown][];
   const { changes } = t
     .prepare(
-      `UPDATE calls SET state = ?, updated_at = ?${set.map(([k]) => `, ${COLUMN[k]} = ?`).join('')}
+      `UPDATE calls SET state = ?, updated_at = ?${set.map(([k]) => `, ${setOf(k)}`).join('')}
        WHERE action_id = ? AND state IN (SELECT value FROM json_each(?))`,
     )
     .run([to, now, ...set.map(([, v]) => valueOf(v)), id, JSON.stringify(from)]);

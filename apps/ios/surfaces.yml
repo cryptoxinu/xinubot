@@ -4,6 +4,8 @@
 # Else the app is as it is here without them: it finds no app group and offers none of this.
 targets:
   XinuPhone:
+    # What a button of a followed run does. The system runs it in the app, and the widgets name it.
+    sources: [Outside]
     settings:
       base:
         # Siri and Shortcuts find the app through its code, so that part of it is not compiled without this word.
@@ -67,7 +69,7 @@ targets:
   XinuWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets, HouseIntents]
+    sources: [Widgets, Outside, HouseIntents]
     dependencies:
       - package: XinuShared
       - package: Look

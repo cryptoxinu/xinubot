@@ -25,6 +25,7 @@ const WORDS = new Set([
 ]);
 const YES_OR_NO = 'whether the one owner did it, or something else did';
 const KEYS = 'the key of the one owner, and no name of anybody';
+const HANDOVER = 'whether the one owner is being called or has taken over the call';
 const JUDGED: Readonly<Record<string, string>> = {
   'table owner_pin': 'the verifier and retry limits for the one owner’s PIN',
   'table owner_attempts': 'what tried to act for the one owner and what came of it',
@@ -32,6 +33,8 @@ const JUDGED: Readonly<Record<string, string>> = {
   'column devices.is_owners': YES_OR_NO,
   'column devices.last_owner_act_at': 'when the one owner last did something there',
   'column approval_keys.owner': KEYS,
+  'column call_talks.owner': HANDOVER,
+  'column call_talks.owner_by': 'whether the one owner is speaking through the app or by phone',
   'column runs.lease_owner': 'the process that works on it',
   'column site_pace.person': 'the constant owner, so all bots and spaces share one limit at each site',
   'column contacts_sent.owner_send_at': 'when the one owner wrote there',
@@ -49,6 +52,7 @@ const JUDGED: Readonly<Record<string, string>> = {
   'type VaultItem.person': 'content: whom a card or a paper is made out to',
   'type VmLeft.ownerApps': 'how many apps the one owner has open',
   'type ComputerTake.owner': YES_OR_NO,
+  'type CallLive.owner': HANDOVER,
   'type TrackerPage.ownerOnly': YES_OR_NO,
   'type TextChat.ownerWrote': 'whether the one owner has written in that chat',
   'type ModelSignIn.userCode': 'the code that a vendor shows',
