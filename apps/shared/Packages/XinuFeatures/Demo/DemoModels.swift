@@ -352,13 +352,14 @@
       let id = "prp_resume_\(state.next())"
       let signIn = state.signIns.first { Self.resumes($0.id, body) }
       let words = "Goes on with \(signIn?.label ?? "")."
-      var change = FakeSettings.Waiting(id: id, diff: "+ \(words)", words: [words], spaces: [])
+      let diff = "+ \(words)"
+      var change = FakeSettings.Waiting(id: id, diff: diff, words: [words], spaces: [])
       change.version = daemon.assumeIsolated { $0.settings.policyVersion }
       daemon.assumeIsolated { [change] in $0.set { $0.waiting.append(change) } }
       state.resumed[id] = signIn?.id
       return .object([
-        "pendingId": .string(id), "diff": .string(change.diff),
-        "diffDigest": .string(sha256Hex(change.diff)),
+        "pendingId": .string(id), "diff": .string(diff),
+        "diffDigest": .string(sha256Hex(diff)),
         "policyVersion": .integer(Int64(change.version ?? 0)),
       ])
     }
