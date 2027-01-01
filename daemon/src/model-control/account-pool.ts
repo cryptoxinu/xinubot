@@ -5,8 +5,8 @@ import { ownerZone } from '../engine/zone.ts';
 import { givesTo } from '../models/entry.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { vendorName } from '../models/names.ts';
-import { EXTRA_USE_OPEN, type PlanDoor, planDoors, roomNow } from '../models/plan-door.ts';
-import { type SwitchMode, canSwitch } from '../models/switch-policy.ts';
+import { EXTRA_USE_OPEN, type PlanDoor, endOf, planDoors, roomNow } from '../models/plan-door.ts';
+import { type SwitchMode, canSwitch, switchPolicy } from '../models/switch-policy.ts';
 import type {
   ContextPolicy,
   ModelControl,
@@ -283,18 +283,33 @@ export class AccountPool implements AccountPoolPort {
         const first = firstPlans[own.runtime];
         const lead =
           first === undefined || first.at <= chosenAt ? [] : may.filter((x) => x.p.profile === first.account);
-        const rest = this.#takesOver(switching, own.runtime)
-          ? this.#byRoom(
-              may.filter((x) => !lead.includes(x)),
-              now,
-            )
-          : [];
+        const others = this.#byRoom(
+          may.filter((x) => !lead.includes(x)),
+          now,
+        );
+        const rest = this.#takingOver(switching, [...lead.map((x) => x.p), own], others);
         return [...lead.map((x) => x.ref), ref, ...rest.map((x) => x.ref)];
       }),
     );
   }
-  #takesOver = (mode: SwitchMode, runtime: PlanRuntime): boolean =>
-    mode === 'automatic' && canSwitch(runtime);
+  /**
+   * Those that may take over by themselves. Nobody knows yet why the ones before them will be left, so each has to be
+   * known as another login than all of these, whether that is for a limit or because one cannot be reached.
+   */
+  #takingOver<T extends { p: ProfileState }>(
+    mode: SwitchMode,
+    before: readonly ProfileState[],
+    others: readonly T[],
+  ): T[] {
+    const isOpen = (from: ProfileState, to: ProfileState): boolean =>
+      (['limit', 'unavailable'] as const).every(
+        (why) => switchPolicy(endOf(from), endOf(to), why, mode).policy === 'automatic',
+      );
+    return others.reduce<T[]>(
+      (all, x) => ([...before, ...all.map((y) => y.p)].every((p) => isOpen(p, x.p)) ? [...all, x] : all),
+      [],
+    );
+  }
 
   /** Of these one is full: an account of the same company with room that only the owner can switch to. */
   instead(r: Reader, skipped: readonly Skipped[], policy: ContextPolicy): string | null {
@@ -309,6 +324,7 @@ export class AccountPool implements AccountPoolPort {
         const at = { ...ref, provider: p.provider, profile: p.profile };
         return (
           isSibling(p, own) &&
+          switchPolicy(endOf(own), endOf(p), 'unavailable').policy !== 'not_allowed' &&
           this.#offers(control, p, ref.model) &&
           control.choices([at], policy)[0]?.skipped === undefined &&
           USABLE.has(this.#standing(p, now).status)

@@ -102,6 +102,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
         (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
         () => isOffered(h, 'local_model'),
         isHealthOn,
+        profiles.isSecondPlan,
       );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');

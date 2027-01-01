@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ErrorBody, JsonObject } from '@xinu/proto';
-import { forgetAccount } from '../../src/runtime/claude-plan/billing.ts';
+import { forgetAccount, rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { readRun } from '../../src/engine/rows.ts';
 import { until } from '../support/engine-start.ts';
@@ -24,16 +24,17 @@ import {
   limitFrames,
   limited,
   planAccounts,
+  slugOf,
   stateOf,
   switching,
   toldIn,
   useFirst,
 } from '../support/plan-accounts.ts';
-import { answers, callsTool, resultOk, say } from '../support/plan-daemon.ts';
+import { type Step, answers, callsTool, resultOk, say } from '../support/plan-daemon.ts';
 import { type SignIn, accountId } from '../support/sign-in.ts';
 import { notMe, pairAtHost, posting, told } from '../support/strangers.ts';
 import { fixed, main, says, second } from '../support/two-models.ts';
-import { fakeTool } from '../support/tool-start.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
 
 const pool = (d: PlanAccounts) => d.host.port('accountPool');
 const states = (d: PlanAccounts): Record<string, string> =>
@@ -294,13 +295,17 @@ test('accounts.acted: after a tool has run the turn is not begun again with anot
   assert.deepEqual(d.asked(), [PERSONAL], 'what has acted goes on where it is');
 });
 
-test('accounts.sent_once: what was sent outside before the limit is not sent again by the other account', async (t) => {
+/** The run waits for a limit, and not for the owner's yes. */
+const waitsForLimit = (d: PlanAccounts, run: string): boolean =>
+  d.rows("SELECT id FROM runs WHERE id = ? AND state = 'needs_owner' AND needs = 'limit'", run).length === 1;
+
+test('accounts.sent_once: after something was sent outside the turn stays with its account, and it is sent once', async (t) => {
   const post = posting();
   const d = await planAccounts(
     t,
     {
-      [PERSONAL]: [callsTool('post', 'send', { text: 'hi' }), limited()],
-      [BACKUP]: [answers('It is sent.')],
+      [PERSONAL]: [callsTool('post', 'send', { text: 'hi' }), limited(), answers('It is sent.')],
+      [BACKUP]: [answers('From Backup.')],
     },
     { tools: [post] },
   );
@@ -308,16 +313,108 @@ test('accounts.sent_once: what was sent outside before the limit is not sent aga
   const { run, state } = await asks(d, 'Tell them.');
   assert.equal(state, 'needs_owner');
   assert.equal(post.ran.length, 0, 'nothing runs before the yes');
+  // What was approved runs before the model is asked again, and then its account is at its limit.
   await d.approve();
-  await until('the other account has gone on', () => d.asked().includes(BACKUP), 20_000);
+  await until('it has come to rest at the limit', () => waitsForLimit(d, run) || d.asked().includes(BACKUP));
+  assert.equal(post.ran.length, 1);
+  assert.ok(!d.asked().includes(BACKUP), 'the other account does not take over what has acted');
+
+  await d.waited(HOUR + MINUTE);
   await until('the run has ended', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.ok(!d.asked().includes(BACKUP));
   assert.equal(post.ran.length, 1, 'the effect is there once');
   assert.deepEqual(
     d.rows('SELECT state FROM actions').map((a) => a['state']),
     ['confirmed'],
   );
-  const session = d.probe.sessions.find((s) => s.opts.env['CLAUDE_CONFIG_DIR'] === d.folderOf(BACKUP));
-  assert.match(JSON.stringify(session?.pushed), /post/, 'it was told what is done already');
+  assert.match(saidIn(d, run).join('\n'), /It is sent\./);
+});
+
+/** As many calls as make work long, and then the limit of its account (LN-29). */
+const MANY = 12;
+const readsMany =
+  (ms: number): Step =>
+  async (opts) => {
+    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'desk');
+    for (let n = 0; n < MANY; n++) await def?.handler({ operation: 'read', args: { n } });
+    return limitFrames(Date.now() + ms);
+  };
+const reading = () => fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+
+test('accounts.long: long work that has acted stays with its account too, and moves only when the owner says so', async (t) => {
+  const desk = reading();
+  const d = await planAccounts(
+    t,
+    { [PERSONAL]: [readsMany(HOUR)], [BACKUP]: [answers('All twelve are read.')] },
+    { tools: [desk] },
+  );
+  await switching(d, 'automatic');
+  const { run, state } = await asks(d, 'Read all twelve.');
+  assert.equal(state, 'needs_owner', d.lines.slice(-12).join(''));
+  assert.equal(desk.ran.length, MANY);
+  assert.deepEqual(d.asked(), [PERSONAL], 'the other account does not take over what has acted');
+  assert.ok(waitsForLimit(d, run));
+
+  await d.waited(MINUTE);
+  await useFirst(d, BACKUP);
+  await until('it has gone on where the owner has put it', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP]);
+  assert.equal(desk.ran.length, MANY, 'nothing was done twice');
+  assert.match(saidIn(d, run).join('\n'), /All twelve are read\./);
+});
+
+test('accounts.stays: what has acted at the second account does not go back to the first one when that is free again', async (t) => {
+  const desk = reading();
+  const d = await planAccounts(
+    t,
+    {
+      [PERSONAL]: [limited(HOUR), answers('From Personal.')],
+      [BACKUP]: [readsMany(3 * HOUR), answers('From Backup.')],
+    },
+    { tools: [desk] },
+  );
+  await switching(d, 'automatic');
+  const { run, state } = await asks(d, 'Read all twelve.');
+  assert.equal(state, 'needs_owner', d.lines.slice(-12).join(''));
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP], 'before anything was done it could still move');
+  await d.waited(HOUR + MINUTE);
+  assert.equal(states(d)['Claude Personal'], 'available');
+  assert.equal(stateOf(d, run), 'needs_owner');
+  await d.waited(2 * HOUR);
+  await until('its own account is back', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP, BACKUP]);
+  assert.equal(desk.ran.length, MANY);
+});
+
+test('accounts.unknown: nobody takes over by themselves while it is not known that they are somebody else', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')] });
+  await switching(d, 'automatic');
+  const isAt = (account: string, who: { email?: string; organization: string }): void =>
+    d.store.tx((tx) => rememberAccount(tx, account, who, d.host.clock.now()));
+  const named = (account: string) => ({ email: `${slugOf(account)}@example.test`, organization: 'Acme' });
+  // Its program names the organisation alone, and no address.
+  const unnamed = { organization: 'Acme' };
+  const paused = (is: number): void =>
+    d.store.tx((tx) => void tx.prepare('UPDATE accounts SET paused = ? WHERE id = ?').run([is, PERSONAL]));
+  /** Asked with the first account named, and that one cannot answer. `nobody`: what is said then. */
+  const check = (when: string, nobody: string): void => {
+    assert.equal(picked(d, PERSONAL), BACKUP, `${when}, two logins that are known`);
+    isAt(BACKUP, unnamed);
+    assert.equal(picked(d, PERSONAL), nobody, `${when}, who is at the next one is not known`);
+    isAt(BACKUP, named(PERSONAL));
+    assert.equal(picked(d, PERSONAL), nobody, `${when}, the same login twice`);
+    isAt(BACKUP, named(BACKUP));
+    isAt(PERSONAL, unnamed);
+    assert.equal(picked(d, PERSONAL), nobody, `${when}, who was at the first one is not known`);
+    isAt(PERSONAL, named(PERSONAL));
+    assert.equal(picked(d, PERSONAL), BACKUP, `${when}, both are known again`);
+  };
+  paused(1);
+  check('out of reach', 'unusable');
+  paused(0);
+  d.fills(PERSONAL, d.host.clock.now() + HOUR);
+  check('at its limit', 'limit');
+  assert.deepEqual(d.asked(), []);
 });
 
 test('accounts.leave: work that nobody attends takes the other account only with a leave for that one (R-637)', async (t) => {

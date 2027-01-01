@@ -29,6 +29,9 @@ export function switchMode(r: Reader): SwitchMode {
   return row?.['switching'] === 'automatic' ? 'automatic' : 'manual';
 }
 
+/** Why a second plan is not asked at a company that allows one (R-714). */
+export const ONE_PLAN_ALONE = 'its company allows one plan, and no move between two';
+
 /**
  * Whether two sign-ins draw on one limit. Where the owner did not name the limits of both, those of one provider do: two
  * keys of one organisation are no more room than one.
@@ -42,12 +45,16 @@ export const sharesAllowance = (
 /** Two plans of which something says that they are one: the name that the owner gave their limit, or who is signed in. */
 const isOnePlan = (a: SwitchEnd, b: SwitchEnd): boolean =>
   (a.allowance != null && a.allowance === b.allowance) || (a.account != null && a.account === b.account);
+/** Somebody is known to be signed in at each, and they are two. What nobody knows is no proof of it. */
+const areTwoLogins = (a: SwitchEnd, b: SwitchEnd): boolean =>
+  a.account != null && b.account != null && a.account !== b.account;
 
 /**
  * A limit is not gone around: never with a sign-in that draws on the same one, and with another plan of the same company
  * only where the owner has chosen `automatic` for that, knowing what its terms say (R-148). An outage is no limit, so
- * another key may take over; from one plan to another the owner is asked, unless they chose `automatic`. Which sign-in is
- * used first is a setting, and no hop. Whether a space may use the next one is asked elsewhere, whatever this says.
+ * another key may take over; from one plan to another the owner is asked, unless they chose `automatic`. For either reason
+ * `automatic` goes only to a plan that is known to be of another login. Which sign-in is used first is a setting, and no
+ * hop. Whether a space may use the next one is asked elsewhere, whatever this says.
  */
 export function switchPolicy(
   from: SwitchEnd,
@@ -57,19 +64,23 @@ export function switchPolicy(
 ): SwitchDecision {
   const plans = from.kind === 'plan_login' && to.kind === 'plan_login' && from.runtime === to.runtime;
   if (plans) {
-    const isOpen = mode === 'automatic' && to.runtime !== undefined && canSwitch(to.runtime);
-    if (why === 'unavailable')
-      return isOpen
-        ? { policy: 'automatic' }
-        : { policy: 'one_tap', reason: 'going from one plan of a vendor to another needs your word' };
+    if (to.runtime === undefined || !canSwitch(to.runtime))
+      return { policy: 'not_allowed', reason: ONE_PLAN_ALONE };
     if (isOnePlan(from, to))
-      return { policy: 'not_allowed', reason: 'it is the same account, whose limit is reached' };
-    return isOpen
-      ? { policy: 'automatic' }
-      : {
+      return {
+        policy: 'not_allowed',
+        reason: why === 'limit' ? 'it is the same account, whose limit is reached' : 'it is the same account',
+      };
+    if (mode === 'automatic')
+      return areTwoLogins(from, to)
+        ? { policy: 'automatic' }
+        : { policy: 'not_allowed', reason: 'nobody knows whether it is another account' };
+    return why === 'limit'
+      ? {
           policy: 'not_allowed',
           reason: 'a limit that is reached is no reason to use another plan of the same vendor',
-        };
+        }
+      : { policy: 'one_tap', reason: 'going from one plan of a vendor to another needs your word' };
   }
   if (why === 'limit' && sharesAllowance(from, to))
     return { policy: 'not_allowed', reason: 'it draws on the same limit, which is reached' };

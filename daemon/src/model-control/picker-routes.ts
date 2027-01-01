@@ -71,7 +71,7 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
     },
     handle: (t, _, c, looked) =>
       ok({
-        ...{ signIns: signIns.list(t, c.deviceId, looked as Looked), doors: signIns.doors() },
+        ...{ signIns: signIns.list(t, c.deviceId, looked as Looked), doors: signIns.doors(t) },
         accounts: signIns.accounts(t),
       }),
   });

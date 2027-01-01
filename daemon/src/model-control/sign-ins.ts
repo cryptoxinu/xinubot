@@ -162,17 +162,19 @@ export class SignIns {
         if (one === undefined) return [];
         const { runtime } = one;
         const vendor = this.#o.facts().vendorOf(one.id)?.id;
+        const maySwitch = runtime !== null && canSwitch(runtime);
+        // Where one plan is all that there may be, there is no way to another.
+        const isOnly = runtime !== null && !maySwitch;
         const door = ways.find((w) =>
           runtime === null
             ? w.runtime === undefined && w.vendor?.id !== undefined && w.vendor.id === vendor
             : w.runtime === runtime,
         )?.id;
-        const maySwitch = runtime !== null && canSwitch(runtime);
         return [
           {
             ...{ name: one.company, accounts: all.map((a) => a.id), maySwitch },
-            ...(door === undefined ? {} : { door }),
-            ...(runtime === null || maySwitch ? {} : { not: ONE_PLAN }),
+            ...(door === undefined || isOnly ? {} : { door }),
+            ...(isOnly ? { not: ONE_PLAN } : {}),
           },
         ];
       }),
@@ -391,13 +393,18 @@ export class SignIns {
     });
   }
 
-  doors = (): ModelDoor[] =>
-    this.#ways().map(({ id, name, asks, address }) => ({
-      id,
-      name,
-      asks,
-      ...(address === undefined ? {} : { address }),
-    }));
+  /** The ways that lead somewhere: not one to a second plan where there may be one, but the way on with what was begun. */
+  doors = (r: Reader): ModelDoor[] =>
+    this.#ways()
+      .filter(
+        ({ runtime }) =>
+          this.#onlyPlan(r, runtime) === undefined ||
+          (runtime !== undefined && this.#begun(r, runtime, '') !== undefined),
+      )
+      .map(({ id, name, asks, address }) => ({
+        ...{ id, name, asks },
+        ...(address === undefined ? {} : { address }),
+      }));
   #ways(): Way[] {
     const vendors = this.#o.facts().vendors();
     const ofVendors = vendors.flatMap((vendor): Way[] => {
@@ -449,6 +456,12 @@ export class SignIns {
       });
     const begun = way.runtime === undefined ? undefined : this.#begun(t, way.runtime, label);
     if (begun !== undefined) return begun;
+    const only = this.#onlyPlan(t, way.runtime);
+    if (only !== undefined)
+      throw new XinuError(
+        'conflict',
+        `Google allows one plan here, and ${only.label} is it. Sign in there, or take it away first.`,
+      );
     const provider =
       way.runtime === undefined ? this.#keyed(t, way, q, label) : this.#plan(t, way, way.runtime);
     const needsKey = way.runtime === undefined && q.withoutKey !== true;
@@ -497,6 +510,9 @@ export class SignIns {
       ? (p.socket ?? new URL(p.baseUrl).host)
       : undefined;
   }
+  /** Of a company that allows one plan (R-714): the one that is there, also while it is paused or signed out. */
+  #onlyPlan = (r: Reader, runtime: PlanRuntime | undefined): Row | undefined =>
+    runtime === undefined || canSwitch(runtime) ? undefined : rowsOf(r).find((x) => x.runtime === runtime);
   #begun(r: Reader, runtime: PlanRuntime, label: string): string | undefined {
     const door = planDoors.get(runtime);
     return rowsOf(r).find(

@@ -1,4 +1,5 @@
 import { Registry } from '../registry.ts';
+import type { SwitchEnd } from './switch-policy.ts';
 import type { Effort, PlanRuntime } from './types.ts';
 
 /** Where the owner's sign-in at a vendor's program stands. */
@@ -111,6 +112,9 @@ export function roomNow(door: Pick<PlanDoor, 'room'>, profile: string, now: numb
 }
 export const accountAt = (runtime: PlanRuntime, profile: string): string | null =>
   planDoors.get(runtime)?.account?.(profile) ?? null;
+/** A sign-in as the rule for switching looks at it: of a plan with who is signed in there. */
+export const endOf = (p: SwitchEnd & { profile: string }): SwitchEnd =>
+  p.runtime === undefined ? p : { ...p, account: accountAt(p.runtime, p.profile) };
 
 /** In `wire` only. Without a door a plan can be set up in the settings alone, and Automatic does not use it. */
 export function registerPlanDoor(door: PlanDoor): void {

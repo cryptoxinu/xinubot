@@ -1501,12 +1501,20 @@ the owner turns it on. Nobody hops to a profile that shares the same allowance, 
   it counts more.
 - **`Automatic`:** at a limit, or when a plan cannot be reached, the same model goes on at another plan of the same vendor,
   the one with the most room first and then in the owner's order. Each turn asks anew, so the first one comes back once its
-  time of reset has passed. Claude and ChatGPT only: Google's terms allow one plan and no move between two (R-714).
+  time of reset has passed. Claude and ChatGPT only: Google's terms allow one plan and no move between two (R-714). So no
+  second one is made, and one that a restore brings is not asked while the first is there, paused or not.
+- **Two logins that are known to be two.** `Automatic` goes only to a plan whose login its program has named, from one
+  whose login is known as well, and only when they differ. Two sign-ins with one login, or with one named limit, are one
+  account. That holds at a limit and for a plan that cannot be reached alike. What is not known is taken for the same.
 - **What neither setting lifts:** the next plan must be allowed by signature for that space, which on the computer of
   another person means the person's own (R-248). It must carry the signed word that nothing is paid beside it. It is never a
   key that is paid by use: that stands in the owner's list or is not asked. It is signed in, not paused, and its program is
   in place (R-714). It has one turn at a time, and work that nobody began needs a signed leave for that very plan (R-637).
   And it takes over only between turns, or in a turn of which nothing was shown and no tool has run.
+- **What has acted stays with its account.** Once a tool of a run has begun, in a turn of the model or because the owner
+  has approved it, the run goes on with the plan that it was at and waits for its time of reset, however long it is and
+  after any restart. Only the owner moves it, with a choice that they make after that. The owner's next model at another
+  company, or a key that they have listed, goes on with long work as before (LN-29): that is no change of account.
 - When nothing in the owner's list can answer and all of it are plans of one vendor at their limits, nothing is tried in
   their place. The owner reads one sentence that names the one that is back first, and the run waits for that time.
 
@@ -1521,7 +1529,7 @@ The matrix returns one of three results for a hop, and turns on *why* the curren
   when the owner set the order up so.
 - An **outage** (the vendor is down): ordinary availability failover, kept apart from limit avoidance. A hop to a
   different allowance is automatic; a hop to another of the owner's subscription accounts of the same vendor is at most
-  a one-tap card, never silent, and automatic under `Automatic`.
+  a one-tap card, never silent, and automatic under `Automatic` where the two are known to be two logins.
 
 Choosing which account a bot uses is a **setting** the owner makes on the Models screen, applied at the next turn. Under
 `Manual` the sentence about a limit names another plan that still has room, and that page.

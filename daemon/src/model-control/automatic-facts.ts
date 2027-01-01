@@ -5,9 +5,9 @@ import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
-import { accountAt, planDoors, roomNow } from '../models/plan-door.ts';
-import { type SwitchEnd, switchPolicy } from '../models/switch-policy.ts';
-import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
+import { endOf, planDoors, roomNow } from '../models/plan-door.ts';
+import { type SwitchReason, switchPolicy } from '../models/switch-policy.ts';
+import type { ContextPolicy, ModelControl, ModelRef, ProfileState } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import { itemsInForce, runLimit } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
@@ -195,20 +195,26 @@ export function candidatesOf(
   const free = open.filter((x) => x.out === null).map((x) => x.k.ref);
   const barred = control.choices([...held, ...free], policy).filter((c) => c.skipped?.why === 'limit');
   const ends = control.profiles();
-  const endOf = (ref: ModelRef): SwitchEnd | undefined => {
-    const end = ends.find((p) => p.profile === ref.profile);
-    return end?.runtime === undefined ? end : { ...end, account: accountAt(end.runtime, end.profile) };
-  };
-  const fullPlans = open.flatMap(({ k, out }) => (k.isPlan && out?.why === 'quota' ? [endOf(k.ref)] : []));
-  const goesAround = (ref: ModelRef): Out | null => {
-    const to = endOf(ref);
-    const isBarred = fullPlans.some(
-      (p) =>
-        p !== undefined &&
-        to !== undefined &&
-        switchPolicy(p, to, 'limit', bounds.switching).policy !== 'automatic',
+  const plansOut = (...whys: Out['why'][]): ProfileState[] =>
+    open.flatMap(({ k, out }) =>
+      k.isPlan && out !== null && whys.includes(out.why)
+        ? ends.filter((p) => p.profile === k.ref.profile)
+        : [],
     );
-    return isBarred ? { why: 'limit', detail: 'it draws on a limit that is reached' } : null;
+  const fullPlans = plansOut('quota');
+  // One that is out for another reason is followed by its like only where the owner lets Xinu Bot switch by itself, and
+  // then by the same rule. With Manual the order of the owner stands.
+  const awayPlans = bounds.switching === 'automatic' ? plansOut('auth', 'cooling') : [];
+  const goesAround = (ref: ModelRef): Out | null => {
+    const to = ends.find((p) => p.profile === ref.profile);
+    if (to === undefined) return null;
+    const mayFollow = (p: ProfileState, why: SwitchReason): boolean =>
+      switchPolicy(endOf(p), endOf(to), why, bounds.switching).policy === 'automatic';
+    if (fullPlans.some((p) => !mayFollow(p, 'limit')))
+      return { why: 'limit', detail: 'it draws on a limit that is reached' };
+    return awayPlans.some((p) => p.profile !== to.profile && !mayFollow(p, 'unavailable'))
+      ? { why: 'policy', detail: 'nobody knows that it is another account than the one that is out' }
+      : null;
   };
   const since = new Map(
     itemsInForce(r, 'provider_entry')

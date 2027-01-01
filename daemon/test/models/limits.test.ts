@@ -28,6 +28,8 @@ test('limits.table: what R-148 says of each hop, at a limit and when the vendor 
     ['two plans', plan('claude'), plan('claude'), 'not_allowed', 'one_tap'],
     ['two plans with names', plan('claude', 'a'), plan('claude', 'b'), 'not_allowed', 'one_tap'],
     ['two plans under two slugs', plan('claude', 'a'), plan('claude-two', 'b'), 'not_allowed', 'one_tap'],
+    ['two plans of two logins', as(plan('a'), 'x'), as(plan('b'), 'y'), 'not_allowed', 'one_tap'],
+    ['two plans of one login', as(plan('a'), 'x'), as(plan('b'), 'x'), 'not_allowed', 'not_allowed'],
     ['a plan and a key', plan('claude'), key('one'), 'automatic', 'automatic'],
   ];
   for (const [name, from, to, limit, out] of rows) {
@@ -45,12 +47,20 @@ test('limits.automatic: the word of the owner opens the way between two accounts
     (slug: string) => plan(slug, null, 'antigravity'),
   ];
   const rows: [string, SwitchEnd, SwitchEnd, string, string][] = [
-    ['two Claude plans', plan('a'), plan('b'), 'automatic', 'automatic'],
-    ['two ChatGPT plans', codex('a'), codex('b'), 'automatic', 'automatic'],
-    ['two of two logins', as(plan('a'), 'x'), as(plan('b'), 'y'), 'automatic', 'automatic'],
-    ['one login twice', as(plan('a'), 'x'), as(plan('b'), 'x'), 'not_allowed', 'automatic'],
-    ['one named limit', plan('a', 'mine'), plan('b', 'mine'), 'not_allowed', 'automatic'],
-    ['two Google plans (R-714)', google('a'), google('b'), 'not_allowed', 'one_tap'],
+    ['two Claude plans', as(plan('a'), 'x'), as(plan('b'), 'y'), 'automatic', 'automatic'],
+    ['two ChatGPT plans', as(codex('a'), 'x'), as(codex('b'), 'y'), 'automatic', 'automatic'],
+    ['one login twice', as(plan('a'), 'x'), as(plan('b'), 'x'), 'not_allowed', 'not_allowed'],
+    ['nobody knows who is at the first', plan('a'), as(plan('b'), 'y'), 'not_allowed', 'not_allowed'],
+    ['nobody knows who is at the next', as(plan('a'), 'x'), plan('b'), 'not_allowed', 'not_allowed'],
+    ['nobody knows who is at either', plan('a'), plan('b'), 'not_allowed', 'not_allowed'],
+    [
+      'two logins with one named limit',
+      as(plan('a', 'mine'), 'x'),
+      as(plan('b', 'mine'), 'y'),
+      'not_allowed',
+      'not_allowed',
+    ],
+    ['two Google plans (R-714)', as(google('a'), 'x'), as(google('b'), 'y'), 'not_allowed', 'not_allowed'],
     ['two keys, nothing said of their limits', key('one'), key('one'), 'not_allowed', 'automatic'],
     ['two keys of one limit', key('one', 'team'), key('one', 'team'), 'not_allowed', 'automatic'],
   ];

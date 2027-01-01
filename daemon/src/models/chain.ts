@@ -5,12 +5,12 @@ import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
 import { modelName } from './names.ts';
-import { EXTRA_USE_OPEN, NOT_IN_PLAN, accountAt, planDoors } from './plan-door.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN, endOf, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
 import type { EndpointProfile, PlanProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
-import { type SwitchEnd, type SwitchMode, switchPolicy } from './switch-policy.ts';
+import { type SwitchMode, switchPolicy } from './switch-policy.ts';
 import {
   type Choice,
   type ContentBlock,
@@ -87,9 +87,6 @@ interface ChainOptions {
   /** What the owner chose for several plans of one company, as it is now. */
   switching: () => SwitchMode;
 }
-/** A sign-in as the rule for switching looks at it. */
-const endOf = (p: Profile): SwitchEnd =>
-  p.kind === 'plan_login' ? { ...p, account: accountAt(p.runtime, p.profile) } : p;
 
 export class Chain {
   readonly #o: ChainOptions;
