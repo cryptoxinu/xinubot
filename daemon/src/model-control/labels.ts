@@ -39,8 +39,10 @@ export function nameOf(ref: ModelRef, names: ReadonlyMap<string, string>, other?
   return signIn === undefined ? ref.model : `${ref.model} (${signIn})`;
 }
 
+/** What stays so until somebody does something, unlike a limit that ends by itself. */
+export const LASTING: readonly Skipped['why'][] = ['policy', 'paused', 'auth', 'price', 'model'];
 /** Why a model did not answer, behind its name. */
-const REASONS: Readonly<Record<Skipped['why'], string>> = {
+export const REASONS: Readonly<Record<Skipped['why'], string>> = {
   policy: 'may not see what is in this talk',
   paused: 'is paused',
   auth: 'needs a new sign-in',

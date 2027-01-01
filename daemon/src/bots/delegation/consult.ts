@@ -63,7 +63,7 @@ export class Consult {
     });
     if (before === null) return wordsOnly(a);
     const { about, forOrder, ...of } = before;
-    await requireModel(p, { role: 'talk', bot: a.bot, ...of });
+    await requireModel(p, { role: 'talk', bot: a.bot, ...of, from: ctx });
     return p.telling.asks({ bot: a.bot, space: ctx.space }, textOf(a), { about, forOrder });
   }
   #saying(a: ConsultArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
@@ -80,7 +80,7 @@ export class Consult {
       this.#check(r, a, run.bot, run.space);
       return { labels: labelsOfCaller(r, run), space: run.space };
     });
-    await requireModel(p, { role: 'talk', bot: a.bot, ...before });
+    await requireModel(p, { role: 'talk', bot: a.bot, ...before, from: ctx });
     return ctx.commit((t) => {
       const run = callerOf(t, ctx);
       requireTop(run);

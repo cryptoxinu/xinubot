@@ -41,6 +41,7 @@ struct BotEditPage: View {
               most
               texts
               if let model = editor.model { thinks(model) }
+              if let agent = editor.agent { works(with: agent) }
               QuietAction(to: Text("What it may do"), id: "bot.edit.rules") { go(.rules(bot)) }
               HistoryLink(path: HomePath.bot(bot), go: go)
               BotLeave(editor: editor, isLive: workspace.link.isLive) {
@@ -156,6 +157,15 @@ struct BotEditPage: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.l).ground(.card)
     .accessibilityElement(children: .contain).accessibilityIdentifier("bot.edit.model")
+  }
+
+  private func works(with agent: AgentWish) -> some View {
+    VStack(alignment: .leading, spacing: Space.s) {
+      heading("Its agent")
+      AgentPicks(wish: agent, models: editor.models) { new in Task { await editor.take(new) } }
+        .disabled(editor.isBusy || !workspace.link.isLive)
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("bot.edit.agent")
   }
 }
 

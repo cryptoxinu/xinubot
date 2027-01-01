@@ -118,9 +118,9 @@ export class Guests {
         ? [{ why: `${name} is put away, so it cannot come into this talk. Bring it back first.` }]
         : [{ why: `${name} does not work in this space, so it cannot come into this talk.` }];
     });
-    return called.length <= MOST.atOnce
+    return called.length <= MOST.guests
       ? called
-      : [{ why: `At most ${MOST.atOnce} bots can come into a talk at once. Call the others afterwards.` }];
+      : [{ why: `At most ${MOST.guests} bots can come into a talk at once. Call the others afterwards.` }];
   }
 
   #files = (r: Reader, m: FirstMessage, bot: string): Lent[] =>
@@ -131,7 +131,9 @@ export class Guests {
     if ('why' in c) return c;
     try {
       const all = c.getsFile ? unionLabels(labels, FILE) : labels;
-      await requireModel(this.#p, { role: 'talk', bot: c.bot.slug, space, labels: all });
+      await requireModel(this.#p, {
+        ...{ role: 'talk', bot: c.bot.slug, space, labels: all, from: m },
+      });
       return c;
     } catch (e) {
       if (!(e instanceof XinuError) || e.code !== 'provider_not_allowed') throw e;
@@ -162,7 +164,7 @@ export class Guests {
     const name = nameOfBot(p, t, bot);
     requireRoom(t, run);
     // There is nobody else to pay for: the bot of the talk does nothing for this message.
-    const budgetMicro = Math.floor(p.linked().left(t, run.id) / MOST.atOnce);
+    const budgetMicro = Math.floor(p.linked().left(t, run.id) / MOST.guests);
     if (budgetMicro <= 0) return `There is no money left for this, so ${name} was not called.`;
     this.#enters(t, m, run, { bot, budgetMicro, beside: false });
     return null;

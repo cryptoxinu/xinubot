@@ -15,6 +15,7 @@ public struct Maker: View {
     public var name = ""
     public var job = ""
     public var spaces: [Slug] = ["personal"]
+    var agent = AgentWish()
 
     public init() {}
     var look: BotFace {
@@ -37,6 +38,8 @@ public struct Maker: View {
   private let isBusy: Bool
   private let isLive: Bool
   private let workspace: Workspace?
+  /// The agents to pick from. Nil where none can be told.
+  private let models: ModelPickerAnswer?
   @State private var choice = BotPictureChoice()
   private let startsWithName: Bool
   private let close: () -> Void
@@ -62,7 +65,8 @@ public struct Maker: View {
 
   init(
     _ wish: Wish, isNaming: Bool, role: String?, suggestions: [String], problem: Problem?,
-    isBusy: Bool, isLive: Bool, workspace: Workspace? = nil, close: @escaping () -> Void,
+    isBusy: Bool, isLive: Bool, workspace: Workspace? = nil, models: ModelPickerAnswer? = nil,
+    close: @escaping () -> Void,
     make: @escaping (Wish) -> Void
   ) {
     _wish = State(initialValue: wish)
@@ -74,6 +78,7 @@ public struct Maker: View {
     self.isBusy = isBusy
     self.isLive = isLive
     self.workspace = workspace
+    self.models = models
     self.close = close
     self.make = make
   }
@@ -176,6 +181,10 @@ public struct Maker: View {
         .padding(.horizontal, Space.page).padding(.top, Space.tight)
         if !suggestions.isEmpty { ideas }
         place
+        if let models, !models.agents.isEmpty {
+          AgentPicks(wish: wish.agent, models: models) { wish.agent = $0 }
+            .padding(.horizontal, Space.page).padding(.top, Space.m)
+        }
         if textSize.isAccessibilitySize { foot.padding(.top, Space.l) }
       }
       .foregroundStyle(Tint.ink)

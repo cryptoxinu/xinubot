@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, ModelPickerAnswer } from '@xinu/proto';
+import type { ScriptError, Turn } from '../support/scripted-provider/script.ts';
+import { accountId } from '../support/sign-in.ts';
+import { letIn, notMe } from '../support/strangers.ts';
+import { ITS_ID, picker, threeModels } from '../support/three-models.ts';
+import { MAKES_ADA, fixed, lines, madeAda, main, refused, sign, threadOf } from '../support/two-models.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+
+// A bot that the owner keeps to one agent (R-736). `main` of `fake` is what the space is set up with, and the three
+// models of `other` are another sign-in, which the space may use too.
+
+const ITS_OTHER = accountId('');
+const PLAIN = { profile: ITS_ID, provider: 'other', model: 'plain-1' };
+const by = (model: string): Turn => ({ expect: { model }, events: [{ text: 'Here.' }, { stop: 'end' }] });
+const out = (model: string, error: ScriptError): Turn => ({ expect: { model }, events: [{ error }] });
+
+const keep = (d: WholeDaemon, bot: string, more: JsonObject): Promise<JsonObject> =>
+  d.phone.change('POST', '/models/agent', { bot, ...more });
+const asked = (d: WholeDaemon): string[] => d.script.seen.map((s) => s.model);
+const lastWords = (d: WholeDaemon): string =>
+  String(d.rows('SELECT blocks FROM messages ORDER BY n DESC, rowid DESC LIMIT 1')[0]?.['blocks']);
+const pause = (d: WholeDaemon, profile: string): void =>
+  void d.store.tx((t) => t.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([profile]));
+const ofBot = (d: WholeDaemon, bot = 'primary'): Promise<ModelPickerAnswer> =>
+  picker(d, `scope=bot&id=${bot}&space=personal`);
+const withAda = async (t: TestContext, turns: Turn[]): Promise<WholeDaemon> => {
+  const d = await threeModels(t, [...MAKES_ADA, ...turns]);
+  await madeAda(d);
+  return d;
+};
+
+test('kept.two_bots: one bot asks only the one agent and another only the other, by the same words', async (t) => {
+  const d = await withAda(t, [by('plain-1'), by('main')]);
+  await keep(d, 'ada', { only: { profile: ITS_ID } });
+  await keep(d, 'primary', { only: { profile: ITS_OTHER } });
+  for (const bot of ['ada', 'primary'])
+    assert.equal(await d.ask(await threadOf(d, bot), 'Where should we eat in Rome?'), 'succeeded');
+  d.script.check();
+  const [ada, first] = [await ofBot(d, 'ada'), await ofBot(d)];
+  assert.deepEqual([ada.agent?.only, ada.agent?.elsewhere], [{ profile: ITS_ID }, false]);
+  assert.deepEqual(first.agent?.only, { profile: ITS_OTHER });
+  assert.match(ada.agent?.words ?? '', /^Only .* answers\.$/);
+  assert.deepEqual(ada.agents.map((a) => a.profile).sort(), [ITS_OTHER, ITS_ID].sort());
+});
+
+for (const [name, breaks, why] of [
+  ['paused', (d: WholeDaemon) => Promise.resolve(pause(d, ITS_ID)), /which is paused/],
+  [
+    'taken away',
+    (d: WholeDaemon) => d.phone.change('DELETE', `/models/sign-ins/${ITS_ID}`, {}),
+    /is not connected any more/,
+  ],
+] as const)
+  test(`kept.closed: when its agent is ${name} the bot says so, and nobody else is asked`, async (t) => {
+    const d = await threeModels(t, [by('main')]);
+    await keep(d, 'primary', { only: { profile: ITS_ID } });
+    const id = await d.thread();
+    await breaks(d);
+    assert.equal(await d.ask(id, 'Where should we eat in Rome?'), 'failed');
+    assert.deepEqual(asked(d), [], 'no model was asked, and no other company');
+    assert.match(lastWords(d), /This bot uses only /);
+    assert.match(lastWords(d), why);
+    assert.match(lastWords(d), /Nobody else was asked/);
+    assert.match((await ofBot(d)).now, why);
+    // The owner lets it go, and it works as before.
+    await keep(d, 'primary', { only: null });
+    assert.equal(await d.ask(id, 'Where should we eat in Rome?'), 'succeeded');
+    d.script.check();
+  });
+
+test('kept.closed: a key that is turned down, or one model that is at its limit, is replaced by nobody', async (t) => {
+  const d = await threeModels(t, [out('plain-1', { code: 'provider_auth' }), by('plain-1')]);
+  await keep(d, 'primary', { only: PLAIN });
+  assert.equal(await d.ask(await d.thread(), 'Hello'), 'failed');
+  assert.deepEqual(asked(d), ['plain-1']);
+  const { agents } = await ofBot(d);
+  assert.equal(agents.find((a) => a.profile === ITS_ID)?.not?.help, 'sign_in');
+  // It is tried again at the next word, for only a good answer shows that it works.
+  assert.equal(await d.ask(await d.thread(), 'Hello again'), 'succeeded');
+  d.script.check();
+
+  const other = await threeModels(t, [
+    out('plain-1', { code: 'provider_capacity', retryAfterMs: 3_600_000 }),
+  ]);
+  await keep(other, 'primary', { only: PLAIN });
+  await other.ask(await other.thread(), 'Hello');
+  assert.deepEqual(asked(other), ['plain-1'], 'neither its smaller sister nor the paid one of the space');
+  assert.match((await ofBot(other)).now, /^This bot uses only Plain 1, which .* is back .*Nobody else/);
+});
+
+test('kept.elsewhere: others stand in only once the owner has said so, and the talk says for whom', async (t) => {
+  const d = await threeModels(t, [by('main')]);
+  await keep(d, 'primary', { only: { profile: ITS_ID }, elsewhere: true });
+  pause(d, ITS_ID);
+  assert.equal(await d.ask(await d.thread(), 'Hello'), 'succeeded');
+  d.script.check();
+  const { now, agent } = await ofBot(d);
+  assert.match(now, /^Main, because .* is paused\.$/i);
+  assert.match(agent?.words ?? '', /and others when it cannot/);
+  // Without an agent there is nobody to stand in for.
+  const made = (await keep(d, 'primary', { only: null })) as unknown as { agent: { elsewhere: boolean } };
+  assert.equal(made.agent.elsewhere, false);
+});
+
+test('kept.choices: nothing that is chosen for a bot or a talk goes past its agent, and the space does not either', async (t) => {
+  const d = await threeModels(t, [by('grand-1'), by('swift-1')]);
+  await keep(d, 'primary', { only: { profile: ITS_ID } });
+  const id = await d.thread();
+  const choose = (scope: string, of: string, choice: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', '/models/choice', { role: 'talk', scope, id: of, choice });
+  for (const [scope, of] of [['thread', id] as const, ['bot', 'primary'] as const])
+    await assert.rejects(choose(scope, of, fixed(main)), refused('provider_not_allowed'));
+  // Said in the talk it is the same, and the owner reads why.
+  await d.ask(id, 'Switch to main');
+  assert.match(lines(d, id).at(-1) ?? '', /^Nothing was changed: this bot uses only /);
+  // One of its own agent's can be chosen.
+  await choose('thread', id, fixed({ provider: 'other', model: 'grand-1' }));
+  await d.ask(id, 'Hello');
+  // What is chosen for everybody says nothing of this bot.
+  const shown = await d.phone.change('POST', '/models/everyone/preview', {
+    ...{ role: 'talk', choice: fixed(main), keepPerBot: false },
+  });
+  await d.phone.change('POST', '/models/everyone/apply', {
+    ...{ id: shown['id'] ?? '', digest: shown['digest'] ?? '' },
+  });
+  await d.ask(await d.thread(), 'Hello');
+  d.script.check();
+});
+
+test('kept.named: for one message the owner can name another agent, and the next one is of its own again', async (t) => {
+  const d = await threeModels(t, [by('main'), by('swift-1'), by('grand-1')]);
+  await keep(d, 'primary', { only: { profile: ITS_ID } });
+  const id = await d.thread();
+  await d.ask(id, 'Use main for this: what is a good name for a boat?');
+  await d.ask(await d.thread(), 'Good morning!');
+  // A bot that is kept to one model is asked for another one of the same agent.
+  await keep(d, 'primary', { only: PLAIN });
+  await d.ask(await d.thread(), 'Use grand 1 for this: what is a good name for a boat?');
+  d.script.check();
+});
+
+test('named.closed: an agent that is named and not connected is told, and no other one answers for it', async (t) => {
+  const d = await threeModels(t, [by('main')]);
+  for (const [name, said] of [
+    ['opus', /You asked for Opus, which is not connected/],
+    ['chatgpt', /You asked for .*, which is not connected/],
+  ] as const) {
+    assert.equal(
+      await d.ask(await d.thread(), `Use ${name} for this: what is a good name for a boat?`),
+      'failed',
+    );
+    assert.match(lastWords(d), said);
+  }
+  assert.deepEqual(asked(d), [], 'nothing was asked, and so nothing was paid');
+  // Words that name no model are words like any other.
+  assert.equal(await d.ask(await d.thread(), 'Use butter for this: a cake for six.'), 'succeeded');
+  d.script.check();
+});
+
+test('named.closed: a model that the space may not use, or that is paused, is not swapped for another one', async (t) => {
+  const d = await threeModels(t, []);
+  await d.phone.change('POST', '/models/allow', {
+    ...{ profile: ITS_ID, spaces: ['personal'], every: false, models: ['swift-1'] },
+  });
+  await sign(d);
+  await d.ask(await d.thread(), 'Use plain 1 for this: what is a good name for a boat?');
+  assert.match(lastWords(d), /You asked for Plain 1, which may not be used in this space/);
+  assert.deepEqual(asked(d), []);
+});
+
+test('kept.undo: it is one change of the bot, which can be taken back to the letter', async (t) => {
+  const d = await withAda(t, []);
+  const file = async (): Promise<unknown> =>
+    (await d.phone.call('GET', '/home/file?path=bots%2Fada%2FBOT.yaml'))['text'];
+  const before = await file();
+  const { changeId } = await keep(d, 'ada', { only: PLAIN, efficient: true });
+  assert.match(String(await file()), /only: other\/plain-1#acc_/);
+  assert.equal((await keep(d, 'ada', { only: PLAIN, efficient: true }))['changeId'], undefined);
+  await d.phone.change('POST', '/models/everyone/undo', { id: String(changeId) });
+  assert.deepEqual((await ofBot(d, 'ada')).agent?.only, undefined);
+  assert.doesNotMatch(String(await file()), /only:|efficient:/);
+  assert.equal(String(await file()).startsWith(String(before).trimEnd()), true);
+});
+
+test('kept.disowned: what a stranger chose for a bot is taken back with all else', async (t) => {
+  const d = await threeModels(t, []);
+  await keep(d, 'primary', { only: { profile: ITS_OTHER } });
+  const mac = await letIn(d, d.phone);
+  await mac.change('POST', '/models/agent', {
+    ...{ bot: 'primary', only: { profile: ITS_ID }, elsewhere: true, efficient: true },
+  });
+  await notMe(d, mac);
+  const { agent } = await ofBot(d);
+  assert.deepEqual([agent?.only, agent?.elsewhere, agent?.efficient], [{ profile: ITS_OTHER }, false, false]);
+});
+
+test('kept.route: what is no agent is refused, and a command line opens nothing that costs more', async (t) => {
+  const d = await threeModels(t, []);
+  const none = accountId('NE');
+  for (const [body, code] of [
+    [{ only: { profile: none } }, 'invalid_argument'],
+    [{ only: { ...PLAIN, model: 'plain-9' } }, 'invalid_argument'],
+    [{ only: { profile: ITS_ID, model: 'plain-1' } }, 'invalid_argument'],
+  ] as const)
+    await assert.rejects(keep(d, 'primary', body), refused(code));
+  await assert.rejects(keep(d, 'nobody', { efficient: true }), refused('not_found'));
+  assert.equal((await ofBot(d)).agent?.only, undefined, 'and nothing was kept of it');
+
+  const cli = await d.device('cli').pair(d.host.port('pairing').begin().qr);
+  const say = (body: JsonObject): Promise<JsonObject> =>
+    cli.change('POST', '/models/agent', { bot: 'primary', ...body });
+  for (const body of [{ only: null }, { only: { profile: ITS_ID } }, { elsewhere: true }])
+    await assert.rejects(say(body), refused('policy_blocked'));
+  await say({ efficient: true });
+  assert.equal((await ofBot(d)).agent?.efficient, true);
+});
+
+test('kept.new_bot: a new bot begins with its agent, and the owner signs it with all else', async (t) => {
+  const d = await threeModels(t, [by('plain-1')]);
+  const wish = {
+    ...{ name: 'Pantry', job: 'Plan dinners for the week.', spaces: ['personal'] },
+    look: { shape: 'egg', colour: 'tomato' },
+  };
+  await assert.rejects(
+    d.phone.change('POST', '/bots', { ...wish, only: { profile: accountId('NE') } }),
+    refused('invalid_argument'),
+  );
+  const made = (await d.phone.change('POST', '/bots', {
+    ...{ ...wish, only: { profile: ITS_ID }, efficient: true },
+  })) as unknown as { slug: string; proposal: { diff: string } };
+  assert.match(made.proposal.diff, new RegExp(`\\+ {2}only: ${ITS_ID}`));
+  assert.match(made.proposal.diff, /\+ {2}efficient: true/);
+  assert.doesNotMatch(made.proposal.diff, /elsewhere/);
+});

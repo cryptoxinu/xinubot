@@ -151,7 +151,8 @@ file. A row goes with its thread or message, by a trigger, and what names a bot 
 `runs.stand_ins`, an array of `StandIn` (`stand-in.ts`), is metadata.
 
 **Command line.** `xinu model [<thread>]` prints which model answers, why, and the use of each sign-in. It changes nothing:
-a terminal has no key that approves, and R-264 keeps what holds for every bot off it.
+a terminal has no key that approves, and R-264 keeps what holds for every bot off it. `xinu agent <bot> [<change>]` shows
+and sets the agent of one bot, within the plans of the owner (R-736).
 
 **Module** (R-101): `model-control`, not core. While it is off, each bot has what it is set up with.
 

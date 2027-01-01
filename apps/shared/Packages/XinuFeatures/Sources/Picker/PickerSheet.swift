@@ -106,6 +106,11 @@ private struct PickerList: View {
         Text(verbatim: answer.now).exactly().font(Letters.message).foregroundStyle(Tint.ink)
           .padding(.horizontal, Space.page).padding(.top, Space.l)
           .accessibilityIdentifier("picker.now")
+        if let agent = answer.agent, agent.only != nil || agent.efficient {
+          Text(verbatim: agent.words).exactly().font(Letters.second).foregroundStyle(Tint.text2)
+            .padding(.horizontal, Space.page).padding(.top, Space.xs)
+            .accessibilityIdentifier("picker.agent")
+        }
       }
       if model.isOld {
         Text("Not up to date. Your Mac does not answer.").font(Letters.small)

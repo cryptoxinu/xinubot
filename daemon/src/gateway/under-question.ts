@@ -100,6 +100,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // A "no". It accepts none.
   'POST /proposals/{id}/resolve': 'named',
   'POST /models/choice': 'back',
+  'POST /models/agent': 'back',
   'POST /models/everyone/preview': 'own',
   'POST /models/everyone/apply': 'back',
   'POST /models/everyone/undo': 'named',

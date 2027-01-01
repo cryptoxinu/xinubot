@@ -1,0 +1,90 @@
+import type { Reader } from '../engine/rows.ts';
+import type { KnownKind, ModelFacts } from '../models/facts.ts';
+import { byVersion } from '../models/families.ts';
+import { modelName } from '../models/names.ts';
+import type { ModelControl, ModelRef } from '../models/types.ts';
+import type { Vendor } from '../models/vendor-list.ts';
+import type { Clock } from '../ports.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
+import { NONE } from '../tools/labels.ts';
+import { shownName } from './automatic-words.ts';
+import { LASTING, REASONS, sameModel, signInNames, speaksFor } from './labels.ts';
+import { namedWords } from './only.ts';
+import { optionsFor } from './options.ts';
+import type { Within } from './types.ts';
+import { closest, isOwnWord, names, partsOf } from './words.ts';
+
+/**
+ * Whom the owner named for one message (R-736): a model, or an agent of whose models the task picks one. `refused`: the
+ * sentence that stands in the place of an answer, as that one cannot be had here and nobody else is asked for it.
+ */
+export type Named = { ref: ModelRef } | { within: Within } | { refused: string };
+
+/** What people call a company and its plan beside its own words. */
+const ALSO_CALLED: Readonly<Record<string, readonly string[]>> = { openai: ['chatgpt'] };
+/** Words of these lists that are said of anything else too, so they name nothing that is not there. */
+const SAID_OF_ANYTHING: ReadonlySet<string> = new Set([
+  ...['google', 'carbon', 'neon', 'helium', 'hydrogen', 'flash', 'pro'],
+]);
+/** What a company goes by: its own names, its program, and the word that its models begin with. */
+const wordsOf = (v: Vendor): string[] =>
+  [
+    ...[v.id, v.name, ...(v.plans ?? []), ...(ALSO_CALLED[v.id ?? ''] ?? [])],
+    ...v.models.map((m) => m.id.split('-')[0]),
+  ].flatMap((w) => (w === undefined || SAID_OF_ANYTHING.has(w.toLowerCase()) ? [] : [w.toLowerCase()]));
+
+const isListed = (v: Vendor, name: string): boolean => {
+  const said = partsOf(name).filter((p) => !SAID_OF_ANYTHING.has(p));
+  return (
+    (v.families ?? []).some((f) => said.includes(f.word)) ||
+    (said.some((p) => /[a-z]{3}/.test(p)) && v.models.some((m) => names({ name, by: 'form' }, m.id)))
+  );
+};
+const NOT_THERE = 'is not connected';
+
+/** Null: no model and no agent is meant, or nothing says which. Then the words are words like any other. */
+export function whoIsNamed(
+  r: Reader,
+  o: { clock: Clock; control: ModelControl; facts: ModelFacts; space: string },
+  name: string,
+): Named | null {
+  const { clock, control, facts, space } = o;
+  const agent = name.replace(/ (?:agent|plan)$/, '');
+  const known = facts.all();
+  const [labelled] = [...signInNames(r)].filter(([, label]) => label.toLowerCase() === agent);
+  if (labelled !== undefined) return { within: { only: { profile: labelled[0] } } };
+  const vendors = facts.vendors();
+  const vendor = vendors.find((v) => wordsOf(v).includes(agent));
+  const kind = known.find((k) => k.vendor.id === (vendor?.id ?? (isOwnWord(agent) ? agent : null)));
+  if (kind !== undefined) return { within: { vendor: kind.vendor.id } };
+  if (vendor !== undefined) return { refused: namedWords(vendor.name ?? modelName(agent), NOT_THERE) };
+  const like = known.filter((k) => names({ name, by: 'form' }, k.ref.model));
+  if (like.length === 0)
+    return vendors.some((v) => isListed(v, name))
+      ? { refused: namedWords(modelName(name.replaceAll(' ', '-')), NOT_THERE) }
+      : null;
+  const fit = closest(name, like, (k) => k.ref.model);
+  if (new Set(fit.map((k) => `${k.vendor.id}/${k.family ?? k.ref.model}`)).size !== 1) return null;
+  return theBest(r, { clock, control, space, known }, fit);
+}
+
+/** Of those of one family the newest that this space may use, through a sign-in that nothing stands against. */
+function theBest(
+  r: Reader,
+  o: { clock: Clock; control: ModelControl; space: string; known: readonly KnownKind[] },
+  fit: readonly KnownKind[],
+): Named | null {
+  const mayBeUsed = optionsFor(r, o, 'talk', contextPolicy(NONE, o.space));
+  const newest = fit.toSorted((a, b) => byVersion(a.ref.model, b.ref.model));
+  const found = newest.flatMap((k) => mayBeUsed.find((x) => speaksFor(x.ref, k.ref)) ?? []);
+  const first =
+    found.find((x) => sameModel(x.ref, found[0]?.ref ?? x.ref) && x.not === undefined) ?? found[0];
+  const [meant] = newest;
+  if (meant === undefined) return null;
+  if (first === undefined)
+    return { refused: namedWords(shownName(o.known, meant.ref), 'may not be used in this space') };
+  // A limit passes, and the owner is told who stands in meanwhile. What lasts is theirs to set right.
+  return first.not !== undefined && LASTING.includes(first.not.why)
+    ? { refused: namedWords(shownName(o.known, first.ref), REASONS[first.not.why]) }
+    : { ref: first.ref };
+}

@@ -2,7 +2,8 @@ import { automationWork } from '../engine/module.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { ModelChoice } from '../model-control/module.ts';
-import { type ByAutomatic, meant } from '../model-control/types.ts';
+import { NEEDS_LEAVE } from '../model-control/only.ts';
+import { type ByAutomatic, type Where, meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
@@ -18,6 +19,10 @@ export interface ModelScope {
   bot: string;
   threadId: string;
   space: string;
+  /** It is for the work of the run itself, and not for what looks after it. */
+  itself?: true;
+  /** The run that would begin this work, which has none of its own yet: the leave of that one counts (R-637). */
+  below?: string;
 }
 /** The models to ask, in their order. Every choice of a model for a request goes through this one function. */
 export type ResolveModels = (role: ModelRole, scope: ModelScope) => Promise<ModelRef[]>;
@@ -27,6 +32,8 @@ export interface Picked {
   wanted: ModelRef[];
   /** Of a choice of Automatic's. */
   automatic?: ByAutomatic;
+  /** The bot is kept to an agent, or one was named, and nobody of it can be asked: what the owner is told (R-736). */
+  why?: string;
 }
 const NOBODY: Picked = { chain: [], wanted: [] };
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
@@ -69,7 +76,7 @@ export function modelPicker(p: {
    * with it does a plan stay in the chain of a run nobody waits for; without it (older callers), such a run keeps no
    * plan, exactly as R-157 had it. The engine (`PlanLeaves`) is the authority; this only decides which models to offer.
    */
-  leaveCovers?: (run: { id: string; attended: boolean }, account: string) => boolean;
+  leaveCovers?: (run: { id: string; attended: boolean }, account?: string) => boolean;
 }): PickModels {
   const named = (chain: readonly ModelRef[], space: string): ModelRef[] =>
     withSignIns(p.control(), chain, space);
@@ -77,41 +84,78 @@ export function modelPicker(p: {
     p.store().readTx((r) => r.prepare('SELECT model_choice FROM threads WHERE id = ?').get([threadId]))?.[
       'model_choice'
     ] === 'writing';
-  const pick: PickModels = async (role, { id, bot, threadId, space }) => {
+  const mayAsk = (bot: string, ref: ModelRef): boolean => p.choice()?.mayAsk(bot, ref) ?? true;
+  const pick = async (
+    role: ModelRole,
+    { id, bot, threadId, space, itself }: ModelScope,
+    alone?: NonNullable<Where['alone']>,
+  ): Promise<Picked> => {
     // Also refuses a bot that does not work in this space.
-    const { primary, fallback, writing, background } = (await p.sources().bot(bot, space)).model;
-    const found = p.choice()?.resolve(role, {
+    const { model } = await p.sources().bot(bot, space);
+    const where: Where = {
       ...{ bot, threadId, space },
       ...(id === undefined ? {} : { runId: id }),
-    });
+      ...(itself === undefined ? {} : { itself }),
+      ...(alone === undefined ? {} : { alone }),
+    };
+    const choice = p.choice();
+    const first = choice?.resolve(role, where);
+    // Right after a start the programs of the plans have not been looked at yet, and nobody else may answer.
+    const isEarly = first?.isKept === true && first.chain.length === 0;
+    if (isEarly) await choice?.agents.known();
+    const found = isEarly ? choice?.resolve(role, where) : first;
     // Nothing chosen for pictures: the talk goes on with those of its models that can see them.
     if (role === 'vision')
       return found?.role === role ? { chain: found.chosen, wanted: meant(found) } : NOBODY;
     if (found !== undefined && found.outcome !== 'none')
       return {
-        ...{ chain: found.chain, wanted: meant(found) },
+        // Where the task chose, the line under the answer says who gave it, and nobody stands in for anybody.
+        ...{ chain: found.chain, wanted: found.automatic === undefined ? meant(found) : [] },
         ...(found.automatic === undefined ? {} : { automatic: found.automatic }),
+        ...(found.isKept === true && found.chain.length === 0 ? { why: found.why } : {}),
       };
-    const first = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];
-    const chain = [...(first === undefined ? [] : [first]), primary, ...fallback];
-    return { chain: unique(named(chain, space)), wanted: [] };
+    const { primary, fallback, writing, background } = model;
+    const own = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];
+    const chain = unique(named([...(own === undefined ? [] : [own]), primary, ...fallback], space));
+    return { chain: chain.filter((ref) => mayAsk(bot, ref)), wanted: [] };
   };
   return async (role, scope) => {
-    const { id, space } = scope;
-    const { run, work } = p.store().readTx((r) => {
+    const { id, space, below } = scope;
+    const { run, work, above } = p.store().readTx((r) => {
       const found = id === undefined ? null : findRun(r, id);
-      return { run: found, work: found === null ? null : aloneWork(r, found, role) };
+      const above = below === undefined ? null : findRun(r, below);
+      return { run: found, work: found === null ? null : aloneWork(r, found, role), above };
     });
+    if (above !== null) {
+      const from = { id: above.id, attended: above.attended };
+      const covers = (account?: string): boolean => p.leaveCovers?.(from, account) ?? false;
+      const found = await pick(role, scope, { plans: covers(), budgetMicro: 0 });
+      return covered(found, { own: [], isTold: true, isCovered: covers });
+    }
     if (run === null || work === null) return pick(role, scope);
     const found = await pick(work.role, scope);
-    const own = named(work.own, space);
+    // The bot is kept to its agent in what its automations name too.
+    const own = named(work.own, space).filter((ref) => mayAsk(scope.bot, ref));
     const isCovered = (account: string): boolean =>
       p.leaveCovers?.({ id: run.id, attended: run.attended }, account) ?? false;
+    return covered(found, { own, isTold: p.choice()?.isKept(scope.bot) === true, isCovered });
+  };
+
+  /** What is left for work that nobody waits for. */
+  function covered(
+    found: Picked,
+    o: { own: readonly ModelRef[]; isTold: boolean; isCovered: (account: string) => boolean },
+  ): Picked {
+    const { own, isTold, isCovered } = o;
     const chain = aloneChain(p.control(), own, found.chain, isCovered);
     if (own.length > 0) return { chain, wanted: withoutPlans(p.control(), own.slice(0, 1), isCovered) };
+    const isLeft = isTold && chain.length === 0 && found.chain.length > 0;
     // The line under its answer says why Automatic chose so, also when nobody waited for it.
-    return { ...found, chain, wanted: withoutPlans(p.control(), found.wanted, isCovered) };
-  };
+    return {
+      ...{ ...found, chain, wanted: withoutPlans(p.control(), found.wanted, isCovered) },
+      ...(isLeft ? { why: `The agent that would do this ${NEEDS_LEAVE}. Nobody else was asked.` } : {}),
+    };
+  }
 }
 export const modelResolver =
   (pick: PickModels): ResolveModels =>

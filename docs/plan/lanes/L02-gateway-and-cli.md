@@ -196,6 +196,7 @@ message once.
 | `xinu send <thread>`, `xinu inbox`, `xinu deny <action>`, `xinu answer <card>` | sends stdin as one message; what waits; a denial; an answer from stdin |
 | `xinu cancel <run>`, `xinu pause`, `xinu stop` | stop one run; pause everything; run L08's fixed Stop command on this Mac, without the daemon |
 | `xinu model [<thread>]` | which model answers by default or in one thread, why, and what each sign-in has used and has left (L40); it changes nothing (R-264) |
+| `xinu agent <bot> [<change>]` | which agent a bot works with and which ones there are; `<change>` is the name or id of a plan to keep it to, `alone` (nobody stands in), `efficient` or `full` (R-736) |
 | `xinu folders`, `xinu folders close <folder>` | the folders of this Mac that bots may use; takes one back, also from what is at work in it |
 | `xinu devices`, `xinu revoke <device>`, `xinu devices stop <device>`, `xinu usage`, `xinu diagnose` | as named; `revoke` says what the device leaves at work, and `devices stop` stops that (R-578); `diagnose` prints health, devices, link state and the audit head |
 

@@ -80,6 +80,8 @@ export interface PlanDoor {
    * that shows it once (R-637, R-718). It is read on the company's own pages, whose dates stand in the ruling.
    */
   unasked: string;
+  /** Its program never gets a value of the vault, so a talk that goes on with one is better off elsewhere (R-728). */
+  isWithoutVault?: true;
 }
 
 // Local erasure is available even when a program cannot be offered or started.

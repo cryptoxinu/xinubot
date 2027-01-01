@@ -50,7 +50,9 @@ export async function seeingModels(
     .map((ref) => ({ ref, cost: cost(ref) }))
     .filter((x) => x.cost < Infinity)
     .sort((a, b) => a.cost - b.cost)
-    .map((x) => x.ref);
+    .map((x) => x.ref)
+    // A bot that is kept to an agent has its pictures looked at there too (R-736).
+    .flatMap((ref) => keptFor(p, at.bot, ref));
   const wanted = [...(chosen?.role === 'vision' ? chosen.chosen.filter(sees) : []), ...cheap];
   if (wanted.length === 0) return { none: 'no_model' };
   const allowed = p.allowed()(wanted, policy);
@@ -64,6 +66,16 @@ export async function seeingModels(
           // A plan is used by the program of its vendor alone, which reads no picture for somebody else.
           .flatMap((c) => (c.skipped === undefined && control.runtimeOf(c.ref) === null ? [c.ref] : []));
   return open.length === 0 ? { none: 'no_model' } : open.slice(0, MOST);
+}
+
+/** The model itself, or for a bot that is kept to an agent the one of that sign-in alone. */
+function keptFor(p: Pick<SeeingParts, 'control' | 'choice'>, bot: string, ref: ModelRef): ModelRef[] {
+  const choice = p.choice();
+  if (choice === null || !choice.isKept(bot)) return [ref];
+  return (p.control()?.profiles() ?? [])
+    .filter((x) => x.provider === ref.provider)
+    .map(({ profile }) => ({ ...ref, profile }))
+    .filter((x) => choice.mayAsk(bot, x));
 }
 
 /** Those of the owner's models that see pictures and may get this, whether or not the daemon could ask them itself. */

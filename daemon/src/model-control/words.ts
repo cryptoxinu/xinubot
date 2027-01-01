@@ -151,7 +151,8 @@ function change(said: string, isCommand: boolean, preset: Place = 'thread'): Sai
   return { ...of, target: { name }, by: isWord ? 'word' : isForm ? 'form' : 'name' };
 }
 
-const split = (s: string): string[] =>
+/** The words and numbers of a name. */
+export const partsOf = (s: string): string[] =>
   s
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -172,25 +173,25 @@ export function names(said: { name: string; by: 'word' | 'form' | 'name' }, mode
   const fit = matches(said.name, model);
   if (fit === null || said.by === 'word') return fit !== null;
   if (fit === 'whole') return /[a-z]/.test(said.name);
-  return said.by === 'form' && split(said.name).some(isOwnWord);
+  return said.by === 'form' && partsOf(said.name).some(isOwnWord);
 }
 /** A word that stands for a model wherever it is said. */
-const isOwnWord = (part: string): boolean => /^[a-z]{3,}$/.test(part) && !COMMON.has(part);
+export const isOwnWord = (part: string): boolean => /^[a-z]{3,}$/.test(part) && !COMMON.has(part);
 
 /** Whether a text speaks of models: it says the word, or a word of the name of one of these. */
 export function isAboutModels(text: string, models: readonly string[]): boolean {
   if (/\bmodel/i.test(text)) return true;
-  const said = new Set(split(text));
-  return models.some((m) => split(m).some((p) => isOwnWord(p) && said.has(p)));
+  const said = new Set(partsOf(text));
+  return models.some((m) => partsOf(m).some((p) => isOwnWord(p) && said.has(p)));
 }
 
 const isNumber = (part: string): boolean => /^\d+$/.test(part);
 /** Whether a version was said, and not a family alone. */
-export const saysVersion = (said: string): boolean => split(said).some(isNumber);
+export const saysVersion = (said: string): boolean => partsOf(said).some(isNumber);
 
 /** The numbers of a version. A date behind it is none of them. */
 const versionOf = (name: string): string =>
-  split(name)
+  partsOf(name)
     .filter((p) => /^\d{1,3}$/.test(p))
     .join('.');
 /**
@@ -210,7 +211,7 @@ export function closest<T>(name: string, found: T[], modelOf: (x: T) => string):
  * the first on. Whole: nothing of it is missing.
  */
 export function matches(said: string, name: string): 'whole' | 'part' | null {
-  const [asked, has] = [split(said), split(name)];
+  const [asked, has] = [partsOf(said), partsOf(name)];
   const version = has.filter(isNumber);
   const isVersion = asked.filter(isNumber).every((n, i) => n === version[i]);
   if (asked.length === 0 || !isVersion || !asked.every((p) => has.includes(p))) return null;

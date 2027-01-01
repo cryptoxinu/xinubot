@@ -72,7 +72,11 @@ enum PickerWords {
   static func short(_ answer: ModelPickerAnswer?) -> String {
     guard let answer else { return "Model" }
     if answer.groups.isEmpty { return "No model yet" }
-    if answer.automatic.isChosen { return "Automatic" }
+    if answer.automatic.isChosen {
+      // A bot that is kept to an agent leaves only the models of that one to choose from.
+      let only = answer.agent?.only?.profile
+      return answer.agents.first { $0.profile == only }.map(AgentWords.name) ?? "Automatic"
+    }
     let models = answer.groups.lazy.flatMap(\.models)
     // While the chosen one is out, another one answers.
     return (models.first(where: \.answersNow) ?? models.first(where: \.isChosen))?.name ?? "Model"

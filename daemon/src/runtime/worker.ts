@@ -53,7 +53,7 @@ import { entriesBefore, openingOfFork } from './forked.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import { HEALTH_STAYS, contextPolicy } from './provider-check.ts';
-import type { PickModels, Picked } from './resolve-models.ts';
+import type { ModelScope, PickModels, Picked } from './resolve-models.ts';
 import { type MakeRuntime, runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
@@ -227,7 +227,13 @@ export class Worker implements RunWorker {
       throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    const [talk, vision] = [await pickModels(roleOf(run), run), await pickModels('vision', run)];
+    const [talk, vision] = [
+      await pickModels(roleOf(run), { ...scopeOf(run), itself: true }),
+      await pickModels('vision', run),
+    ];
+    // The bot is kept to an agent that cannot be had: the owner is told, and nobody else is asked (R-736).
+    if (talk.chain.length === 0 && talk.why !== undefined)
+      throw new XinuError('provider_not_allowed', talk.why, { bot: run.bot });
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
       .citations?.()
@@ -867,6 +873,7 @@ const chainFrom = (way: PlanWay | null, chain: ModelRef[]): ModelRef[] =>
   way === null || isFirst(way, chain) ? chain : [way.ref, ...chain.filter((r) => !isSame(r, way.ref))];
 
 /** The model that a run talks with: the one of its bot, or for a child that was given the small one, that. */
+const scopeOf = ({ id, bot, threadId, space }: Run): ModelScope => ({ id, bot, threadId, space });
 const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ? 'background' : 'talk');
 
 /** So many calls make work long that is still in its first leg. */

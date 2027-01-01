@@ -17,9 +17,20 @@ export interface KnownOperation {
   effect: KnownEffect;
 }
 
+/** The tools that do nothing but begin runs. Whoever was begun by another run is not even shown them. */
+export const BEGIN_RUNS: ReadonlySet<string> = new Set(['consult_bot', 'spawn_task']);
+/** What a child looks things up with when nobody says more: their reading operations alone. */
+const RESEARCH: ReadonlySet<string> = new Set([
+  ...['web_search', 'web_fetch', 'transcript', 'files', 'memory', 'wiki'],
+]);
+export const research = (known: readonly KnownOperation[]): string[] =>
+  known.flatMap(({ tool, operation, effect }) =>
+    RESEARCH.has(tool) && effect === 'read' ? [`${tool}.${operation}`] : [],
+  );
+
 /** Whether this call begins a run, or tells one that did not begin with this run anything. */
 const beginsRuns = (tool: string, operation: string): boolean =>
-  tool === 'consult_bot' || tool === 'spawn_task' || (tool === 'task' && operation === 'handoff');
+  BEGIN_RUNS.has(tool) || (tool === 'task' && operation === 'handoff');
 /** Beside whatever writes: what a bot that was only asked something never touches (rule 6). */
 const NOT_FOR_A_PEER: ReadonlySet<string> = new Set([
   ...['ask_owner', 'send_card', 'draft_message', 'browser', 'lookup', 'shell', 'computer', 'other_mac'],

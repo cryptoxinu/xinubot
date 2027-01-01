@@ -88,13 +88,14 @@ export function mountLeaveRoutes(p: LeaveParts): void {
       const where = {
         bot,
         space,
+        itself: true as const,
         ...(threadId === null ? {} : { threadId }),
         alone: { plans: true, budgetMicro: a.budget.perRunMicro },
       };
       const found = p.resolver.resolve(r, a.model === 'background' ? 'background' : 'talk', where, {
         policy,
       });
-      const own = withSignIns(control, a.models ?? [], space);
+      const own = withSignIns(control, a.models ?? [], space).filter((ref) => p.resolver.mayAsk(r, bot, ref));
       const chain = aloneChain(
         control,
         own,

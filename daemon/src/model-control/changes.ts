@@ -1,22 +1,24 @@
 import type { Json, ModelPickerChange } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { Only, Routing } from '../bots/bot-file.ts';
 import type { PartChange } from '../bots/model-part.ts';
 import type { Bot, Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
-import type { ModelControl, ModelRef, Skipped } from '../models/types.ts';
+import type { ModelControl, ModelRef } from '../models/types.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import type { Clock } from '../ports.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { checkChoice, messageAt, tidy } from './check.ts';
-import { reasonOf, signInNames } from './labels.ts';
+import { type AgentParts, checkRouting, notOfAgent } from './agents.ts';
+import { checkChoice, messageAt, threadAt, tidy } from './check.ts';
+import { LASTING, reasonOf, signInNames } from './labels.ts';
 import type { Places, ReadPlace, Step, Stored } from './places.ts';
-import type { Layer, Resolver } from './resolver.ts';
-import type { Place, Role, Selection } from './types.ts';
+import type { Resolver } from './resolver.ts';
+import type { Layer, Place, Role, Selection } from './types.ts';
 
 /** What a bot has in a space now, and would have. */
 export interface Line {
@@ -46,6 +48,13 @@ interface AskedOfAll {
   keepPerBot: boolean;
 }
 
+/** What is left out stays as it is. `only` null: any agent again. */
+export interface RoutingChange {
+  only?: Only | null | undefined;
+  elsewhere?: boolean | undefined;
+  efficient?: boolean | undefined;
+}
+
 export interface ChangesParts {
   clock: Clock;
   newId: ReturnType<typeof idMaker>;
@@ -54,13 +63,12 @@ export interface ChangesParts {
   roster: () => Roster | null;
   control: () => ModelControl;
   policy: () => Pick<PolicyChanges, 'stage'>;
+  facts: AgentParts['facts'];
 }
 
 const DAY_MS = 24 * 60 * 60_000;
 /** So many changes can be taken back. */
 const KEPT = 50;
-/** What stays so until somebody does something, unlike a limit that ends by itself. */
-const LASTING: readonly Skipped['why'][] = ['policy', 'paused', 'auth', 'price', 'model'];
 const same = (a: Stored, b: Stored): boolean => canonicalJson(a as Json) === canonicalJson(b as Json);
 const stale = (why: string): XinuError => new XinuError('conflict', why, { reason: 'changed' });
 
@@ -85,6 +93,7 @@ export class Changes {
     const { places } = this.#o;
     const choice = wanted === null ? null : tidy(wanted);
     if (choice !== null) checkChoice(t, this.#checks(), place, choice);
+    this.#checkAgent(t, place, choice);
     if (place.scope === 'message' && messageAt(t, place.id)?.isTaken === true)
       throw new XinuError('conflict', 'a model is at work on this message already', { reason: 'taken' });
     if (place.scope === 'space') {
@@ -99,6 +108,27 @@ export class Changes {
     );
     const id = this.#keep(t, 'applied', place, { choice }, steps, c);
     return { changeId: id };
+  }
+
+  /** Keeps a bot to an agent, or lets it go, and says how sparing it is (R-736). The same way back as for any choice. */
+  setRouting(t: Tx, bot: string, wanted: RoutingChange, c: { deviceId: string }): { changeId?: string } {
+    const { places } = this.#o;
+    const before = places.routing(t, bot);
+    const only = wanted.only === undefined ? before.only : (wanted.only ?? undefined);
+    const after: Routing = {
+      ...(only === undefined ? {} : { only }),
+      // Without an agent there is nobody to stand in for.
+      ...(only !== undefined && (wanted.elsewhere ?? before.elsewhere) === true ? { elsewhere: true } : {}),
+      ...((wanted.efficient ?? before.efficient) === true ? { efficient: true } : {}),
+    };
+    const isNew =
+      canonicalJson((after.only ?? null) as Json) !== canonicalJson((before.only ?? null) as Json);
+    checkRouting(t, this.#agents(), bot, isNew ? after : {});
+    if (canonicalJson(before as Json) === canonicalJson(after as Json)) return {};
+    places.writeRouting(t, bot, after, c.deviceId);
+    const place: Place = { scope: 'bot', id: bot, role: 'talk' };
+    const step: Step = { ...place, before: null, after: null, routing: { before, after } };
+    return { changeId: this.#keep(t, 'applied', place, { routing: after }, [step], c) };
   }
 
   /** What a change for everyone would do. Nothing is changed yet. */
@@ -144,12 +174,16 @@ export class Changes {
     const [main, ...others] = row.steps;
     if (main === undefined || !stands(main)) throw stale('this has been changed again since');
     const back = [main, ...others.filter(stands)];
+    for (const { id: bot, routing } of back)
+      if (routing !== undefined) places.writeRouting(t, bot, routing.before, deviceId);
     places.write(
       t,
-      back.map(({ before, scope, id: of, role, part }) => ({
-        ...{ scope, id: of, role, choice: before },
-        ...(part === undefined ? {} : { back: part }),
-      })),
+      back
+        .flatMap(({ routing, ...s }) => (routing === undefined ? [s] : []))
+        .map(({ before, scope, id: of, role, part }) => ({
+          ...{ scope, id: of, role, choice: before },
+          ...(part === undefined ? {} : { back: part }),
+        })),
       deviceId,
     );
     // From here on it is the act of whoever took it back, but for one's own.
@@ -220,6 +254,16 @@ export class Changes {
     ).run([slug]);
   }
 
+  /** A talk or a bot cannot be given what its agent would never ask. For one message the owner can name anybody. */
+  #checkAgent(r: Reader, { scope, id }: Place, choice: Selection | null): void {
+    const bot = scope === 'bot' ? id : scope === 'thread' ? threadAt(r, id)?.bot : undefined;
+    if (bot === undefined || choice === null) return;
+    const why = notOfAgent(r, this.#agents(), bot, choice.refs);
+    if (why !== null) throw new XinuError('provider_not_allowed', why, { bot, reason: 'kept' });
+  }
+  #agents(): AgentParts {
+    return { control: this.#o.control, roster: this.#o.roster, facts: this.#o.facts };
+  }
   #checks() {
     return { control: this.#o.control, roster: this.#o.roster };
   }

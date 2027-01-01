@@ -31,6 +31,7 @@ export const choices: Part = {
       choice: CHOICE,
     });
     await phone.change('POST', '/models/automatic', BOUNDS);
+    await phone.change('POST', '/models/agent', { bot: 'ada', efficient: true });
     await phone.call('PUT', `/state/unsent:${chosen}`, { baseRev: 0, value: TYPED });
     await phone.change('POST', '/push/register', {
       ...{
@@ -66,6 +67,8 @@ async function holds(w: World, found: JsonObject, phones: number): Promise<void>
   const { automatic } = await d.phone.call('GET', '/models/picker?scope=everyone');
   const { askFirst, carefulFromMicro } = automatic as Partial<typeof BOUNDS>;
   assert.deepEqual({ askFirst, carefulFromMicro }, BOUNDS, 'Automatic goes by other bounds');
+  const { agent } = await d.phone.call('GET', '/models/picker?scope=bot&id=ada');
+  assert.equal((agent as { efficient?: boolean }).efficient, true, 'a bot is not sparing any more');
   // Each bot that they have named stands there too: what was allowed before that is asked about again (R-712).
   assert.ok(
     d.rows('SELECT DISTINCT bot FROM kept_back').some((r) => r['bot'] === 'ada'),

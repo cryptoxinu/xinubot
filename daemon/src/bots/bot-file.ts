@@ -27,7 +27,21 @@ export type Attention = 'row' | 'card' | 'notify';
 /** The roles for which a bot can have a model of its own (R-148). `primary` is the one it talks with. */
 export const MODEL_ROLES = ['primary', 'background', 'writing', 'vision'] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
-export interface BotModels {
+/** The one sign-in of the owner's that a bot is kept to, or one model of it (R-736). */
+export interface Only {
+  profile: string;
+  provider?: string;
+  model?: string;
+}
+/** Which agent a bot works with, whatever is chosen for its roles. */
+export interface Routing {
+  only?: Only;
+  /** The owner lets others stand in while that one cannot answer. Without it nobody does. */
+  elsewhere?: true;
+  /** Small work goes to a small model, and hard work to the one that the bot talks with. */
+  efficient?: true;
+}
+export interface BotModels extends Routing {
   primary?: ModelRef;
   background?: ModelRef;
   writing?: ModelRef;
@@ -145,6 +159,41 @@ function modelAt(v: unknown, name: string): ModelRef {
 }
 const modelText = (m: ModelRef): string =>
   `${m.provider}/${m.model}${m.profile === undefined ? '' : `#${m.profile}`}`;
+const ONLY = /^(?:([a-z0-9][a-z0-9-]{0,63})\/(\S{1,200}?)#)?(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
+function onlyAt(v: unknown, name: string): Only {
+  const [, provider, model, profile] = (typeof v === 'string' && ONLY.exec(v)) || [];
+  if (profile === undefined) return wrong(name, 'is no sign-in, and no model of one');
+  return { profile, ...(provider === undefined || model === undefined ? {} : { provider, model }) };
+}
+const onlyText = ({ profile, provider, model }: Only): string =>
+  provider === undefined || model === undefined ? profile : `${provider}/${model}#${profile}`;
+const ROUTING = ['only', 'elsewhere', 'efficient'] as const;
+function routingIn(f: Fields): Routing {
+  const routing: Routing = {
+    ...(f.has('only') ? { only: onlyAt(f.text('only', /^/), f.name('only')) } : {}),
+    ...(f.flag('elsewhere') ? { elsewhere: true } : {}),
+    ...(f.flag('efficient') ? { efficient: true } : {}),
+  };
+  return routing.elsewhere === true && routing.only === undefined
+    ? wrong(f.name('elsewhere'), 'says something only of a bot that is kept to a sign-in')
+    : routing;
+}
+/** What the file says of it, and nothing of the models of its roles. */
+export const routingOf = ({ only, elsewhere, efficient }: Routing): Routing => ({
+  ...(only === undefined ? {} : { only }),
+  ...(elsewhere === true ? { elsewhere } : {}),
+  ...(efficient === true ? { efficient } : {}),
+});
+/** The fields of `model` that say it; null takes one away. */
+export const routingFields = ({
+  only,
+  elsewhere,
+  efficient,
+}: Routing): Record<(typeof ROUTING)[number], Json> => ({
+  only: only === undefined ? null : onlyText(only),
+  elsewhere: elsewhere ?? null,
+  efficient: efficient ?? null,
+});
 const MAX_MODELS = 10;
 const AUTOMATIC = 'automatic';
 /** The part `model` of the file. */
@@ -167,6 +216,7 @@ function modelsIn(f: Fields): BotModels {
       ? {}
       : { balanced: Object.fromEntries(shares.map((role) => [role, balanced.percent(role)])) }),
     ...(automatic.length === 0 ? {} : { automatic }),
+    ...routingIn(f),
   };
 }
 /** What a bot has of its own for a role. Null: nothing, so what is wider counts. */
@@ -201,7 +251,7 @@ const KEYS = [
 /** Throws `invalid_argument` with the name of the field. */
 export function readBot(text: string): ReadBot {
   const f = new Fields(plainIn(text), '', KEYS);
-  const model = f.below('model', [...MODEL_ROLES, 'fallback', 'balanced']);
+  const model = f.below('model', [...MODEL_ROLES, 'fallback', 'balanced', ...ROUTING]);
   const tools = f.below('tools', ['allow', 'pinned']);
   const attention = f.below('attention', ['most']);
   const mode = f.text('mode', /^/, 'ask');
@@ -265,6 +315,7 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
   if (models.primary === undefined && models.fallback.length > 0)
     roles.push(['fallback', models.fallback.map(modelText)]);
   if (models.balanced !== undefined) roles.push(['balanced', { ...models.balanced }]);
+  roles.push(...Object.entries(routingFields(models)).filter(([, v]) => v !== null));
   return withRights(
     stringify({
       name,

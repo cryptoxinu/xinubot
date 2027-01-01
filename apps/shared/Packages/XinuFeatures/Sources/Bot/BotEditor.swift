@@ -36,6 +36,8 @@ final class BotEditor {
   let settings: HomeFileModel
   private(set) var detail: BotDetail?
   private(set) var model: ModelChoice?
+  /// The agents there are, and the one that the bot works with.
+  private(set) var models: ModelPickerAnswer?
   private(set) var texts: [Text] = []
   private(set) var end: End?
   private(set) var isBusy = false
@@ -60,6 +62,7 @@ final class BotEditor {
     await settings.read()
     if let new = try? await workspace.bot(bot) { detail = new }
     if let new = try? await workspace.model(of: bot) { model = new }
+    if let new = try? await workspace.modelPicker(PickerPlace.bot(bot).query) { models = new }
     if let spaces = detail?.rights.spaces { await count(in: spaces) }
   }
 
@@ -136,6 +139,13 @@ final class BotEditor {
   var hasName: Bool { !text("name").trimmingCharacters(in: .whitespaces).isEmpty }
 
   // MARK: Its model
+
+  var agent: AgentWish? { models?.agent.map { AgentWish($0) } }
+
+  func take(_ agent: AgentWish) async {
+    guard agent != self.agent else { return }
+    await act { try await self.workspace.keep(self.bot, to: agent) }
+  }
 
   func takeStronger() async {
     guard let stronger = model?.stronger else { return }

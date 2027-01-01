@@ -1,8 +1,15 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
-import { type ModelRole, type OwnChoice, ownModels } from '../bots/bot-file.ts';
+import { type ModelRole, type OwnChoice, type Routing, ownModels, routingOf } from '../bots/bot-file.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
-import { type PartChange, modelPart, sameOf, withModels, withPartBack } from '../bots/model-part.ts';
+import {
+  type PartChange,
+  modelPart,
+  sameOf,
+  withModels,
+  withPartBack,
+  withRouting,
+} from '../bots/model-part.ts';
 import type { Roster } from '../bots/roster.ts';
 import { providersOf } from '../bots/space-files.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -25,6 +32,8 @@ export interface Step extends Place {
   after: Stored;
   /** Of a bot: the part `model` of its file, so that all of it comes back, its spare models and comments too. */
   part?: PartChange;
+  /** The agent that the bot is kept to (R-736), in the place of a choice for its role. */
+  routing?: { before: Routing; after: Routing };
 }
 /** A choice to write. `back`: it is taken back, and the file of the bot gets what stood there. */
 export type Written = Place & { choice: Stored; back?: PartChange };
@@ -119,7 +128,9 @@ export class Places {
    * Whether what a change made of this place is still there. In the file of a bot its spare models count too, although
    * without a first one they are no choice.
    */
-  stands(t: Tx, { after, part, ...place }: Step): boolean {
+  stands(t: Tx, { after, part, routing, ...place }: Step): boolean {
+    if (routing !== undefined)
+      return canonicalJson(this.routing(t, place.id) as Json) === canonicalJson(routing.after as Json);
     if (canonicalJson(this.read(t, place) as Json) !== canonicalJson(after as Json)) return false;
     if (place.scope !== 'bot' || part === undefined) return true;
     const text = this.#o.home()?.view(t)?.read(fileOf(place.id)) ?? null;
@@ -178,12 +189,30 @@ export class Places {
     );
   }
 
-  #writeBots(t: Tx, all: readonly Written[], deviceId: string): Map<string, PartChange> {
-    if (all.length === 0) return new Map();
+  /** The agent that a bot is kept to, and how it goes about its work. */
+  routing(r: Reader, bot: string): Routing {
+    const own = this.#o.roster()?.find(r, bot)?.file?.model;
+    return own === undefined ? {} : routingOf(own);
+  }
+  writeRouting(t: Tx, bot: string, routing: Routing, deviceId: string): void {
+    const { home, view } = this.#home(t);
+    const before = view.read(fileOf(bot));
+    if (before === null) throw new XinuError('not_found', 'there is no such bot', { bot });
+    const files = [{ path: fileOf(bot), text: withRouting(before, routing) }];
+    home.commitIn(t, { verb: 'edit', files, actor: { kind: 'owner', deviceId }, origin: 'owner' });
+    if (this.#o.wake !== undefined) openOf(t).afterCommit.push(this.#o.wake);
+  }
+
+  #home(t: Tx) {
     const home = this.#o.home();
     const view = home?.view(t) ?? null;
     if (home === null || view === null)
       throw new XinuError('conflict', 'the first files are being made', { reason: 'starting' });
+    return { home, view };
+  }
+  #writeBots(t: Tx, all: readonly Written[], deviceId: string): Map<string, PartChange> {
+    if (all.length === 0) return new Map();
+    const { home, view } = this.#home(t);
     const written = all.map(({ id, role, choice, back }) => {
       const before = view.read(fileOf(id));
       if (before === null) throw new XinuError('not_found', 'there is no such bot', { bot: id });

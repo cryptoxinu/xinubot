@@ -113,7 +113,13 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         allowed: () => h.port('allowedChain'),
         resolveModels,
       };
-      const asking = { ...common, ...asks, tools, control, ownModels: () => h.port('ownModels')() };
+      // A bot that is kept to an agent asks no other, whoever would name it (R-736).
+      const mayAsk = (bot: string, ref: ModelRef): boolean => choice()?.mayAsk(bot, ref) ?? true;
+      const ownModels = (bot: string): ModelRef[] =>
+        h
+          .port('ownModels')()
+          .filter((ref) => mayAsk(bot, ref));
+      const asking = { ...common, ...asks, tools, control, ownModels, mayAsk };
       const judging = new Judging({ ...common, ...asks, late: (l) => verdicts.add(l) });
       h.provide('judging', judging);
       const chosenAt = (r: Reader, run: Run): number => choice()?.chosenAt(r, run) ?? 0;
@@ -167,11 +173,18 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           aloneWork(r, run, run.tier === 'background' ? 'background' : 'talk'),
         );
         if (work === null || isOwnersTurn(run)) return [];
-        const where = { bot, space, threadId, runId, alone: { plans: true, budgetMicro } };
+        const where = {
+          bot,
+          space,
+          threadId,
+          runId,
+          itself: true,
+          alone: { plans: true, budgetMicro },
+        } as const;
         const found = h.optional('modelChoice')?.resolve(work.role, where, policy);
         const chain = aloneChain(
           control(),
-          withSignIns(control(), work.own, space),
+          withSignIns(control(), work.own, space).filter((ref) => mayAsk(bot, ref)),
           found?.chain ?? [],
           (account) => !readyOnly || planLeaves.probe(run, account),
         );
@@ -192,12 +205,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         const work = store().readTx((r) =>
           aloneWork(r, run, run.tier === 'background' ? 'background' : 'talk'),
         );
-        const where = { bot, space, threadId, runId };
+        const where = { bot, space, threadId, runId, itself: true } as const;
         const found = h.optional('modelChoice')?.resolve(work?.role ?? 'talk', where, policy) ?? null;
         if (found === null || work === null) return found;
         // Nobody waits for it: those that it asks are the ones that its automation names, then those chosen for that
         // kind of work, and no plan without a leave for that sign-in. The same chain as `modelPicker` gives the run.
-        const own = withSignIns(control(), work.own, space);
+        const own = withSignIns(control(), work.own, space).filter((ref) => mayAsk(bot, ref));
         const chain = aloneChain(control(), own, found.chain, (account) =>
           planLeaves.probe({ id: runId, attended }, account),
         );

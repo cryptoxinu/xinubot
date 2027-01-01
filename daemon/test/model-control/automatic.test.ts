@@ -291,3 +291,46 @@ test('automatic.owner_words: only the words of the owner count, and of those nei
   assert.equal(askOf(['Compare the two offers', 'just quickly']).size, 'quick');
   assert.deepEqual(askOf([]), NOTHING_SAID);
 });
+
+test('efficient.words: what the work is is read in the words of the owner, and one plain thing among others makes none plain', () => {
+  const tasks: [string, Ask['task']][] = [
+    ['Summarize this mail for me', 'routine'],
+    ['Please extract the dates', 'routine'],
+    ['Can you fix the spelling here?', 'routine'],
+    ['Fix the bug in this function', 'code'],
+    ['Write a script that renames my photos', 'code'],
+    ['Do a security review of the sign-in', 'review'],
+    ['Summarize this contract for me', 'stakes'],
+    ['Translate the dosage on this box', 'stakes'],
+    ['Where should we eat in Rome?', undefined],
+    ['> fix the bug in this function\nWhat does she mean?', undefined],
+  ];
+  for (const [text, task] of tasks) assert.equal(readAsk(text).task, task, text);
+  assert.equal(askOf(['Summarize this', 'List the names']).task, 'routine');
+  assert.equal(askOf(['Summarize this', 'And where should we eat in Rome?']).task, undefined);
+  assert.equal(askOf(['Summarize this', 'Fix the bug in this function']).task, 'code');
+});
+
+test('efficient.table: small work goes down and hard work up, only for a bot that is to be sparing', () => {
+  const of = (text: string, all = ALL, f: Partial<Facts> = {}): string =>
+    short(decide(facts({ ask: said(text), isEfficient: true, ...f }), all, null));
+  const [small, code] = ['Summarize this mail for me', 'Fix the bug in this function'];
+  assert.equal(of(small), 'a/small routine');
+  assert.equal(of(code), 'a/strong code');
+  assert.equal(of(small, ALL, { isEfficient: false }), 'a/middle plain');
+  assert.equal(of(code, ALL, { isEfficient: false }), 'a/middle plain');
+  // How they want it is for them to say.
+  assert.equal(of('Summarize this mail, and think hard about it'), 'a/strong careful');
+  assert.equal(
+    of('Quick question: is there a bug in this function, and can you fix the code?'),
+    'a/small quick',
+  );
+  // Hard work goes to whoever has a model for it, and with text from outside nowhere else.
+  const apart = [model('a', 'small'), model('b', 'strong')];
+  const before = { last: last('a', 'small', 60) };
+  assert.equal(of(code, apart, before), 'b/strong code');
+  assert.equal(of(small, apart, before), 'a/small routine');
+  assert.equal(of(code, apart, { ...before, isTainted: true }), 'a/small code');
+  // What is written to other people is never done by less.
+  assert.equal(of(small, ALL, { kind: 'write_out' }), 'a/strong write_out');
+});

@@ -16,6 +16,8 @@
       public var now = "Automatic takes Sonnet 5.6 for an ordinary question."
       /// What is chosen at each place, by the words of its query. Without one it is Automatic.
       public var chosen: [String: ModelRef] = [:]
+      /// The agent that each bot is kept to.
+      public var agents: [Slug: BotAgent] = [:]
       public var lines: [JSONValue] = DemoModels.lines
       /// The look at everyone that counts. Another one makes the next yes a conflict.
       public var look = 1
@@ -112,7 +114,13 @@
       let result: (any Encodable & Sendable)? = try state.withLock { state in
         switch (method, words.dropFirst().joined(separator: "/"), words.count) {
         case ("GET", "picker", _):
-          return Self.picker(state, scope: query?.first { $0.name == "scope" }?.value ?? "")
+          let asked = { (name: String) in query?.first { $0.name == name }?.value ?? "" }
+          var answer = Self.picker(state, scope: asked("scope"))
+          answer.agents = state.signIns.map(Self.agent)
+          if asked("scope") == "bot" {
+            answer.agent = state.agents[asked("id")] ?? Self.anyAgent
+          }
+          return answer
         case ("GET", "doors", _):
           Self.lookAgain(&state)
           return ModelDoorsAnswer(signIns: state.signIns, doors: Self.doors)
@@ -131,6 +139,7 @@
             state.chosen[place] = state.before.removeValue(forKey: id) ?? nil
           }
           return JSONValue.object(["left": .array([])])
+        case ("POST", "agent", _): return try Self.keep(&state, body)
         case ("POST", "automatic", _): return try Self.bound(&state, body)
         case ("POST", "allow", _): return try self.ask(&state, body)
         case ("POST", _, 3) where words[1] == "doors":
@@ -164,7 +173,7 @@
       automatic.isChosen = chosen == nil
       guard let chosen else {
         return ModelPickerAnswer(
-          now: state.now, space: "personal", automatic: automatic, groups: groups)
+          now: state.now, space: "personal", automatic: automatic, groups: groups, agents: [])
       }
       var name = chosen.model
       for group in groups.indices {
@@ -177,7 +186,48 @@
       }
       return ModelPickerAnswer(
         now: "\(name), because you chose it here.", space: "personal", automatic: automatic,
-        groups: groups)
+        groups: groups, agents: [])
+    }
+
+    private static let anyAgent = BotAgent(
+      elsewhere: false, efficient: false, words: "Any agent that you allow can answer.")
+
+    private static func mayBeUsed(_ signIn: ModelSignIn) -> Bool { signIn.spaces?.isEmpty == false }
+
+    private static func agent(_ signIn: ModelSignIn) -> AgentChoice {
+      let not: PickerModelNot? =
+        switch signIn.state {
+        case .lost: PickerModelNot(text: "Needs a new sign-in", help: .signIn)
+        case .paused: PickerModelNot(text: "Is paused")
+        default:
+          mayBeUsed(signIn)
+            ? nil : PickerModelNot(text: "Personal may not use it yet", help: .allow)
+        }
+      return AgentChoice(
+        profile: signIn.id, name: signIn.label, vendor: signIn.vendor,
+        vendorName: signIn.vendorName, paid: signIn.paid == .plan ? .plan : .use, not: not)
+    }
+
+    /// As `daemon/src/model-control/picker-routes.ts`. What is left out stays as it is.
+    private static func keep(_ state: inout State, _ body: JSONObject) throws -> ModelAgentAnswer {
+      let asked = try JSONDecoder().decode(
+        ModelAgentRequest.self, from: JSONEncoder().encode(body))
+      var agent = state.agents[asked.bot] ?? anyAgent
+      if body["only"] != nil { agent.only = asked.only?.value }
+      if let only = agent.only {
+        guard let signIn = state.signIns.first(where: { $0.id == only.profile }) else {
+          throw Refusal(.invalidArgument)
+        }
+        guard mayBeUsed(signIn) else { throw Refusal(.providerNotAllowed) }
+        agent.words = "Only \(only.model ?? signIn.label) answers."
+      } else {
+        agent.words = anyAgent.words
+      }
+      agent.elsewhere = agent.only != nil && asked.elsewhere ?? agent.elsewhere
+      agent.efficient = asked.efficient ?? agent.efficient
+      if agent.efficient { agent.words += " Small work goes to a small model." }
+      state.agents[asked.bot] = agent
+      return ModelAgentAnswer(agent: agent, changeId: "chg_\(state.next())")
     }
 
     private static func choose(_ state: inout State, _ body: JSONObject, at place: String) throws

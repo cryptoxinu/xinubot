@@ -30,6 +30,8 @@ export interface FactsParts {
   /** Whether the owner's signed leave could let this run draw on a plan (R-637). The one place that decides is asked
    * through `PlanLeaves.look`; without it no run but an attended owner's own may use a plan. */
   leaveCovers?: (r: Reader, run: { id: string; attended: boolean }) => boolean;
+  /** Whether a model has a value of the vault in its memory in this talk (R-728). */
+  isVaultRead?: (threadId: string) => boolean;
 }
 /** All that the choice for one run rests on. */
 export interface Seen {
@@ -38,6 +40,8 @@ export interface Seen {
   known: KnownKind[];
   bounds: Bounds;
   today: Today;
+  /** Whether this work may draw on a plan at all (R-637). */
+  mayUsePlans: boolean;
 }
 
 const strengthIn = (v: unknown): Strength | undefined => STRENGTHS.find((s) => s === v);
@@ -48,7 +52,7 @@ export function gather(
   o: FactsParts,
   role: Role,
   w: Where,
-  only?: { seesPictures?: boolean },
+  only?: { seesPictures?: boolean; isEfficient?: boolean },
 ): Seen | null {
   const [control, facts] = [o.control(), o.facts()];
   if (control === null || facts === null) return null;
@@ -79,14 +83,23 @@ export function gather(
     ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans },
     wantsPictures: said.hasPicture || only?.seesPictures === true,
   });
+  const last = kind === 'talk' ? lastIn(r, w.threadId, known) : null;
+  const able =
+    only?.isEfficient === true
+      ? fitting(candidates, {
+          ...{ control, known, hasPicture: said.hasPicture, tokens: last?.tokens ?? 0 },
+          isVaultRead: w.threadId !== undefined && o.isVaultRead?.(w.threadId) === true,
+        })
+      : candidates;
   return {
-    ...{ known, bounds, today },
-    candidates: only?.seesPictures === true ? candidates.filter((c) => sees(known, c.ref)) : candidates,
+    ...{ known, bounds, today, mayUsePlans },
+    candidates: only?.seesPictures === true ? able.filter((c) => sees(known, c.ref)) : able,
     facts: {
       ...{ kind, now, isTainted: labels.untrusted, isCareful: today.isCareful },
+      ...(only?.isEfficient === true ? { isEfficient: true } : {}),
       ask: isOwners ? askOf(said.own) : NOTHING_SAID,
       ...(run?.strength === undefined ? {} : { wish: run.strength }),
-      last: kind === 'talk' ? lastIn(r, w.threadId, known) : null,
+      last,
       ...(parent === null || kind !== 'part' ? {} : { above: aboveOf(r, parent, above, known) }),
       leftMicro: limits.length === 0 ? null : Math.max(0, Math.min(...limits)),
     },
@@ -160,6 +173,42 @@ function aboveOf(
 
 const sees = (known: readonly KnownKind[], ref: ModelRef): boolean =>
   known.find((k) => sameRef(k.ref, ref))?.info.capabilities.includes('images') === true;
+
+/** What the next answer adds to what a talk holds already. */
+const ROOM = 1.5;
+/**
+ * Those that can do what this talk needs: see its picture, read all of it, and have the value of the vault that it goes
+ * on with. What none of them can is no reason to have nobody.
+ */
+function fitting(
+  all: readonly Candidate[],
+  o: {
+    control: ModelControl;
+    known: readonly KnownKind[];
+    hasPicture: boolean;
+    tokens: number;
+    isVaultRead: boolean;
+  },
+): Candidate[] {
+  const { control, known, tokens } = o;
+  const infoOf = ({ ref }: Candidate) => known.find((k) => sameRef(k.ref, ref))?.info;
+  const getsVault = ({ ref }: Candidate): boolean => {
+    const runtime = control.runtimeOf(ref);
+    return runtime === null || planDoors.get(runtime)?.isWithoutVault !== true;
+  };
+  const needs: ((c: Candidate) => boolean)[] = [
+    ...(o.hasPicture ? [(c: Candidate) => sees(known, c.ref)] : []),
+    ...(o.isVaultRead ? [getsVault] : []),
+    (c) => (infoOf(c)?.contextTokens ?? 0) >= tokens * ROOM,
+  ];
+  return needs.reduce<Candidate[]>(
+    (left, can) => {
+      const fit = left.filter(can);
+      return fit.length > 0 ? fit : left;
+    },
+    [...all],
+  );
+}
 
 /** What Automatic may take here, the preferred of each strength first, each with what stands in its way now. */
 export function candidatesOf(

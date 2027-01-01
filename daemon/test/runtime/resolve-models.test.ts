@@ -33,6 +33,8 @@ const base: Resolved = {
     skipped: [],
   },
 };
+/** A bot that is kept to no agent. */
+const FREE = { mayAsk: () => true, isKept: () => false };
 /** A talk whose switch to the model for writing stands like this. */
 const store = (switched: string | null) => () =>
   ({
@@ -45,9 +47,9 @@ const pick = (found?: Partial<Resolved>, switched: string | null = null) =>
     choice: () =>
       found === undefined
         ? null
-        : ({ resolve: () => ({ ...base, ...found }) } satisfies Pick<
+        : ({ ...FREE, resolve: () => ({ ...base, ...found }) } satisfies Pick<
             ModelChoice,
-            'resolve'
+            'resolve' | 'mayAsk' | 'isKept'
           > as unknown as ModelChoice),
   });
 const scope = { bot: 'ada', threadId: 'thr_1', space: 'work' };
@@ -103,7 +105,7 @@ const forRun = (
   return modelPicker({
     sources,
     control: () => control,
-    choice: () => ({ resolve: () => ({ ...base, ...found }) }) as unknown as ModelChoice,
+    choice: () => ({ ...FREE, resolve: () => ({ ...base, ...found }) }) as unknown as ModelChoice,
     store: () =>
       ({
         readTx: (fn: (r: unknown) => unknown) => fn({ prepare: () => ({ get: () => row }) }),
@@ -126,4 +128,27 @@ test('automatic.unattended: what nobody waits for says too why Automatic chose i
   const found: Partial<Resolved> = { mode: 'automatic', chain: [plan, key], chosen: [plan], automatic };
   for (const run of [{ attended: 0 }, { attended: 1, parent_id: 'run_0' }] as const)
     assert.deepEqual(await forRun(run, found), { chain: [key], wanted: [], automatic });
+});
+
+test('kept.unattended: a bot that is kept to a plan says why nobody does such work, and a paid one is not asked', async () => {
+  const kept: Partial<Resolved> = { chain: [plan], chosen: [plan], isKept: true };
+  const row = { id: 'run_1', root_id: 'run_1', needs: null, link_tools: null, attended: 0 };
+  const picked = (isCovered: boolean) =>
+    modelPicker({
+      ...{ sources, control: () => control, leaveCovers: () => isCovered },
+      choice: () =>
+        ({
+          ...{ mayAsk: (_: string, r: ModelRef) => r.profile === 'plan', isKept: () => true },
+          resolve: () => ({ ...base, ...kept }),
+        }) as unknown as ModelChoice,
+      store: () =>
+        ({
+          readTx: (fn: (r: unknown) => unknown) => fn({ prepare: () => ({ get: () => row }) }),
+        }) as unknown as Store,
+    })('talk', { ...scope, id: 'run_1' });
+  const alone = await picked(false);
+  assert.deepEqual(alone.chain, []);
+  assert.match(alone.why ?? '', /nothing that you have signed lets this work use it without you/);
+  const covered = await picked(true);
+  assert.deepEqual([covered.chain, covered.why], [[plan], undefined]);
 });

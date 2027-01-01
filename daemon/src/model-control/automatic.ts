@@ -30,6 +30,8 @@ export interface Facts {
   above?: { mayHave: Strength; strength: Strength; vendor: string; price: PerMillion | null };
   /** So much is spent today that only small models and plans are taken. */
   isCareful: boolean;
+  /** The bot is to take a small model for small things, and looks closer at what the work is (R-736). */
+  isEfficient?: boolean;
   /** What the run and the day have left; null when nothing limits them. */
   leftMicro: number | null;
   now: number;
@@ -44,6 +46,10 @@ export type Cause =
   | 'quick'
   | 'light'
   | 'hard'
+  | 'routine'
+  | 'code'
+  | 'review'
+  | 'stakes'
   | 'goes_on'
   | 'plain'
   | 'stays';
@@ -73,7 +79,7 @@ const MOST = 6;
 const rank = (s: Strength): number => STRENGTHS.indexOf(s);
 const down = (s: Strength): Strength => STRENGTHS[Math.max(0, rank(s) - 1)] ?? 'small';
 export const weaker = (a: Strength, b: Strength): Strength => (rank(a) <= rank(b) ? a : b);
-const isAbove = (a: Strength, b: Strength): boolean => rank(a) > rank(b);
+export const isAbove = (a: Strength, b: Strength): boolean => rank(a) > rank(b);
 const costOf = (p: PerMillion | null, tokens: number, cached = false): number =>
   p === null ? 0 : (tokens * (cached ? p.cached : p.input) + USUAL.output * p.output) / 1_000_000;
 export const isDearer = (a: PerMillion | null, b: PerMillion | null): boolean =>
@@ -87,6 +93,12 @@ function wanted(f: Facts): { strength: Strength; cause: Cause } {
   if (f.kind === 'automation') return { strength: 'middle', cause: 'automation' };
   if (f.kind === 'part') return { strength: partOf(f), cause: 'part' };
   if (f.kind === 'write_out') return { strength: 'strong', cause: 'write_out' };
+  const { task } = f.ask;
+  // How they want it is for them to say. What the work is counts behind that.
+  if (f.isEfficient === true && task !== undefined && (f.ask.size === 'plain' || f.ask.size === 'hard')) {
+    if (task !== 'routine') return { strength: 'strong', cause: task };
+    if (f.ask.size === 'plain') return { strength: 'small', cause: 'routine' };
+  }
   switch (f.ask.size) {
     case 'careful':
       return { strength: 'top', cause: 'careful' };
@@ -156,8 +168,26 @@ function vendorsOf(f: Facts, all: readonly Candidate[], first: string | null): s
   const order = f.isTainted
     ? [...of, ...(first === null ? [] : [first]), ...plans, ...all.map((c) => c.vendor)]
     : [...(first === null ? [] : [first]), ...talks, ...plans, ...all.map((c) => c.vendor)];
-  const there = [...new Set(order)].filter((v) => all.some((c) => c.vendor === v));
+  const named = [...new Set(order)].filter((v) => all.some((c) => c.vendor === v));
+  const there = ableFirst(f, all, first, named);
   return [...there.filter(usable), ...there.filter((v) => !usable(v))];
+}
+
+/**
+ * Hard work goes to a company that has a model for it, before one that has only smaller ones. What holds text from
+ * outside stays where it is, and the company that the owner puts first stays first.
+ */
+function ableFirst(
+  f: Facts,
+  all: readonly Candidate[],
+  first: string | null,
+  vendors: readonly string[],
+): readonly string[] {
+  const { strength } = wanted(f);
+  if (f.isEfficient !== true || f.isTainted || !isAbove(strength, 'middle')) return vendors;
+  const isAble = (v: string): boolean =>
+    v === first || all.some((c) => c.vendor === v && c.out === null && isAbove(c.strength, 'middle'));
+  return [...vendors.filter(isAble), ...vendors.filter((v) => !isAble(v))];
 }
 
 /** The model for this strength, or one step down when it would take too much of what is left. */

@@ -19,7 +19,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
   return {
     name: 'spawn_task',
     description:
-      'Delegate or use task.handoff. Only instructions are shared. Sensitive data needs consent. Limit by tool or tool.operation. Announce and end. Results follow.',
+      'Delegate or use task.handoff. Only instructions are shared. Sensitive data needs consent. Limit by tool or tool.operation; without tools it only looks up. Announce and end. Results follow.',
     load: 'always',
     operations: {
       spawn: {
@@ -32,7 +32,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
             tier: { type: 'string', enum: ['background', 'primary', 'strong'] },
             deadlineSeconds: { type: 'integer', minimum: 30, maximum: 3_600 },
           },
-          ['title', 'instructions', 'tools'],
+          ['title', 'instructions'],
         ),
         ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },

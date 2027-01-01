@@ -11,12 +11,14 @@ public struct BotWish: Sendable, Equatable {
   public var starter: Slug?
   public var look: NewBotLook
   public var spaces: [Slug]
+  public var agent: AgentWish
 
   public init(
-    name: String, job: String = "", starter: Slug? = nil, look: NewBotLook, spaces: [Slug]
+    name: String, job: String = "", starter: Slug? = nil, look: NewBotLook, spaces: [Slug],
+    agent: AgentWish = AgentWish()
   ) {
     (self.name, self.job, self.starter) = (name, job, starter)
-    (self.look, self.spaces) = (look, spaces)
+    (self.look, self.spaces, self.agent) = (look, spaces, agent)
   }
 }
 
@@ -48,6 +50,11 @@ extension Workspace {
     ]
     if !wish.job.isEmpty { body["job"] = .string(wish.job) }
     if let starter = wish.starter { body["starter"] = .string(starter) }
+    if let only = wish.agent.only {
+      body["only"] = try json(only)
+      if wish.agent.elsewhere { body["elsewhere"] = .bool(true) }
+    }
+    if wish.agent.efficient { body["efficient"] = .bool(true) }
     return try await now(
       Mutation(kind: .other, route: "POST /bots", body: body), reading: NewBotAnswer.self)
   }

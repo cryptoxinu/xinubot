@@ -104,31 +104,31 @@ test('limits.names: a bot that does not exist brings the names of its own space,
   assert.doesNotMatch(here ?? '', /lawyer/);
 });
 
-test('limits.children: ten at once give two, a place comes back, and the seventh of a root is refused for good', async (t) => {
+test('limits.children: ten at once give three, a place comes back, and the seventh of a root is refused for good', async (t) => {
   const x = await delegationLab(t);
   const one = (n: number) => ({
     name: 'spawn_task',
     args: { op: 'spawn', title: `Part ${n}`, instructions: `Do part ${n}.`, tools: ['memory.search'] },
   });
   const ten = calls(...Array.from({ length: 10 }, (_, n) => one(n)));
-  x.plays('primary', ten, says('Two have started.'));
-  x.plays('primary/child', slowly(10_000, says('One.')), slowly(10_000, says('Two.')));
+  x.plays('primary', ten, says('Three have started.'));
+  x.plays('primary/child', ...['One.', 'Two.', 'Three.'].map((said) => slowly(10_000, says(said))));
   const thread = x.chat();
   const id = await x.talk(thread, 'Do ten things.');
   const got = await x.results(id);
   const refused = got.filter((r) => r.error);
-  assert.deepEqual([got.length, refused.length], [10, 8]);
+  assert.deepEqual([got.length, refused.length], [10, 7]);
   const ids = x.runs("link = 'spawn'").map((r) => r.id);
-  assert.equal(ids.length, 2);
+  assert.equal(ids.length, 3);
   for (const r of refused) {
-    assert.match(r.text, /^lease_limit: 2 are at work for you already/);
+    assert.match(r.text, /^lease_limit: 3 are at work for you already/);
     for (const child of ids) assert.ok(r.text.includes(child));
   }
   // Each news of a child goes on with the same work, and may begin another one.
   let over = false;
   const goOn = (): Turn => {
     const begun = x.runs("link = 'spawn'");
-    if (over || begun.filter((r) => isActive(r.state)).length === 2) return says('They are at work.');
+    if (over || begun.filter((r) => isActive(r.state)).length === 3) return says('They are at work.');
     over = begun.length === 6;
     return calls(one(begun.length + 1));
   };

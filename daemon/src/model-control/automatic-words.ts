@@ -16,13 +16,19 @@ const CAUSES: Readonly<Record<Cause, string>> = {
   quick: 'you asked for a quick answer',
   light: 'it is a quick question',
   hard: 'this is hard work',
+  routine: 'this is a simple task',
+  code: 'this is work on code',
+  review: 'this is a review',
+  stakes: 'much hangs on the answer',
   goes_on: 'it goes on with hard work',
   plain: 'it is an ordinary question',
   stays: 'it has just read this talk',
 };
 
+export const causeWords = (cause: Cause): string => `because ${CAUSES[cause]}`;
+
 /** The reason of what nobody has asked anything special of. */
-export const PLAIN = `because ${CAUSES.plain}`;
+export const PLAIN = causeWords('plain');
 
 export const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
 
@@ -45,12 +51,9 @@ export interface WordParts {
   today: Pick<Today, 'carefulFrom' | 'spent'>;
   now: number;
   zone: string;
-  /** What the owner named for this message, when this space may not use it. */
-  refused?: string;
 }
 /** What follows the name of the model in the line under an answer: one reason, the one that explains the most. */
 export function because(d: Decision, w: WordParts): string {
-  if (w.refused !== undefined) return `because this space may not use ${w.refused}`;
   if (d.instead !== undefined) {
     const [first] = d.chain;
     const isAlike = first !== undefined && sameModel(first, d.instead.ref);
@@ -60,7 +63,7 @@ export function because(d: Decision, w: WordParts): string {
   if (d.money === 'careful')
     return `because today's spending has reached ${dollars(w.today.carefulFrom ?? w.today.spent)}`;
   if (d.money === 'left') return 'because little of the money for this is left';
-  return `because ${CAUSES[d.cause]}`;
+  return causeWords(d.cause);
 }
 
 /** Behind a name: why it cannot answer, and until when. */

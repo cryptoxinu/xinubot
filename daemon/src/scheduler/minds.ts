@@ -33,15 +33,16 @@ export function mindsOf(
   const { space } = a.delivery;
   const control = p.modelControl();
   const choice = p.modelChoice();
-  const own = withSignIns(control, a.models ?? [], space);
+  const own = withSignIns(control, a.models ?? [], space).filter((ref) => choice?.mayAsk(bot, ref) ?? true);
   // What was chosen for its own talk counts there, too.
   const threadId = findAutomation(r, { bot, slug: a.slug })?.threadId ?? undefined;
   // A leave speaks of the owner's own work, and not of what a mail or a call of somebody else begins.
   const isOwners = originOf(causeOf(a.trigger)) === 'owner';
   const work = { bot, automation: a.slug, mandate: mandateId };
   const isCovered = (account?: string): boolean => isOwners && p.planLeaves().coversWork(r, work, account);
+  const itself = true as const;
   const alone = { plans: isCovered(), budgetMicro: a.budget.perRunMicro };
-  const where = { bot, space, alone, ...(threadId === undefined ? {} : { threadId }) };
+  const where = { bot, space, itself, alone, ...(threadId === undefined ? {} : { threadId }) };
   const found = choice?.resolve(a.model === 'background' ? 'background' : 'talk', where);
   const minds = aloneChain(control, own, found?.chain ?? [], isCovered).map((ref): AutomationModel => {
     const isOwn = own.some(
@@ -49,7 +50,7 @@ export function mindsOf(
     );
     return {
       ...{ name: choice?.nameOf(ref) ?? ref.model, isCloud: isCloud(r, ref) },
-      ...(!isOwn && found?.mode === 'automatic' ? { byTask: true } : {}),
+      ...(!isOwn && found?.automatic !== undefined ? { byTask: true } : {}),
     };
   });
   // The same one through another sign-in is no other one to the owner.

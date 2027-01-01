@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Labels } from '@xinu/proto';
+import { BEGIN_RUNS } from '../bots/delegation/rights.ts';
+import { isBelow } from '../engine/links.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -11,6 +13,7 @@ import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { threadRecord } from '../store/thread-record.ts';
 import { unionLabels } from '../store/tx.ts';
 import { jsonBlob, readJson } from '../tools/stored.ts';
+import type { Tool } from '../tools/types.ts';
 import { versioned } from './context.ts';
 import type { Entry } from './history.ts';
 
@@ -111,8 +114,12 @@ export class Sessions {
       ...{ skills: indexes.skills, connectors: indexes.connectors },
     };
     const withoutTools = run !== undefined && this.#p.store().readTx((r) => automationForbidsTools(r, run));
+    const { core, pinned } = s.tools(bot);
+    // Nobody passes on what was given to them, so they are not shown how (the executor refuses it as well).
+    const isGiven = run !== undefined && isBelow(run);
+    const may = ({ name }: Tool): boolean => !isGiven || !BEGIN_RUNS.has(name);
     const { prefix, over } = assemble({
-      tools: withoutTools ? { core: [], pinned: [] } : s.tools(bot),
+      tools: withoutTools ? { core: [], pinned: [] } : { core: core.filter(may), pinned: pinned.filter(may) },
       texts,
     });
     if (over.length > 0) log().info('prompt.over', { bot, parts: over.join(), ...prefix.tokens });

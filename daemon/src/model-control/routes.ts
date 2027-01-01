@@ -65,9 +65,10 @@ export function mountRoutes(p: RouteParts): void {
   ): (ModelRef & { extraDayMicro: number }) | null {
     const prices = p.prices();
     if (scope !== 'bot' || prices === null) return null;
-    const [primary, writing] = (['talk', 'write_out'] as const).map(
-      (role) => p.resolver.resolve(r, role, where).chain[0],
-    );
+    const [primary, writing] = (['talk', 'write_out'] as const).map((role) => {
+      const { chosen, chain } = p.resolver.resolve(r, role, where);
+      return chosen[0] ?? chain[0];
+    });
     if (primary === undefined || writing === undefined || sameModel(primary, writing)) return null;
     try {
       const extraDayMicro = extraDay(r, { clock: p.clock, prices }, { bot: id }, { primary, writing });

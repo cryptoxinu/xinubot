@@ -1,3 +1,4 @@
+import type { Only } from '../bots/bot-file.ts';
 import { onBotRemoved } from '../bots/ends.ts';
 import { registerConnectionSource } from '../connections/registry.ts';
 import type { Run, RunContext } from '../engine/types.ts';
@@ -14,6 +15,7 @@ import { planLanes } from '../runtime/runtimes.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import type { AnsweredBy } from '../store/messages.ts';
+import { checkOnly } from './agents.ts';
 import { answeredBy, shownName } from './automatic-words.ts';
 import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
@@ -53,6 +55,12 @@ export interface ModelChoice {
    * `wanted`: the most that it may cost, in millionths of a dollar.
    */
   otherMaker(r: Reader, where: Where, o: { first: ModelRef; wanted: number }): OtherMaker;
+  /** Whether the bot may ask this model at all: one that is kept to an agent asks no other (R-736). */
+  mayAsk(bot: string, ref: ModelRef): boolean;
+  /** Whether the bot is kept to an agent, and nobody may stand in for it. */
+  isKept(bot: string): boolean;
+  /** For a bot that is still to be made. `known` comes back when the programs of the plans have been looked at. */
+  agents: { check(r: Reader, only: Only, spaces: readonly string[]): void; known(): Promise<void> };
   /** The name of a model as the owner reads it. */
   nameOf(ref: ModelRef): string;
   /** When the owner last chose the model that this run begins with; 0 when they never did. */
@@ -87,7 +95,10 @@ export function modelControlModule(): DaemonModule {
       const planLeaves = new PlanLeaves({ store: () => h.store, clock, isHosted: () => isHosted(h) });
       const leaveCovers = (r: Reader, run: { id: string; attended: boolean }): boolean =>
         planLeaves.look(r, run);
-      const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts, leaveCovers });
+      const isVaultRead = (threadId: string): boolean => h.optional('vaultUse')?.isRead?.(threadId) === true;
+      const resolver = new Resolver({
+        ...{ clock, places, roster, control: maybeControl, facts, leaveCovers, isVaultRead },
+      });
       const changes = new Changes({
         clock,
         newId: idMaker(clock),
@@ -96,12 +107,18 @@ export function modelControlModule(): DaemonModule {
         roster,
         control,
         policy,
+        facts,
       });
       const signals = () => h.port('signals');
       const talk = new ModelTalk({
         ...{ clock, control: maybeControl, facts, changes, places, resolver, policy, signals },
       });
 
+      // One that is off or paused says so itself, at its door.
+      const plansKnown = async (): Promise<void> => {
+        const modules = new Set(planDoors.keys().flatMap((runtime) => planDoors.moduleOf(runtime) ?? []));
+        await Promise.allSettled([...modules].map((name) => h.need(name)));
+      };
       h.provide('modelChoice', {
         resolve: (role, where, given) =>
           h.store.readTx((r: Reader) =>
@@ -113,6 +130,12 @@ export function modelControlModule(): DaemonModule {
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
         otherMaker: (r, where, o) =>
           otherMaker(r, { clock, control: maybeControl, facts, leaveCovers }, where, o),
+        mayAsk: (bot, ref) => h.store.readTx((r: Reader) => resolver.mayAsk(r, bot, ref)),
+        isKept: (bot) => h.store.readTx((r: Reader) => resolver.isKept(r, bot)),
+        agents: {
+          check: (r, only, spaces) => checkOnly(r, { control, facts, roster }, only, spaces),
+          known: () => plansKnown(),
+        },
         nameOf: (ref) => shownName(facts()?.all() ?? [], ref),
         chosenAt: (r, run) => chosenAt(r, resolver, run),
         askForWriting: (t, a) => talk.askForWriting(t, a),
@@ -123,11 +146,6 @@ export function modelControlModule(): DaemonModule {
         prices: () => h.optional('prices'),
       });
       const need = (): ModelFacts => h.port('modelFacts');
-      // One that is off or paused says so itself, at its door.
-      const plansKnown = async (): Promise<void> => {
-        const modules = new Set(planDoors.keys().flatMap((runtime) => planDoors.moduleOf(runtime) ?? []));
-        await Promise.allSettled([...modules].map((name) => h.need(name)));
-      };
       const signIns = new SignIns({
         ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
         connections: () => h.port('connections'),
@@ -137,8 +155,9 @@ export function modelControlModule(): DaemonModule {
       });
       h.provide('keyDoor', signIns.openFor);
       mountPickerRoutes({
-        ...{ clock, control, facts: need, resolver, signIns, policy },
+        ...{ clock, control, facts: need, resolver, roster, signIns, policy },
         checks: { control, roster },
+        changes,
         store: () => h.store,
         log: () => h.log,
         plansKnown,

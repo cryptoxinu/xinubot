@@ -68,7 +68,8 @@ export class Handoff {
   async facts(a: HandoffArgs, ctx: ToolContext): Promise<ActionFacts> {
     const { parcel, run } = this.#read((r) => ({ parcel: this.#pack(r, a, ctx), run: callerOf(r, ctx) }));
     // Before the owner is asked about something that could not be done.
-    await requireModel(this.#p, { role: 'talk', bot: a.bot, space: parcel.space, labels: parcel.labels });
+    const { space, labels } = parcel;
+    await requireModel(this.#p, { role: 'talk', bot: a.bot, space, labels, from: ctx });
     const target = targetOf(a.bot, run.space, parcel);
     const { told, forOrder } = parcel;
     if (told.tells)
@@ -92,7 +93,7 @@ export class Handoff {
   async run(a: HandoffArgs, ctx: ToolContext): Promise<ToolResult> {
     const p = this.#p;
     const { space, labels } = this.#read((r) => this.#pack(r, a, ctx));
-    await requireModel(p, { role: 'talk', bot: a.bot, space, labels });
+    await requireModel(p, { role: 'talk', bot: a.bot, space, labels, from: ctx });
     return ctx.commit((t) => {
       const run = callerOf(t, ctx);
       requireTop(run);

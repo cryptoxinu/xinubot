@@ -314,7 +314,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
     knowledge: () => h.optional('knowledge'),
   });
   mountBotPictures(h, dir.blobs);
-  mountNewBots({ ...makers, repo, queue, blobs });
+  mountNewBots({ ...makers, repo, queue, blobs, agents: () => h.optional('modelChoice')?.agents ?? null });
   mountHome({ home: repo, edits, ends, words });
   mountProposals({
     ...{ store, queue, words },

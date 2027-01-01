@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { versionLine } from '@xinu/daemon/build-info';
 import { Client } from './client.ts';
+import { agent } from './commands/agent.ts';
 import { backupRun, backupStatus, backupVerify } from './commands/backup.ts';
 import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
@@ -87,6 +88,15 @@ const COMMANDS: Record<string, Command> = {
   model: {
     ...{ args: [], optional: 'thread', does: 'which model answers, why, and what is left' },
     run: (c, out, [id]) => model(c, out, id),
+  },
+  agent: {
+    ...{
+      args: ['bot'],
+      optional: 'change',
+      does: 'which agent a bot works with, or keep it to one of your plans. efficient and full: how sparing it is',
+      changes: true,
+    },
+    run: (c, out, [bot = '', change], op) => agent(c, out, bot, change, op),
   },
   runtime: {
     ...{

@@ -1,3 +1,4 @@
+import type { Only } from '../bots/bot-file.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import type { Strength } from '../models/vendor-list.ts';
 
@@ -19,6 +20,20 @@ export interface Selection {
   mode: 'fixed' | 'balanced' | 'automatic';
   headroomPct?: number;
 }
+/** Whose models Automatic may take: of the one sign-in that the bot is kept to, or of a company that was named. */
+export interface Within {
+  only?: Only;
+  vendor?: string;
+  /** With none of them to be had, those behind it are asked. */
+  goesOn?: true;
+}
+/** One choice that counts somewhere, with the place that it comes from. */
+export interface Layer {
+  from: From;
+  role: Role;
+  choice: Selection;
+  within?: Within;
+}
 /** Where a choice stands. `id`: a thread, a bot, a space, or a message as `<device>:<operation>`; '' for everyone. */
 export interface Place {
   scope: Scope;
@@ -33,6 +48,8 @@ export interface Where {
   threadId?: string;
   /** The run, whose messages can have a choice of their own. */
   runId?: string;
+  /** It is for the work of the run itself, and not for what looks after it. */
+  itself?: true;
   /** Only this message, in the place of those of a run. */
   messageId?: string;
   /**
@@ -65,6 +82,8 @@ export interface Resolved {
   skipped: Skipped[];
   /** Of a choice of Automatic's: what the talk keeps with the answer. */
   automatic?: ByAutomatic;
+  /** The bot is kept to one agent (R-736), so that with an empty chain nobody else may be asked. */
+  isKept?: true;
 }
 /** How hard the work was, and the line under the answer, as it follows the name of the model. */
 export interface ByAutomatic {

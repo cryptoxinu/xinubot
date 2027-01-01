@@ -1,7 +1,16 @@
 import type { Json } from '@xinu/proto';
 import { type Document, type Node, type Pair, type Scalar, isMap, stringify } from 'yaml';
 import { plainDocument } from '../plain-yaml.ts';
-import { type ModelRole, type OwnChoice, modelFields, ownModels, readBot } from './bot-file.ts';
+import {
+  type ModelRole,
+  type OwnChoice,
+  type Routing,
+  modelFields,
+  ownModels,
+  readBot,
+  routingFields,
+  routingOf,
+} from './bot-file.ts';
 
 /** The part `model` of a `BOT.yaml` as it stands there: its lines, and those with nothing or a comment right above. */
 export interface ModelPart {
@@ -66,6 +75,17 @@ export function withModels(text: string, role: ModelRole, choice: OwnChoice | nu
     };
     for (const [field, value] of Object.entries(modelFields(role, choice))) set(['model', field], value);
     set(['model', 'balanced', role], choice?.balanced ?? null);
+  });
+}
+
+/** The text with this agent for the bot. What is chosen for its roles stays, and counts again without it. */
+export function withRouting(text: string, routing: Routing): string {
+  const wanted = routingOf(routing);
+  if (JSON.stringify(routingOf(readBot(text).file.model)) === JSON.stringify(wanted)) return text;
+  return edited(text, (doc) => {
+    for (const [field, value] of Object.entries(routingFields(wanted)))
+      if (value !== null) doc.setIn(['model', field], doc.createNode(value));
+      else if (doc.hasIn(['model', field])) doc.deleteIn(['model', field]);
   });
 }
 

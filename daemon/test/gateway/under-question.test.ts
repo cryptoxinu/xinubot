@@ -28,6 +28,7 @@ test('under_question.table: each route that changes something has its way while 
     'POST /blobs/parts',
     'POST /devices/enrol',
     'POST /memory/audience',
+    'POST /models/agent',
     'POST /models/choice',
     'POST /models/everyone/apply',
     'POST /policy/pending',

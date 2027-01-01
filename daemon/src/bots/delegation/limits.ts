@@ -7,8 +7,8 @@ import { XinuError } from '../../errors.ts';
 import { modeOf } from '../../policy/settings.ts';
 import type { Bot, Roster } from '../roster.ts';
 
-/** Contracts, section 11. What a bot asks and what it splits off count together. */
-export const MOST = { atOnce: 2, inAll: 6, handedOn: 6 } as const;
+/** Contracts, section 11. What a bot asks and what it splits off count together. `guests`: called into one talk at once. */
+export const MOST = { atOnce: 3, guests: 2, inAll: 6, handedOn: 6 } as const;
 
 /**
  * What this run may begin is over: at this moment, or for good (rule 1). Long work begins as many in each of its legs

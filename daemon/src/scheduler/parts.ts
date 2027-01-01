@@ -24,7 +24,7 @@ export interface Parts {
   mandates: () => Mandates;
   blobs: () => BlobStore;
   modelControl: () => Pick<ModelControl, 'profiles' | 'choices'> | null;
-  modelChoice: () => Pick<ModelChoice, 'resolve' | 'nameOf'> | null;
+  modelChoice: () => Pick<ModelChoice, 'resolve' | 'nameOf' | 'mayAsk'> | null;
   /** What the owner's signed leave lets such work draw on (R-637). */
   planLeaves: () => Pick<PlanLeaves, 'coversWork'>;
   /** L89c. */

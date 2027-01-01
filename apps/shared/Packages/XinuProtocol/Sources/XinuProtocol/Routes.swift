@@ -4345,7 +4345,7 @@ public struct NewBotLook: Codable, Sendable, Equatable {
   }
 }
 
-/// job: what it is for, in the owner's words. It can be left out with a starter only.
+/// job: what it is for, in the owner's words. It can be left out with a starter only. only, elsewhere and efficient: the agent that it is kept to, as in `BotAgent`.
 public struct NewBotRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var name: String
@@ -4353,14 +4353,20 @@ public struct NewBotRequest: Codable, Sendable, Equatable {
   public var starter: Slug?
   public var look: NewBotLook
   public var spaces: [Slug]
+  public var only: AgentOnly?
+  public var elsewhere: Bool?
+  public var efficient: Bool?
 
-  public init(clientOpId: ClientOpId, name: String, job: String? = nil, starter: Slug? = nil, look: NewBotLook, spaces: [Slug]) {
+  public init(clientOpId: ClientOpId, name: String, job: String? = nil, starter: Slug? = nil, look: NewBotLook, spaces: [Slug], only: AgentOnly? = nil, elsewhere: Bool? = nil, efficient: Bool? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.job = job
     self.starter = starter
     self.look = look
     self.spaces = spaces
+    self.only = only
+    self.elsewhere = elsewhere
+    self.efficient = efficient
   }
 }
 
@@ -11797,18 +11803,121 @@ public struct AutomaticState: Codable, Sendable, Equatable {
   }
 }
 
-/// now: the sentence of who would answer and why, or why nobody can.
+/// now: the sentence of who would answer and why, or why nobody can. agents: the sign-ins that a bot can be kept to. agent: what the bot of this place works with.
 public struct ModelPickerAnswer: Codable, Sendable, Equatable {
   public var now: String
   public var space: String
   public var automatic: AutomaticState
   public var groups: [PickerGroup]
+  public var agents: [AgentChoice]
+  public var agent: BotAgent?
 
-  public init(now: String, space: String, automatic: AutomaticState, groups: [PickerGroup]) {
+  public init(now: String, space: String, automatic: AutomaticState, groups: [PickerGroup], agents: [AgentChoice], agent: BotAgent? = nil) {
     self.now = now
     self.space = space
     self.automatic = automatic
     self.groups = groups
+    self.agents = agents
+    self.agent = agent
+  }
+}
+
+/// The one sign-in that a bot is kept to, or with provider and model one model of it (R-736).
+public struct AgentOnly: Codable, Sendable, Equatable {
+  public var profile: AccountId
+  public var provider: String?
+  public var model: String?
+
+  public init(profile: AccountId, provider: String? = nil, model: String? = nil) {
+    self.profile = profile
+    self.provider = provider
+    self.model = model
+  }
+}
+
+/// An agent of the owner's: one of the sign-ins. name: as the owner calls it. not: why it cannot be used now.
+public struct AgentChoice: Codable, Sendable, Equatable {
+  public var profile: AccountId
+  public var name: String
+  public var vendor: String
+  public var vendorName: String
+  public var paid: Paid
+  public var not: PickerModelNot?
+
+  public init(profile: AccountId, name: String, vendor: String, vendorName: String, paid: Paid, not: PickerModelNot? = nil) {
+    self.profile = profile
+    self.name = name
+    self.vendor = vendor
+    self.vendorName = vendorName
+    self.paid = paid
+    self.not = not
+  }
+
+  public enum Paid: OpenEnum {
+    case plan
+    case use
+    case unknown(String)
+
+    public static let known: [Self] = [.plan, .use]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "plan": self = .plan
+      case "use": self = .use
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .plan: "plan"
+      case .use: "use"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What a bot works with (R-736). Without only any agent can answer. elsewhere: others stand in while that one cannot answer. efficient: small work goes to a small model. words: the same as a sentence.
+public struct BotAgent: Codable, Sendable, Equatable {
+  public var only: AgentOnly?
+  public var elsewhere: Bool
+  public var efficient: Bool
+  public var words: String
+
+  public init(only: AgentOnly? = nil, elsewhere: Bool, efficient: Bool, words: String) {
+    self.only = only
+    self.elsewhere = elsewhere
+    self.efficient = efficient
+    self.words = words
+  }
+}
+
+/// Keeps a bot to one agent; only as null lets it go. What is left out stays as it is.
+public struct ModelAgentRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var bot: Slug
+  public var only: Nullable<AgentOnly>?
+  public var elsewhere: Bool?
+  public var efficient: Bool?
+
+  public init(clientOpId: ClientOpId, bot: Slug, only: Nullable<AgentOnly>? = nil, elsewhere: Bool? = nil, efficient: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.bot = bot
+    self.only = only
+    self.elsewhere = elsewhere
+    self.efficient = efficient
+  }
+}
+
+/// changeId takes it back: `POST /models/everyone/undo`. Missing: nothing has changed.
+public struct ModelAgentAnswer: Codable, Sendable, Equatable {
+  public var agent: BotAgent
+  public var changeId: String?
+
+  public init(agent: BotAgent, changeId: String? = nil) {
+    self.agent = agent
+    self.changeId = changeId
   }
 }
 
@@ -15134,6 +15243,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/models/usage", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/models/picker", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/models/automatic", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/models/agent", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/models/allow", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/models/leaves", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "PUT", path: "/models/leaves", auth: .device, approvalKey: ["plan_leave"], mutation: true, transient: false),

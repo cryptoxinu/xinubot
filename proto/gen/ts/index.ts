@@ -6155,7 +6155,7 @@ export interface NewBotLook {
   picture?: Sha256;
 }
 
-/** job: what it is for, in the owner's words. It can be left out with a starter only. */
+/** job: what it is for, in the owner's words. It can be left out with a starter only. only, elsewhere and efficient: the agent that it is kept to, as in `BotAgent`. */
 export interface NewBotRequest {
   clientOpId: ClientOpId;
   name: string;
@@ -6163,6 +6163,9 @@ export interface NewBotRequest {
   starter?: Slug;
   look: NewBotLook;
   spaces: Slug[];
+  only?: AgentOnly;
+  elsewhere?: boolean;
+  efficient?: boolean;
 }
 
 /** The bot is there when the owner has signed this proposal. */
@@ -8305,12 +8308,54 @@ export interface AutomaticState {
   strongToday: boolean;
 }
 
-/** now: the sentence of who would answer and why, or why nobody can. */
+/** now: the sentence of who would answer and why, or why nobody can. agents: the sign-ins that a bot can be kept to. agent: what the bot of this place works with. */
 export interface ModelPickerAnswer {
   now: string;
   space: string;
   automatic: AutomaticState;
   groups: PickerGroup[];
+  agents: AgentChoice[];
+  agent?: BotAgent;
+}
+
+/** The one sign-in that a bot is kept to, or with provider and model one model of it (R-736). */
+export interface AgentOnly {
+  profile: AccountId;
+  provider?: string;
+  model?: string;
+}
+
+/** An agent of the owner's: one of the sign-ins. name: as the owner calls it. not: why it cannot be used now. */
+export interface AgentChoice {
+  profile: AccountId;
+  name: string;
+  vendor: string;
+  vendorName: string;
+  paid: "plan" | "use";
+  not?: PickerModelNot;
+}
+
+/** What a bot works with (R-736). Without only any agent can answer. elsewhere: others stand in while that one cannot answer. efficient: small work goes to a small model. words: the same as a sentence. */
+export interface BotAgent {
+  only?: AgentOnly;
+  elsewhere: boolean;
+  efficient: boolean;
+  words: string;
+}
+
+/** Keeps a bot to one agent; only as null lets it go. What is left out stays as it is. */
+export interface ModelAgentRequest {
+  clientOpId: ClientOpId;
+  bot: Slug;
+  only?: AgentOnly | null;
+  elsewhere?: boolean;
+  efficient?: boolean;
+}
+
+/** changeId takes it back: `POST /models/everyone/undo`. Missing: nothing has changed. */
+export interface ModelAgentAnswer {
+  agent: BotAgent;
+  changeId?: string;
 }
 
 /** Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the most expensive class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends. */
@@ -12004,6 +12049,7 @@ export const ROUTES = {
   "GET /models/usage": {"method":"GET","path":"/models/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /models/picker": {"method":"GET","path":"/models/picker","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /models/automatic": {"method":"POST","path":"/models/automatic","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /models/agent": {"method":"POST","path":"/models/agent","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /models/allow": {"method":"POST","path":"/models/allow","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /models/leaves": {"method":"GET","path":"/models/leaves","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "PUT /models/leaves": {"method":"PUT","path":"/models/leaves","auth":"device","approvalKey":["plan_leave"],"approvalKeyWhen":"always","mutation":true,"transient":false},

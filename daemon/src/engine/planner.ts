@@ -2,11 +2,14 @@ import type { Mode } from '@xinu/proto';
 import { runCeiling } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
+import { STEPS } from './limits.ts';
 import { isNews } from './links.ts';
 import { findRun } from './rows.ts';
 import type { Run, RunPlan, RunPlanner } from './types.ts';
 
 const SUGGESTED_MICRO = 1_000_000;
+/** A part of the work that was split off is a small one, and ends sooner than the work itself. */
+const CHILD_STEPS = 30;
 const STRICTEST: readonly Mode[] = ['read_only', 'ask', 'run_everything'];
 export const strictest = (a: Mode, b: Mode): Mode => (STRICTEST.indexOf(a) < STRICTEST.indexOf(b) ? a : b);
 
@@ -35,6 +38,7 @@ export class Planning {
     const { budgetMicro } = run;
     return {
       ...plan,
+      ...(run.link === 'spawn' ? { stepLimit: Math.min(plan.stepLimit ?? STEPS, CHILD_STEPS) } : {}),
       // A question or a child is one leg, and its limit ends it (R-506, point 5). A task goes on (R-707).
       inLegs: run.link === 'handoff' && plan.inLegs === true,
       mode: strictest(strictest(mode, run.mode), 'ask'),

@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MODEL_ROLES, type OwnChoice, readBot } from '../../src/bots/bot-file.ts';
-import { type PartChange, modelPart, withModels, withPartBack } from '../../src/bots/model-part.ts';
+import {
+  MODEL_ROLES,
+  type OwnChoice,
+  type Routing,
+  readBot,
+  routingOf,
+  writeBot,
+} from '../../src/bots/bot-file.ts';
+import {
+  type PartChange,
+  modelPart,
+  withModels,
+  withPartBack,
+  withRouting,
+} from '../../src/bots/model-part.ts';
 
 const choice = (model: string, balanced: number | null = null): OwnChoice => ({
   ...{ refs: [{ provider: 'cloud', model }], balanced },
@@ -88,4 +101,35 @@ test('model_part: a file in one line has its models back too', () => {
   const after = withModels(text, 'primary', choice('big'));
   const back = readBot(withPartBack(after, 'primary', partOf(text, after))).file;
   assert.deepEqual(back, readBot(text).file);
+});
+
+test('model_part: the agent of a bot is written beside its models, read back, and taken away again', () => {
+  const profile = `acc_${'0'.repeat(26)}`;
+  const ways: Routing[] = [
+    { only: { profile } },
+    { only: { profile, provider: 'cloud', model: 'big-5.6' }, elsewhere: true },
+    { efficient: true },
+    { only: { profile }, elsewhere: true, efficient: true },
+  ];
+  for (const text of FILES)
+    for (const way of ways) {
+      const before = readBot(text).file.model;
+      const after = withRouting(text, way);
+      const { model } = readBot(after).file;
+      assert.deepEqual(routingOf(model), way, after);
+      assert.deepEqual([model.primary, model.fallback], [before.primary, before.fallback]);
+      assert.equal(withRouting(after, way), after, 'the same once more is no change');
+      assert.deepEqual(routingOf(readBot(withRouting(after, {})).file.model), {});
+      assert.deepEqual(routingOf(readBot(writeBot(readBot(after).file)).file.model), way);
+    }
+});
+
+test('model_part: who may stand in is said only of a bot that is kept to an agent, and an agent is a sign-in', () => {
+  for (const [line, field] of [
+    ['elsewhere: true', /elsewhere/],
+    ['only: claude', /only/],
+    ['only: cloud/big', /only/],
+    ['only: cloud/big#work', /only/],
+  ] as const)
+    assert.throws(() => readBot(`name: Ada\nmodel:\n  ${line}\nspaces: [work]\n`), field, line);
 });

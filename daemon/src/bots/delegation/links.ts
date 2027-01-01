@@ -22,18 +22,21 @@ export const labelsOfCaller = (r: Reader, run: Pick<Run, 'id' | 'space'>): Label
     ...{ spaces: [run.space], private: false, untrusted: false, privateSources: [] },
   });
 
-/** Refuses what no model of that bot may read, before anything is begun (rule 40). */
+/**
+ * Refuses what no model of that bot may read, before anything is begun (rule 40), and what only a plan could answer that
+ * nothing signed lets such work use (R-637). `from`: the run that would begin it.
+ */
 export async function requireModel(
   p: DelegationParts,
-  o: { role: ModelRole; bot: string; space: string; labels: Labels },
+  o: { role: ModelRole; bot: string; space: string; labels: Labels; from: { runId: string } },
 ): Promise<void> {
-  const { role, bot, space, labels } = o;
+  const { role, bot, space, labels, from } = o;
   // A thread that is still to come has made no choice of its own, and that of the caller's does not pass on.
-  const { chain } = await p.pickModels()(role, { bot, space, threadId: '' });
+  const { chain, why } = await p.pickModels()(role, { bot, space, threadId: '', below: from.runId });
   const policy: ContextPolicy = contextPolicy(labels, space);
   const { chain: left, refusal } = checked(p.allowed(), chain satisfies ModelRef[], policy);
   if (left.length === 0)
-    throw new XinuError('provider_not_allowed', refusal ?? `${bot} has no model for this`, { bot });
+    throw new XinuError('provider_not_allowed', why ?? refusal ?? `${bot} has no model for this`, { bot });
 }
 
 /** `labels`: `caller` for work that was written in the context of the one that gives it, or what alone marks it. */

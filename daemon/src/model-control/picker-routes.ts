@@ -1,5 +1,6 @@
 import type {
   Json,
+  ModelAgentRequest,
   ModelAllowRequest,
   ModelAutomaticRequest,
   ModelDoorRequest,
@@ -14,7 +15,9 @@ import type { Logger } from '../log.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Store } from '../store/index.ts';
+import { botAgent } from './agents.ts';
 import { allowItems } from './allow.ts';
+import type { Changes } from './changes.ts';
 import { type Checks, placeOf } from './check.ts';
 import { type PickerParts, automaticOf, pickerOf, setBounds } from './picker.ts';
 import { HOME_SPACE, ok, whereOf } from './routes.ts';
@@ -22,6 +25,7 @@ import type { Looked, SignIns } from './sign-ins.ts';
 
 export interface PickerRouteParts extends PickerParts {
   checks: Checks;
+  changes: Changes;
   signIns: SignIns;
   store: () => Store;
   log: () => Logger;
@@ -44,6 +48,25 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
     handle(t, { query: q }, c) {
       const place = placeOf(t, p.checks, { ...q, role: 'talk' }, c.deviceId);
       return ok(pickerOf(t, p, whereOf(t, p.checks.roster(), place, q.space)));
+    },
+  });
+
+  mount<RouteInput<ModelAgentRequest>, Json>('POST /models/agent', {
+    // Whether a plan can be used here is known only when its program has been looked at.
+    prepare: p.plansKnown,
+    handle(t, { body: { bot, only, elsewhere, efficient } }, c) {
+      const { id } = placeOf(t, p.checks, { scope: 'bot', id: bot, role: 'talk' }, c.deviceId);
+      // The key of a command line is a file, so it opens nothing that could cost more (R-264).
+      const isPlan = (profile: string): boolean =>
+        p
+          .control()
+          .profiles()
+          .some((x) => x.profile === profile && x.kind === 'plan_login');
+      const opens = only === null || elsewhere === true || (only !== undefined && !isPlan(only.profile));
+      if (opens && !isApp(c.kind))
+        throw new XinuError('policy_blocked', 'only a plan can be chosen here; all else is set in the app');
+      const made = p.changes.setRouting(t, id, { only, elsewhere, efficient }, { deviceId: c.deviceId });
+      return ok({ agent: botAgent(t, p, id), ...made });
     },
   });
 

@@ -263,6 +263,7 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
       });
       registerPlanDoor({
         runtime: 'antigravity',
+        isWithoutVault: true,
         program: () => {
           const now = files.step(isReady);
           return now.step === 'not_installed' && unfit !== null ? { step: 'failed', reason: unfit } : now;

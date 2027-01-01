@@ -14,6 +14,7 @@ struct NewBotPage: View {
   @State private var starters = Reading<StartersAnswer>()
   @State private var model: NewBotModel
   @State private var choice: Choice?
+  @State private var models: ModelPickerAnswer?
 
   private enum Choice: Equatable {
     case own
@@ -37,6 +38,7 @@ struct NewBotPage: View {
       .rereads(workspace, stage) {
         if starters.value == nil { await starters.read("/starters", of: workspace) }
       }
+      .readsModels(for: .everyone, workspace, stage, into: $models)
       .onChange(of: stage.signing != nil) { _, isSigning in
         guard !isSigning else { return }
         Task { if let place = await model.finish() { open(place) } }
@@ -93,7 +95,7 @@ struct NewBotPage: View {
       NewBotModel.wish(from: starter, bots: roster.faces), isNaming: starter != nil,
       role: starter?.role, suggestions: starter == nil ? Self.jobs : [], problem: model.problem,
       isBusy: model.isBusy || stage.signing != nil, isLive: workspace.link.isLive,
-      workspace: workspace
+      workspace: workspace, models: models
     ) {
       begin(nil)
     } make: { wish in

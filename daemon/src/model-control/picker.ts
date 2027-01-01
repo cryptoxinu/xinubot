@@ -6,6 +6,7 @@ import type {
   PickerModel,
   PickerModelNot,
 } from '@xinu/proto';
+import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -18,6 +19,7 @@ import type { Clock } from '../ports.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
+import { agentsOf, botAgent } from './agents.ts';
 import { NOTHING_SAID, type AskSize } from './ask.ts';
 import { USUAL, decide } from './automatic.ts';
 import { gather, planOut } from './automatic-facts.ts';
@@ -25,6 +27,7 @@ import { PLAIN, outWords, shownName } from './automatic-words.ts';
 import { type BoundsChange, changeBounds, familyId, readBounds, todayOf } from './bounds.ts';
 import { policyAt } from './check.ts';
 import { sameRef, signInNames, speaksFor } from './labels.ts';
+import { isWithin } from './only.ts';
 import type { Resolver } from './resolver.ts';
 import { type Resolved, type Where, meant } from './types.ts';
 
@@ -33,6 +36,7 @@ export interface PickerParts {
   control: () => ModelControl;
   facts: () => ModelFacts;
   resolver: Resolver;
+  roster: () => Roster | null;
 }
 
 /** The groups that stand first, in this order; the others follow by their names. */
@@ -53,13 +57,15 @@ export function pickerOf(r: Reader, o: PickerParts, where: Where): ModelPickerAn
     space: where.space,
     automatic: automaticOf(r, o, where, resolved.mode === 'automatic'),
     groups: groupsOf(r, o, { known, resolved, policy, space: where.space }),
+    agents: agentsOf(r, o, where.space),
+    ...(where.bot === undefined ? {} : { agent: botAgent(r, o, where.bot) }),
   };
 }
 
 /** Before anything is asked, "it is an ordinary question" would speak of a question that nobody has put yet. */
 const nowWords = (a: Resolved, known: readonly KnownKind[]): string =>
   a.automatic?.because === PLAIN && a.now !== undefined
-    ? `Automatic takes ${shownName(known, a.now)} for an ordinary question.`
+    ? `${a.mode === 'automatic' ? 'Automatic takes' : 'This bot takes'} ${shownName(known, a.now)} for an ordinary question.`
     : a.why;
 
 function groupsOf(
@@ -181,12 +187,15 @@ export function automaticOf(r: Reader, o: PickerParts, where: Where, isChosen: b
 
 /** Which model small, ordinary and hard things go to here, by the rule itself and not by a second one. */
 function wordsOf(r: Reader, o: PickerParts, where: Where): string {
-  const seen = gather(r, o, 'talk', where);
+  const { only, efficient } = o.resolver.routing(r, where.bot);
+  const seen = gather(r, o, 'talk', where, efficient === true ? { isEfficient: true } : {});
+  // For a bot that is kept to an agent only its models are any of the rule's.
+  const pool = (seen?.candidates ?? []).filter((c) => only === undefined || isWithin(only, c.ref));
   const first = (size: AskSize): string | null => {
     if (seen === null) return null;
     // Who answered last here is no part of the rule.
     const facts = { ...seen.facts, last: null, ask: { ...NOTHING_SAID, size } };
-    const ref = decide(facts, seen.candidates, seen.bounds.askFirst)?.chain[0];
+    const ref = decide(facts, pool, seen.bounds.askFirst)?.chain[0];
     return ref === undefined ? null : shownName(seen.known, ref);
   };
   const [small, middle, strong] = [first('light'), first('plain'), first('hard')];

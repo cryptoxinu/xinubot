@@ -2587,7 +2587,7 @@
       }
     },
     "NewBotRequest": {
-      "description": "job: what it is for, in the owner's words. It can be left out with a starter only.",
+      "description": "job: what it is for, in the owner's words. It can be left out with a starter only. only, elsewhere and efficient: the agent that it is kept to, as in `BotAgent`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "name", "look", "spaces"],
@@ -2597,7 +2597,10 @@
         "job": { "type": "string", "maxLength": 900 },
         "starter": { "$ref": "common.json#/$defs/Slug" },
         "look": { "$ref": "#/$defs/NewBotLook" },
-        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 2 }
+        "spaces": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" }, "maxItems": 2 },
+        "only": { "$ref": "#/$defs/AgentOnly" },
+        "elsewhere": { "type": "boolean" },
+        "efficient": { "type": "boolean" }
       }
     },
     "NewBotAnswer": {
@@ -6219,15 +6222,77 @@
       }
     },
     "ModelPickerAnswer": {
-      "description": "now: the sentence of who would answer and why, or why nobody can.",
+      "description": "now: the sentence of who would answer and why, or why nobody can. agents: the sign-ins that a bot can be kept to. agent: what the bot of this place works with.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["now", "space", "automatic", "groups"],
+      "required": ["now", "space", "automatic", "groups", "agents"],
       "properties": {
         "now": { "type": "string" },
         "space": { "type": "string" },
         "automatic": { "$ref": "#/$defs/AutomaticState" },
-        "groups": { "type": "array", "items": { "$ref": "#/$defs/PickerGroup" } }
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/PickerGroup" } },
+        "agents": { "type": "array", "items": { "$ref": "#/$defs/AgentChoice" } },
+        "agent": { "$ref": "#/$defs/BotAgent" }
+      }
+    },
+    "AgentOnly": {
+      "description": "The one sign-in that a bot is kept to, or with provider and model one model of it (R-736).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile"],
+      "properties": {
+        "profile": { "$ref": "common.json#/$defs/AccountId" },
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "AgentChoice": {
+      "description": "An agent of the owner's: one of the sign-ins. name: as the owner calls it. not: why it cannot be used now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "name", "vendor", "vendorName", "paid"],
+      "properties": {
+        "profile": { "$ref": "common.json#/$defs/AccountId" },
+        "name": { "type": "string" },
+        "vendor": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "paid": { "type": "string", "enum": ["plan", "use"] },
+        "not": { "$ref": "#/$defs/PickerModelNot" }
+      }
+    },
+    "BotAgent": {
+      "description": "What a bot works with (R-736). Without only any agent can answer. elsewhere: others stand in while that one cannot answer. efficient: small work goes to a small model. words: the same as a sentence.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["elsewhere", "efficient", "words"],
+      "properties": {
+        "only": { "$ref": "#/$defs/AgentOnly" },
+        "elsewhere": { "type": "boolean" },
+        "efficient": { "type": "boolean" },
+        "words": { "type": "string" }
+      }
+    },
+    "ModelAgentRequest": {
+      "description": "Keeps a bot to one agent; only as null lets it go. What is left out stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "bot"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "only": { "$ref": "#/$defs/AgentOnly", "x-nullable": true },
+        "elsewhere": { "type": "boolean" },
+        "efficient": { "type": "boolean" }
+      }
+    },
+    "ModelAgentAnswer": {
+      "description": "changeId takes it back: `POST /models/everyone/undo`. Missing: nothing has changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent"],
+      "properties": {
+        "agent": { "$ref": "#/$defs/BotAgent" },
+        "changeId": { "type": "string" }
       }
     },
     "ModelAutomaticRequest": {
@@ -9150,6 +9215,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/ModelAutomaticRequest" },
       "response": { "$ref": "#/$defs/AutomaticState" }
+    },
+    "POST /models/agent": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ModelAgentRequest" },
+      "response": { "$ref": "#/$defs/ModelAgentAnswer" }
     },
     "POST /models/allow": {
       "auth": "device",

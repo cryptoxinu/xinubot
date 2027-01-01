@@ -94,8 +94,10 @@ export interface NativeParts extends CompactionParts {
   chosenAt: (r: Reader, run: Run) => number;
   /** What becomes of an answer that may turn the order down. */
   judging: Judging;
-  /** The models of this host itself, for a talk with numbers from Apple Health (R-642). */
-  ownModels?: () => ModelRef[];
+  /** The models of this host itself that this bot may have, for a talk with numbers from Apple Health (R-642). */
+  ownModels?: (bot: string) => ModelRef[];
+  /** Whether the bot may ask this model at all: one that is kept to an agent asks no other (R-736). */
+  mayAsk?: (bot: string, ref: ModelRef) => boolean;
 }
 
 /** Of the size that a provider refused, what its model counts as taking from then on (rule 13). */
@@ -286,7 +288,10 @@ export class NativeRuntime implements AgentRuntime {
       declinedHere(r, ctx.run, this.#p.chosenAt(r, ctx.run)),
     ]);
     if (mine) {
-      this.#last ??= tail.step.ref;
+      // The owner can have kept the bot to another agent since.
+      const { ref } = tail.step;
+      const isOpen = ref !== null && this.#p.mayAsk?.(spec.bot, ref) !== false;
+      this.#last ??= isOpen ? ref : null;
       this.#declined = store().readTx((r) => declinesOf(r, ctx.run.id).map((d) => d.ref));
       // The process ended between the refusal and what follows from it. An order that nobody could judge goes nowhere.
       const { declined } = tail.step;
@@ -509,7 +514,7 @@ export class NativeRuntime implements AgentRuntime {
 
   /** The models of this host, for a context that no other may see. They need not be in the chain of the bot (R-642). */
   #ownFor(policy: ContextPolicy): ModelRef[] {
-    return policy.health ? (this.#p.ownModels?.() ?? []) : [];
+    return policy.health ? (this.#p.ownModels?.(this.#here().spec.bot) ?? []) : [];
   }
 
   /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */

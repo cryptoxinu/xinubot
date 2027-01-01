@@ -245,11 +245,17 @@ export class ModelTalk {
     if (scope === 'everyone') return this.#propose(t, here, role, choice);
     if (scope === 'space') return this.#toSign(t, here, role, choice);
     const id = scope === 'thread' ? here.threadId : here.bot;
-    const { changeId } = changes.set(t, { scope, id, role }, choice, {
-      deviceId,
-      threadId: here.threadId,
-    });
-    this.#told(t, here, { role, who: WHO[scope], choice, changeId, more });
+    try {
+      const { changeId } = changes.set(t, { scope, id, role }, choice, {
+        deviceId,
+        threadId: here.threadId,
+      });
+      this.#told(t, here, { role, who: WHO[scope], choice, changeId, more });
+    } catch (e) {
+      // The bot is kept to another agent (R-736). They read why, and nothing was changed.
+      if (!(e instanceof XinuError) || e.details?.['reason'] !== 'kept') throw e;
+      this.#say(t, here, INFO, `Nothing was changed: ${e.message}.`);
+    }
   }
 
   /** What a change for everyone would do, on a card that waits for a yes. */
@@ -336,7 +342,11 @@ export class ModelTalk {
     const name = nameIn(o.choice);
     const itsName = mode === 'automatic' ? 'Automatic' : (chosen[0]?.model ?? 'nothing');
     // It can be chosen while it is out. Then the owner reads at once who answers until it is back.
-    const isOut = now !== undefined && mode !== 'automatic' && !meant(found).some((c) => sameRef(c, now));
+    const isOut =
+      now !== undefined &&
+      mode !== 'automatic' &&
+      found.automatic === undefined &&
+      !meant(found).some((c) => sameRef(c, now));
     const until = itsName !== name ? ` This talk keeps ${itsName}.` : isOut ? ` For now it is ${why}` : '';
     if (o.changeId === undefined)
       return void this.#say(t, here, INFO, `${o.who} uses ${name}${what} already.${until}${more}`);

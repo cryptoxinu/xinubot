@@ -2,8 +2,8 @@ import type { DeviceKind, RouteId } from '@xinu/proto';
 
 /**
  * What a route is for. `read` and `talk` are open to a command line, `less` is what takes power away, `key` needs an
- * approval key, `setup` puts the program of a plan in place and begins or ends a sign-in there (R-579), `write` is every
- * other change.
+ * approval key, `setup` puts the program of a plan in place, begins or ends a sign-in there (R-579) and keeps a bot to
+ * one (R-736), `write` is every other change.
  */
 type Use = 'open' | 'read' | 'talk' | 'less' | 'write' | 'key' | 'setup' | 'ledger' | 'node';
 
@@ -202,6 +202,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /models/usage': 'read',
   'GET /models/picker': 'read',
   'POST /models/automatic': 'write',
+  // A command line keeps a bot to a plan, or makes it sparing. What could cost more is for an app (R-736).
+  'POST /models/agent': 'setup',
   'POST /models/allow': 'write',
   'GET /models/doors': 'read',
   'GET /models/leaves': 'read',

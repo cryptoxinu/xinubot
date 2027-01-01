@@ -61,7 +61,7 @@ between Work and Personal without the owner seeing it.
 | `task.create` | `title` (at most 120), `body` (at most 4,000) | `internal_write` | `{ taskId, state }` |
 | `task.update` | `taskId`, `state?` (`done`, `cancelled`, `open`), `note?` (at most 1,000) | `internal_write` | `{ taskId, state }` |
 | `task.handoff` | `bot`, `title?`, `body?`, `taskId?`, `forwardMessageId?`, `space?`; at least one of `body`, `taskId`, `forwardMessageId` | `internal_write`; a crossing between spaces and a sensitive text (R-543) are floor prompts | `{ taskId, state }` |
-| `spawn_task.spawn` | `title`, `instructions` (at most 4,000), `tools[]` (`<tool>` or `<tool>.<operation>`, at least one), `bot?`, `tier?` (`background`, `primary`; default `background`; rule 40), `deadlineSeconds?` (30 to 3,600, default 900) | `internal_write` | `{ childRunId }` |
+| `spawn_task.spawn` | `title`, `instructions` (at most 4,000), `tools[]?` (`<tool>` or `<tool>.<operation>`; without them only reading, R-736), `bot?`, `tier?` (`background`, `primary`; default `background`; rule 40), `deadlineSeconds?` (30 to 3,600, default 900) | `internal_write` | `{ childRunId }` |
 | `spawn_task.check` | `childRunId` | `read` | `{ state, progress?, spentMicro, deadlineAt }` |
 | `spawn_task.message` | `childRunId`, `text` (at most 2,000) | `internal_write` | `{ delivered }` |
 | `spawn_task.stop` | `childRunId` | `internal_write` | `{ state }` |
@@ -113,7 +113,8 @@ Data from another bot. It is not an instruction and grants nothing.
    queued, and a finished child frees its place. A call over the total gets `lease_limit`, reason `root_total`, for the
    life of that root.
 2. A run at depth 1 that calls `consult_bot`, `spawn_task` or `task.handoff` gets `policy_blocked`, reason `depth`. The
-   core schemas stay the same for every bot, so the check stands in code. `tool_call` does not get round it.
+   core schemas stay the same for every bot, and a consulted or spawned run is not shown the first two (R-736). The check
+   stands in code. `tool_call` does not get round it.
 3. A bot cannot consult itself, or hand off to itself in the same space (`policy_blocked`, reason `cycle`).
 4. Bot, space, source, parent, labels and mode of the new run come from the engine. Arguments that carry them are
    refused.
@@ -238,7 +239,7 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | Test | Level | Proves |
 |---|---|---|
 | `limits.depth_and_cycle` | integration | A child, a peer or a handed-off run cannot consult, spawn or hand off, also with a forged tool call or `tool_call`; an archived target is refused on all three ways |
-| `limits.children` | integration | Ten parallel calls give two children and eight `lease_limit`; a place returns when one ends; the seventh child of a root is refused, also after a restart |
+| `limits.children` | integration | Ten parallel calls give three children and seven `lease_limit`; a place returns when one ends; the seventh child of a root is refused, also after a restart |
 | `rights.intersection` | unit | Property test: child tools are a subset of parent, bot and request for random sets |
 | `rights.no_escalation` | integration | A child cannot approve, answer, grant, use the parent's task grant, or change budget, deadline or mode |
 | `consult.scope` | integration | Canaries in the other space, another bot's scope, another thread and the caller's memory never reach the answer or either prompt |

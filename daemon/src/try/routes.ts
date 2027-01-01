@@ -51,7 +51,7 @@ const OPEN: readonly RouteId[] = [
   'GET /activity',
   ...(['GET /ways', 'POST /ways'] as const),
   ...(['GET /usage', 'GET /prices', 'GET /models', 'GET /models/usage', 'GET /models/picker'] as const),
-  ...(['GET /models/choice', 'POST /models/choice', 'POST /models/automatic'] as const),
+  ...(['GET /models/choice', 'POST /models/choice', 'POST /models/agent', 'POST /models/automatic'] as const),
   ...(['GET /health', 'GET /features', 'POST /features/{id}'] as const),
 ];
 const open: ReadonlySet<RouteId> = new Set(OPEN);

@@ -12225,3 +12225,35 @@ reconnect. Missing or refused proof always stops the change. Withdrawal of the l
 no offer. On another person's computer the operator puts the approved image in place under R-254. A running
 installation confirms its proof again for that act. A heartbeat cannot refresh an approval. The local Setup
 card tests the private reader before replacing it and reminds its operator a week before the recorded expiry.
+
+**R-736. A bot can be kept to one agent of the owner's, and can be sparing.** `BOT.yaml` has three more fields under
+`model`. `only` names one sign-in, or one model of it. `elsewhere` is the owner's word that others may stand in for it.
+`efficient` gives small work to a small model and hard work to the one that the bot talks with.
+
+1. **Only means only.** It holds for the talk, for writing to others, for background work, pictures, automations and
+   parts of the work that the bot splits off. When that sign-in is gone, signed out, paused, at its limit or shut on this
+   daemon (R-714), the bot says which one it needs and why. No other agent and no paid key is asked. Only `elsewhere`
+   opens the way to what would have answered without `only`. A choice for everyone or for a space does not go past it,
+   and a choice for the bot or a talk that names another agent is refused.
+2. **For one message the owner may name another.** "Use opus for this" counts for that message alone. An agent that is
+   named and is not connected, not allowed in the space, paused or signed out is not swapped for another: the owner reads
+   why, and nothing is asked. This takes the place of R-563 where another one answered. A limit that passes by itself is
+   told as before.
+3. **Sparing.** The router of R-563 reads in code what the work is: a plain thing to do with a text goes to a small model,
+   and code, a review or what health, money or a right hangs on goes to a strong one. Hard work goes to a company that has
+   a strong model before one that has none. A paid key never takes the work of a plan for it. A model that cannot see a
+   picture, hold the talk or be given a value of the vault in it (R-728) is passed over. With text from outside in the
+   talk nothing moves to another company. What looks after a run, such as a judge, and what is written to other people
+   are never made smaller. The line under the answer names the model and the reason.
+4. **Plans.** All of R-637 stays. Work without the owner asks a plan only under a signed leave, and a bot that is kept to
+   a plan has nobody without one. A part that would need such a leave is refused before it begins.
+5. **Parts of the work.** Three at a time, six in all, depth 1. The tools that begin runs are not shown to a run that was
+   begun by `spawn_task` or `consult_bot`, and the executor refuses them as before. Without `tools` a part can only look
+   things up. It has at most 30 steps. Stopping the work stops its parts. What comes back is the word of a bot. At most
+   two bots still come into one talk at once.
+6. **Who sets it.** `POST /models/agent` with a device key, as one change of the bot that can be taken back. A new bot
+   carries it in the file that the owner signs. A command line can keep a bot to a plan and can make it sparing. It
+   cannot open a paid key, let others stand in or let the bot go (R-579). The second look by another company (R-591) still
+   asks another company, as that is what it is for.
+
+*Tests:* `kept.*`, `named.closed`, `efficient.*`, `bounded.*`, `limits.children`, `cli.agent`.

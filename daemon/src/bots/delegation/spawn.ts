@@ -21,7 +21,7 @@ import {
   say,
 } from './links.ts';
 import type { DelegationParts } from './parts.ts';
-import { type KnownOperation, childTools } from './rights.ts';
+import { type KnownOperation, childTools, research } from './rights.ts';
 import { type Saying, leftOutOf } from './sensitive.ts';
 import { sliceOf } from './slices.ts';
 import type { Told } from './told.ts';
@@ -29,7 +29,8 @@ import type { Told } from './told.ts';
 export interface SpawnArgs {
   title: string;
   instructions: string;
-  tools: string[];
+  /** Without them it can only look things up (`RESEARCH`). */
+  tools?: string[];
   bot?: string;
   /** `strong` is a wish: for hard work, where the owner leaves the choice to Automatic (R-563). */
   tier?: Tier | 'strong';
@@ -66,7 +67,7 @@ export class Spawn {
     });
     if (before === null) return wordsOnly(a);
     const { about, forOrder, ...of } = before;
-    await requireModel(p, { role: roleFor(a.tier), ...of });
+    await requireModel(p, { role: roleFor(a.tier), ...of, from: ctx });
     return p.telling.asks(of, textOf(a), { about, forOrder });
   }
   #saying(a: SpawnArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
@@ -98,7 +99,7 @@ export class Spawn {
       this.#tools(r, a, run.bot, bot);
       return { labels: labelsOfCaller(r, run), space: run.space, bot };
     });
-    await requireModel(p, { role, ...before });
+    await requireModel(p, { role, ...before, from: ctx });
     return ctx.commit((t) => {
       const run = callerOf(t, ctx);
       const bot = a.bot ?? run.bot;
@@ -145,7 +146,7 @@ export class Spawn {
         ),
       );
     const { tools, missing } = childTools({
-      ...{ asked: a.tools, known, parent: toolsOf(r, parent), bot: toolsOf(r, bot) },
+      ...{ asked: a.tools ?? research(known), known, parent: toolsOf(r, parent), bot: toolsOf(r, bot) },
     });
     if (missing.length > 0)
       throw new XinuError(

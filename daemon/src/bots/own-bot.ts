@@ -2,13 +2,14 @@ import type { BotRecipe, NewBotAnswer, NewBotRequest, StarterBot } from '@xinu/p
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
-import { MAX_NAME, isLine } from './bot-file.ts';
+import { MAX_NAME, type Only, type Routing, isLine } from './bot-file.ts';
 import { spacesOfFiles } from './file-spaces.ts';
 import type { Home } from './home-repo.ts';
 import { isFreeSlug } from './like-names.ts';
 import { colourIn, lookOf, shapeIn } from './look.ts';
 import { isBotSlug, isSpace } from './names.ts';
-import { type Makers, requireNew, shortOfNew, textOfNew } from './new-bot.ts';
+import { withRouting } from './model-part.ts';
+import { type Makers, type NewBot, requireNew, shortOfNew, textOfNew } from './new-bot.ts';
 import { holdPicture } from './picture-refs.ts';
 import type { ProposalQueue } from './proposals.ts';
 import { folderOf, readRecipe } from './recipe.ts';
@@ -50,6 +51,11 @@ export interface OwnBotParts extends Makers {
   blobs: () => BlobStore;
   repo: () => Home;
   queue: ProposalQueue;
+  /** Refuses an agent that no bot of these spaces could use (R-736). Null: nothing here keeps a bot to one. */
+  agents: () => {
+    check(r: Reader, only: Only, spaces: readonly string[]): void;
+    known(): Promise<void>;
+  } | null;
 }
 
 /**
@@ -63,11 +69,12 @@ export function askForBot(t: Tx, o: OwnBotParts, wish: NewBotRequest, deviceId: 
   if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
   const slug = freeSlug(t, o, name);
   const { picture } = wish.look;
-  const { bot } = folderOf(recipeOf(wish, name), {
+  const { bot: made } = folderOf(recipeOf(wish, name), {
     ...{ slug, name, spaces },
     ...(picture === undefined ? {} : { picture }),
     check: (path, text) => o.repo().check(path, text),
   });
+  const bot = withAgent(made, agentOf(t, o, wish));
   requireNew(t, o, bot);
   for (const { id, source } of o.queue.open(t, 'bot'))
     if ((source as { deviceId?: unknown }).deviceId === deviceId) o.queue.lapse(t, id);
@@ -91,6 +98,26 @@ export function askForBot(t: Tx, o: OwnBotParts, wish: NewBotRequest, deviceId: 
   void change;
   return { slug, proposal };
 }
+
+/** The agent that it is kept to. It stands in the file of the bot, so the owner signs it with all else. */
+function agentOf(t: Tx, o: OwnBotParts, { only, elsewhere, efficient, spaces }: NewBotRequest): Routing {
+  if (only !== undefined) {
+    const agents = o.agents();
+    if (agents === null) throw new XinuError('unsupported', 'the models are switched off', { field: 'only' });
+    agents.check(t, only, spaces);
+  }
+  return {
+    ...(only === undefined ? {} : { only }),
+    ...(only !== undefined && elsewhere === true ? { elsewhere } : {}),
+    ...(efficient === true ? { efficient } : {}),
+  };
+}
+const withAgent = (bot: NewBot, routing: Routing): NewBot => ({
+  ...bot,
+  files: bot.files.map((f) =>
+    f.path === `bots/${bot.slug}/BOT.yaml` ? { ...f, text: withRouting(f.text, routing) } : f,
+  ),
+});
 
 /** So that a later version of the starter can be joined with what the owner wrote below it (R-567). */
 const startsFrom = (slug: string, version: string) => ({ slug, version, soul: starter(slug).profile.soul });

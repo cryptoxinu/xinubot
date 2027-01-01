@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Routing } from '../../src/bots/bot-file.ts';
+import type { Roster } from '../../src/bots/roster.ts';
+import type { Places } from '../../src/model-control/places.ts';
+import { Resolver } from '../../src/model-control/resolver.ts';
+import {
+  AUTOMATIC,
+  type Resolved,
+  type Role,
+  type Selection,
+  type Where,
+} from '../../src/model-control/types.ts';
+import type { KnownKind, ModelFacts } from '../../src/models/facts.ts';
+import { type PlanDoor, registerPlanDoor } from '../../src/models/plan-door.ts';
+import type { ModelControl, ModelRef, PlanRuntime, Skipped } from '../../src/models/types.ts';
+import type { Strength } from '../../src/models/vendor-list.ts';
+import { registeringAs } from '../../src/registry.ts';
+import { enrol, newSigner } from '../support/signer.ts';
+import { DEVICE, NO_LABELS, tempStore, typed } from '../support/temp-store.ts';
+
+// What a bot that is to be sparing takes for small and for hard work (R-736), with the real store and the real rule. The
+// companies are made up; what they offer and what stands against it is said by each test.
+
+const PLANS: Readonly<Record<string, PlanRuntime>> = { plan: 'claude', blind: 'antigravity' };
+const door = (runtime: PlanRuntime, more: Partial<PlanDoor> = {}): PlanDoor =>
+  ({
+    ...{ runtime, program: () => ({ step: 'ready' }), signIn: () => ({ step: 'signed_in' }) },
+    ...{ room: () => null, ...more },
+  }) as unknown as PlanDoor;
+registeringAs('doors of the test', () => {
+  registerPlanDoor(door('claude'));
+  // Its program never gets a value of the vault (R-728).
+  registerPlanDoor(door('antigravity', { isWithoutVault: true }));
+});
+
+const PRICE: Readonly<Record<Strength, number>> = { small: 5, middle: 15, strong: 25, top: 100 };
+/** One model of a sign-in: that of a plan costs nothing more. */
+const kind = (profile: string, strength: Strength, more: Partial<KnownKind['info']> = {}): KnownKind => {
+  const model = `${profile}-${strength}`;
+  const isPlan = profile in PLANS;
+  const dollars = PRICE[strength] * 1_000_000;
+  return {
+    ...{
+      ref: { provider: profile, model, profile },
+      name: model,
+      family: null,
+      goodFor: null,
+      strength,
+      isPlan,
+    },
+    vendor: { id: profile, name: profile, hasFamilies: false },
+    price: isPlan ? null : { input: dollars / 5, cached: dollars / 50, output: dollars },
+    info: { model, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['images'], ...more },
+  } as unknown as KnownKind;
+};
+const allOf = (profile: string): KnownKind[] =>
+  (['small', 'middle', 'strong'] as const).map((s) => kind(profile, s));
+const refOf = ({ ref }: KnownKind): ModelRef => ref;
+const names = (found: Resolved): string[] => found.chain.map((r) => r.model);
+
+const SUMMARY = 'Summarize this text for me in three lines, as it came in this morning.';
+const BUG = 'Fix the bug in this function, which sometimes gives back nothing.';
+
+interface Set {
+  known: KnownKind[];
+  routing?: Routing;
+  /** What was chosen for the bot to talk with. Without it the choice is left to the task. */
+  chosen?: KnownKind;
+  out?: Skipped[];
+  hasLeave?: boolean;
+  isVaultRead?: boolean;
+  said?: string;
+}
+function bench(t: TestContext, set: Set) {
+  const s = tempStore(t);
+  const { known, chosen, out = [] } = set;
+  const routing = set.routing ?? { efficient: true };
+  const phone = newSigner(DEVICE);
+  const threadId = s.thread();
+  const { runId } = s.store.tx((tx) => {
+    enrol(tx, phone, { at: s.clock.now(), kind: 'phone' });
+    return tx.acceptOwnerMessage({
+      ...{ deviceId: DEVICE, clientOpId: 'one', threadId, proof: 'session:ses_of_the_phone' },
+      blocks: typed(set.said ?? SUMMARY),
+    });
+  });
+  const profiles = [...new Set(known.map((k) => k.ref.provider))];
+  const control = {
+    profiles: () =>
+      profiles.map((p) => ({
+        ...{ provider: p, profile: p, state: 'ok', usable: true },
+        ...(p in PLANS ? { kind: 'plan_login', runtime: PLANS[p] } : { kind: 'endpoint' }),
+      })),
+    models: (p: string) => known.filter((k) => k.ref.profile === p).map((k) => k.info),
+    runtimeOf: (ref: ModelRef) => PLANS[ref.provider] ?? null,
+    choices: (chain: readonly ModelRef[]) =>
+      chain.map((ref) => {
+        const skipped = out.find((x) => x.ref.model === ref.model);
+        return { ref, ...(skipped === undefined ? {} : { skipped }) };
+      }),
+  } as unknown as ModelControl;
+  const facts = {
+    all: () => known,
+    vendors: () => [],
+    vendorOf: (p: string) => known.find((k) => k.ref.profile === p)?.vendor ?? null,
+    standing: () => ({ yes: 'named', forAutomatic: false }),
+  } as unknown as ModelFacts;
+  const choice: Selection = chosen === undefined ? AUTOMATIC : { refs: [refOf(chosen)], mode: 'fixed' };
+  const places = {
+    read: (_: unknown, p: { scope: string; role: Role }) =>
+      p.scope === 'bot' && p.role === 'talk' ? choice : null,
+    ofRun: () => null,
+  } as unknown as Places;
+  const model = { ...routing, fallback: [] };
+  const roster = { find: () => ({ file: { model } }) } as unknown as Roster;
+  const resolver = new Resolver({
+    ...{ clock: s.clock, places, roster: () => roster, control: () => control, facts: () => facts },
+    leaveCovers: () => set.hasLeave === true,
+    isVaultRead: () => set.isVaultRead === true,
+  });
+  const where: Where = { space: 'work', bot: 'main', threadId, runId };
+  return {
+    s,
+    where,
+    /** What the work of the run itself is asked of. */
+    own: (role: Role = 'talk'): Resolved =>
+      s.store.readTx((r) => resolver.resolve(r, role, { ...where, itself: true })),
+    /** What looks after the run is asked of: a judge, a second look. */
+    beside: (role: Role): Resolved => s.store.readTx((r) => resolver.resolve(r, role, where)),
+    change: (sql: string, ...more: string[]): void =>
+      void s.store.tx((tx) => tx.prepare(sql).run([...more, runId])),
+  };
+}
+
+test('efficient.small: simple work goes to a small model of the same plan, and the flagship stands behind it', (t) => {
+  const known = allOf('plan');
+  const found = bench(t, { known, chosen: kind('plan', 'strong') }).own();
+  assert.deepEqual(names(found).slice(0, 2), ['plan-small', 'plan-strong']);
+  assert.deepEqual(found.automatic, { work: 'small', because: 'because this is a simple task' });
+  // What the owner reads says who it is and why.
+  assert.equal(found.why, 'plan-small, because this is a simple task.');
+});
+
+test('efficient.hard: code, a review and what much hangs on stay with the one that was chosen', (t) => {
+  for (const [said, because] of [
+    [BUG, 'because this is work on code'],
+    ['Do a security review of the sign-in, please.', 'because this is a review'],
+    ['Is it wise to sign this lease for five years?', 'because much hangs on the answer'],
+  ] as const) {
+    const found = bench(t, { known: allOf('plan'), chosen: kind('plan', 'strong'), said }).own();
+    assert.equal(names(found)[0], 'plan-strong', said);
+    assert.equal(found.automatic?.because, because);
+  }
+});
+
+test('efficient.off: without that wish a chosen model does all of the work, as before', (t) => {
+  const x = bench(t, { known: allOf('plan'), chosen: kind('plan', 'strong'), routing: {} });
+  assert.deepEqual(names(x.own()), ['plan-strong']);
+  assert.equal(x.own().automatic, undefined);
+});
+
+test('efficient.paid: one that is paid by the request never does the work of a plan', (t) => {
+  const plan = kind('plan', 'strong');
+  const found = bench(t, { known: [plan, ...allOf('key')], chosen: plan }).own();
+  assert.deepEqual(names(found), ['plan-strong'], 'its plan has nothing smaller');
+});
+
+test('efficient.judges: what looks after a run keeps the models that it had, for small work too', (t) => {
+  const set = { known: allOf('plan'), chosen: kind('plan', 'strong'), hasLeave: true };
+  const [sparing, before] = [bench(t, set), bench(t, { ...set, routing: {} })];
+  for (const role of ['talk', 'background', 'write_out'] as const)
+    assert.deepEqual(names(sparing.beside(role)), names(before.beside(role)), role);
+  assert.equal(names(sparing.beside('talk'))[0], 'plan-strong');
+  assert.equal(names(sparing.own())[0], 'plan-small', 'while the work itself is done by the small one');
+  // Nobody writes to other people with less than the owner chose.
+  assert.equal(names(sparing.own('write_out'))[0], 'plan-strong');
+});
+
+test('efficient.specialty: hard work goes to the agent that has a model for it, and small work to the nearest', (t) => {
+  const known = [kind('blind', 'small'), ...allOf('plan')];
+  assert.equal(names(bench(t, { known, said: BUG }).own())[0], 'plan-strong');
+  assert.equal(names(bench(t, { known }).own())[0], 'blind-small');
+});
+
+test('efficient.vault: a talk that holds a value of the vault goes to nobody that never gets one', (t) => {
+  const known = [kind('blind', 'small'), ...allOf('plan')];
+  const found = bench(t, { known, isVaultRead: true }).own();
+  assert.equal(names(found)[0], 'plan-small');
+  assert.ok(!names(found).some((m) => m.startsWith('blind')), names(found).join());
+});
+
+test('efficient.pictures: with a picture only one that sees takes it', (t) => {
+  const known = [kind('plan', 'small', { capabilities: [] }), kind('plan', 'strong')];
+  const x = bench(t, { known, chosen: kind('plan', 'strong') });
+  assert.equal(names(x.own())[0], 'plan-small');
+  const picture = {
+    ...{ type: 'attachment', blob: 'a'.repeat(64), name: 'boat.jpg', mediaType: 'image/jpeg', size: 9 },
+  };
+  x.change(
+    'UPDATE messages SET blocks = ? WHERE thread_id = (SELECT thread_id FROM runs WHERE id = ?)',
+    JSON.stringify([...typed(SUMMARY), picture]),
+  );
+  assert.equal(names(x.own())[0], 'plan-strong');
+});
+
+test('efficient.outside: with text of a stranger in the talk nothing moves to another company', (t) => {
+  const known = [kind('plan', 'strong'), kind('blind', 'small')];
+  const x = bench(t, { known, chosen: kind('plan', 'strong') });
+  assert.equal(names(x.own())[0], 'blind-small');
+  x.change(
+    'UPDATE threads SET labels = ? WHERE id = (SELECT thread_id FROM runs WHERE id = ?)',
+    JSON.stringify({ ...NO_LABELS, untrusted: true }),
+  );
+  assert.equal(names(x.own())[0], 'plan-strong');
+});
+
+test('efficient.kept: a bot that is kept to an agent spares only inside it, and one model alone does everything', (t) => {
+  const known = [kind('blind', 'small'), ...allOf('plan')];
+  const only = { profile: 'plan' };
+  for (const said of [SUMMARY, BUG]) {
+    const found = bench(t, { known, said, routing: { efficient: true, only } }).own();
+    assert.ok(
+      found.chain.every((r) => r.profile === 'plan'),
+      names(found).join(),
+    );
+    assert.equal(names(found)[0], said === BUG ? 'plan-strong' : 'plan-small');
+  }
+  const one = { profile: 'plan', provider: 'plan', model: 'plan-strong' };
+  assert.deepEqual(names(bench(t, { known, routing: { efficient: true, only: one } }).own()), [
+    'plan-strong',
+  ]);
+});
+
+test('efficient.leave: work that nobody waits for asks the plan only under a leave, and then says so', (t) => {
+  const set = { known: [...allOf('plan'), ...allOf('key')], routing: { only: { profile: 'plan' } } };
+  const alone = 'UPDATE runs SET attended = 0 WHERE id = ?';
+  const without = bench(t, set);
+  without.change(alone);
+  const found = without.own();
+  assert.deepEqual([found.outcome, found.chain], ['not_allowed', []], 'the paid one is not asked for it');
+  assert.match(found.why, /nothing that you have signed lets this work use it without you/);
+  const covered = bench(t, { ...set, hasLeave: true });
+  covered.change(alone);
+  assert.ok(covered.own().chain.length > 0);
+  assert.ok(covered.own().chain.every((r) => r.profile === 'plan'));
+});
+
+test('efficient.out: a small one that is at its limit is passed over, and the chosen one answers', (t) => {
+  const small = kind('plan', 'small');
+  const out: Skipped[] = [{ ref: small.ref, why: 'cooling', detail: 'busy' }];
+  const found = bench(t, {
+    known: [small, kind('plan', 'strong')],
+    chosen: kind('plan', 'strong'),
+    out,
+  }).own();
+  assert.equal(found.now?.model, 'plan-strong');
+});
