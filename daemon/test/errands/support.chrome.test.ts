@@ -354,14 +354,20 @@ test(
   'support.echo: a message that the window shows and that nothing has taken along is not told as sent',
   skip,
   async (t) => {
-    const { d, desk } = await chat(
+    const { d, desk, run } = await chat(
       t,
       (bot) => [writes(bot, 'Hello, the lamp of order LK-20417 came broken.'), says('Nobody knows.')],
       '/help/echo',
     );
     await d.signs();
     await d.comes('nobody knows it', () => d.errand()['state'] === 'unconfirmed');
-    assert.deepEqual([desk.heard(), d.releases()], [[], ['step unknown']], d.story());
+    // The engine looks for it twice more. A daemon that is stopped before that leaves the run, and its timer, in the middle.
+    assert.equal(await d.ends(run), 'outcome_unknown', d.story());
+    assert.deepEqual(
+      [desk.heard(), d.releases(), d.errand()['state']],
+      [[], ['step unknown'], 'unconfirmed'],
+      d.story(),
+    );
   },
 );
 
