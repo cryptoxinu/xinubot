@@ -4,6 +4,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { Given } from '../scheduler/rows.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
 import { type Entry, type Ledger, ONE, type Order, bookOf } from './book.ts';
+import { BOOK_STREAM } from './book-labels.ts';
 import { type BookPlan, type Draft, PACKAGES, type System } from './manifest.ts';
 import type { Reach } from './reach.ts';
 import type { KeptRow, Reason } from './result.ts';
@@ -319,9 +320,10 @@ export function putPosted(
 export function dropRows(t: Tx, { bot, slug }: SystemId): void {
   for (const table of ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'])
     t.prepare(`DELETE FROM ${table} WHERE bot = ? AND slug = ?`).run([bot, slug]);
-  // The names of its keys stay until the helper has let go of them.
+  // With the labels of its books. The names of its keys stay until the helper has let go of them.
   t.prepare(
     `DELETE FROM cursors WHERE (account_id = ? AND stream NOT GLOB 'key:*')
-       OR (account_id GLOB ? AND stream IN ('state', 'state_labels'))`,
-  ).run([...[`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`]]);
+       OR (account_id GLOB ? AND stream IN ('state', 'state_labels'))
+       OR (account_id = ? AND stream GLOB '${BOOK_STREAM}*')`,
+  ).run([`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`, `aut:${bot}/sys-${slug}-`]);
 }

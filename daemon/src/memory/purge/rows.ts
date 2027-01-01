@@ -20,6 +20,7 @@ import { FACTS_ASKED_BY, GOES_WITH_IMPORT } from '../../bots/import/brought.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
+import { LABELS_OF_BOOKS, LABELS_OF_STATES, holdsLabels } from '../../systems/book-labels.ts';
 import { PAGES_SHOWN, systemRows } from '../../systems/purge.ts';
 import { SHOWS_AIMS, TELLS_OF_AIM, trackerRows } from '../../trackers/purge.ts';
 import { triedRows } from '../../tries/purge.ts';
@@ -54,11 +55,21 @@ export interface RowPlace {
   says?: string;
   /** What it says is a value of a few letters, and is looked for as it stands. */
   isValue?: true;
+  /** Rows that no word finds: a condition on `x`. They go only with what they belong to. */
+  unsought?: string;
   /** What a card shows of a row and calls it: expressions. Without them the first words in it, and its kind. */
   shows?: string;
   title?: string;
   remove: string | ((t: Tx, keys: string[], tombstoneId: string, rows: Row[]) => void);
+  /** That call deletes the rows themselves. Of a statement that is read in it, see `leavesNone`. */
+  deletes?: true;
 }
+/**
+ * Whether nothing stays of a row that a purge takes. One that is there under a ref of an earlier purge is another one then, such
+ * as what the same step has saved since. Of the other places an empty row stays, which is not taken again.
+ */
+export const leavesNone = (p: RowPlace): boolean =>
+  p.deletes === true || (typeof p.remove === 'string' && /^\s*DELETE\b/.test(p.remove));
 
 /** What the calls of other lanes do for their own rows. */
 export interface Others {
@@ -562,14 +573,21 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },
     ...{ key: "x.account_id || ':' || x.stream", at: 'x.created_at' },
-    // What the button of a card needs goes with the card.
+    // The labels of what a step of a system saved, and of its book on paper, say whose it is, by the names of its sources.
+    // Without them it would pass for nobody's.
+    unsought: holdsLabels('x'),
+    // What the button of a card needs goes with the card. No labels go without their state, and they go with it unless a book
+    // on paper has no others.
     goes: `SELECT 'cur:' || account_id || ':' || stream AS ref FROM cursors
-             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}`,
+             WHERE stream GLOB 'card:crd_*' AND substr(stream, 6) IN ${REFS}
+           UNION SELECT 'cur:' || account_id || ':state' FROM cursors
+             WHERE stream = 'state' AND 'cur:' || account_id || ':state_labels' IN ${REFS}
+           UNION ${LABELS_OF_STATES} UNION ${LABELS_OF_BOOKS}`,
     remove: "DELETE FROM cursors WHERE account_id || ':' || stream = :key",
   },
   {
     ...{ name: 'cache.blob', table: 'cache', kind: 'copy', ids: 'cch:', at: 'x.fetched_at' },
-    ...{ key: (row, digest) => digest(String(row['key'])), blobs: ['blob'] },
+    ...{ key: (row, digest) => digest(String(row['key'])), blobs: ['blob'], deletes: true },
     remove: (t, _, __, rows) =>
       rows.forEach((r) => t.prepare('DELETE FROM cache WHERE key = ?').run([String(r['key'])])),
   },
@@ -612,7 +630,10 @@ export async function searchRows(
   for (let after = 0; ;) {
     const rows = read((r) =>
       r
-        .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE x.rowid > ? ORDER BY x.rowid LIMIT ${PAGE}`)
+        .prepare(
+          `SELECT ${selectOf(p)} FROM ${p.table} x WHERE x.rowid > ? AND NOT (${p.unsought ?? '0'})
+           ORDER BY x.rowid LIMIT ${PAGE}`,
+        )
         .all([after]),
     );
     for (const row of rows) {

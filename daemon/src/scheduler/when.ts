@@ -1,6 +1,16 @@
 import { XinuError } from '../errors.ts';
 import { MOST_EXCEPT, type TimeTrigger, requireZone } from './automation.ts';
-import { type CronMore, type StepOf, nextCron, parseCron, wallAt } from './cron.ts';
+import {
+  type CronMore,
+  type Due,
+  type StepOf,
+  cronAfter,
+  hasFixedHours,
+  isSparse,
+  nextCron,
+  parseCron,
+  wallAt,
+} from './cron.ts';
 
 /** When a reminder is due, as the app or a bot says it. */
 export interface WhenAsked {
@@ -63,19 +73,66 @@ export function whenOf(asked: WhenAsked, owner: string, now: number): When {
     if (except.length > 0) wrong('only something that repeats leaves days out', 'except');
     return { trigger: onceOf(asked.at, tz, zone, now), ...(tz === 'owner' ? {} : { zone }) };
   }
-  const { expr, from, nth, each, last } = cronOf(every.trim(), asked.at?.trim(), zone);
+  const { expr, from, nth, each, last, count } = cronOf(every.trim(), asked.at?.trim(), zone);
   parseCron(expr);
   const named = nth === undefined ? {} : { nth };
-  const days = daysOf(except, Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone));
-  const trigger: TimeTrigger = {
-    ...{ kind: 'cron', expr, tz, ...named },
+  const today = Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(zone);
+  const days = daysOf(except, today);
+  const more: CronMore = {
+    ...named,
     ...(each === undefined ? {} : { step: { ...each, from: firstOn(expr, zone, from ?? now, named) } }),
+  };
+  // Also where it ends sooner: what a rule can do does not hang on its end.
+  if (isSparse(expr, more, today.toPlainDate().toString()))
+    notBuilt('a rule with so many years between two times');
+  const trigger: TimeTrigger = {
+    ...{
+      kind: 'cron',
+      expr,
+      tz,
+      ...more,
+      ...(count === undefined ? {} : countedTo(count, nextCron(expr, zone, from ?? now, more), expr, more)),
+    },
     ...(days.length === 0 ? {} : { except: days }),
   };
   const end = until ?? last;
   return {
     ...{ trigger, ...(from === undefined ? {} : { from }) },
     ...(end === undefined ? {} : { expiresAt: endOf(end, zone) }),
+  };
+}
+/**
+ * The first and the last of so many times. They are counted on a clock that never changes, as where the owner will be by then
+ * is not known: two times that the change to summer time makes one here are two elsewhere. So it never comes more often than
+ * that. A day stands for all of its times, so that it can be given another hour. A day that is left out counts as one of them,
+ * as the standard has it.
+ */
+function countedTo(
+  count: number,
+  start: Due | null,
+  expr: string,
+  more: CronMore,
+): Pick<CronMore, 'first' | 'last'> {
+  if (!hasFixedHours(expr)) return notBuilt('COUNT with every hour of a day');
+  if (start === null) return wrong('that time never comes', 'every');
+  const day = start.wall.slice(0, 10);
+  const walls = (from: string): Generator<Due> => cronAfter(expr, 'UTC', wallAt(from, 'UTC') - 1, more);
+  const [earliest] = walls(`${day}T00:00`);
+  let n = 0;
+  let last = '';
+  let next: string | null = null;
+  for (const { wall } of walls(start.wall)) {
+    if (n === count) {
+      next = wall;
+      break;
+    }
+    n += 1;
+    last = wall;
+  }
+  if (n < count) return notBuilt(`COUNT=${count} with so many years between two times`);
+  return {
+    first: earliest?.wall === start.wall ? day : start.wall,
+    last: next?.slice(0, 10) === last.slice(0, 10) ? last : last.slice(0, 10),
   };
 }
 /** The day of the first time, from which every second or third one is counted. */
@@ -140,6 +197,8 @@ interface Ruled extends Pick<CronMore, 'nth'> {
   each?: { n: number; of: StepOf };
   /** The last day, as the rule itself says it. */
   last?: string;
+  /** So often in all, as the rule itself says it. */
+  count?: number;
 }
 function cronOf(every: string, at: string | undefined, zone: string): Ruled {
   const rule = /^(?:RRULE:)?((?:[A-Z]+=[^;]+;?)+)$/i.exec(every)?.[1];
@@ -195,12 +254,16 @@ function ruleOf(rule: string, at: string | undefined, zone: string): Ruled {
   const by = {
     ...{ day: take('BYDAY'), monthDay: take('BYMONTHDAY'), month: take('BYMONTH'), pos: take('BYSETPOS') },
   };
-  // A week begins on its Monday here, as the standard has it when nothing else is said.
-  if (parts.get('WKST') === 'MO') parts.delete('WKST');
+  const [weekStart = 'MO', counted] = ['WKST', 'COUNT'].map(take);
   const [left] = parts.keys();
   if (left !== undefined) return notBuilt(left);
   const of = UNITS[freq] ?? notBuilt(`FREQ=${freq}`);
   if (!/^[1-9]\d?$/.test(interval)) return notBuilt(`INTERVAL=${interval}`);
+  if (!WEEK.includes(weekStart)) return wrong(`WKST=${weekStart} is no day such as MO`, 'every');
+  if (of === 'week' && interval !== '1') requireSameWeeks(weekStart, by.day);
+  const count = counted === undefined ? undefined : timesIn(counted);
+  if (count !== undefined && until !== undefined)
+    return wrong('a rule has COUNT or UNTIL, not both', 'every');
   const { hour, minute, day } =
     byHour === undefined ? timeOf(at) : { hour: byHour, minute: byMinute, day: null };
   const { fields, nth } = daysIn(of, by, day);
@@ -209,7 +272,25 @@ function ruleOf(rule: string, at: string | undefined, zone: string): Ruled {
     ...(day === null ? {} : { from: wallAt(wallOf(day), zone) - 1 }),
     ...(interval === '1' ? {} : { each: { n: Number(interval), of } }),
     ...(until === undefined ? {} : { last: lastDay(until, zone) }),
+    ...(count === undefined ? {} : { count }),
   };
+}
+/** More than one for each day of a year has no use here, and each of them is gone through. */
+const MOST_TIMES = 366;
+function timesIn(count: string): number {
+  if (!/^[1-9]\d*$/.test(count)) return wrong(`COUNT=${count} is no number of times`, 'every');
+  return Number(count) <= MOST_TIMES ? Number(count) : notBuilt(`COUNT=${count}`);
+}
+const WEEK = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+/**
+ * A week begins on its Monday here. Calendars write other first days into every rule, and where all the named days lie on one
+ * side of that day, every second week is the same one either way.
+ */
+function requireSameWeeks(weekStart: string, days = ''): void {
+  const first = WEEK.indexOf(weekStart);
+  const isBefore = days.split(',').map((d) => WEEK.indexOf(d) < first);
+  if (isBefore.includes(true) && isBefore.includes(false))
+    return notBuilt(`every few weeks that begin on ${weekStart}, with days on both sides of it,`);
 }
 /** `20270301T225959Z`, `20270301T235959` or `20270301`: the day that it is there. */
 function lastDay(until: string, zone: string): string {
@@ -257,9 +338,16 @@ function daysIn(
   if (by.pos !== undefined) return notBuilt('BYSETPOS');
   const days = by.monthDay ?? first?.day;
   if (days === undefined) return wrong('say on which day of the month', 'every');
-  const each = String(days)
-    .split(',')
-    .map((n) => (n === '-1' ? 'L' : /^\d{1,2}$/.test(n) ? dayInMonth(Number(n)) : notBuilt(`the day ${n}`)));
+  const all = String(days).split(',');
+  // "The last but one": the days of a month counted from its end. The last alone is a field of its own.
+  if (all.some((n) => /^-[2-5]$/.test(n))) {
+    if (all.length > 5 || !all.every((n) => /^(?:-[1-5]|[1-9]|1\d|2[0-8])$/.test(n)))
+      return notBuilt(`BYMONTHDAY=${String(days)}`);
+    return { fields: `* ${month} *`, nth: all.map(Number) };
+  }
+  const each = all.map((n) =>
+    n === '-1' ? 'L' : /^\d{1,2}$/.test(n) ? dayInMonth(Number(n)) : notBuilt(`the day ${n}`),
+  );
   return { fields: `${each.join(',')} ${month} *` };
 }
 /** `2TU` and `TU` with BYSETPOS=2 are the same. Different counts for different weekdays are not kept. */

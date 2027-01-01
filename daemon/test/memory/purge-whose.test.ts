@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { WorkRows } from '../../src/desk/work-rows.ts';
+import { markBook, markKept } from '../../src/systems/kept.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { changeFind, insertFind } from '../../src/finders/rows.ts';
 import { cardOf } from '../../src/finders/shown.ts';
+import { keepSystemAudience } from '../../src/engine/automation-visibility.ts';
 import { digests } from '../../src/memory/tombstones.ts';
 import { blobRef, homeRef, lineRef, pathRef } from '../../src/memory/purge/files.ts';
 import { type RowPlace, rowPlaces } from '../../src/memory/purge/rows.ts';
@@ -326,6 +328,52 @@ test('purge.whose: a file of an automation of a private talk is named on its own
     ['aut:primary/shop', 'wat:primary/shop/one', 'aut:primary/tide'],
     ['aut:primary/tide'],
   ]);
+});
+
+test('purge.whose: no other device purges the book of a private system by its labels, its states or its rows', async (t) => {
+  const x = await memoryStart(t);
+  const book = 'USD 10000';
+  const talks = { mine: x.chat({ privateTo: PHONE }), shared: x.chat(), unknown: null };
+  const refsOf = (slug: string): string[] => {
+    const rowid = x.store.readTx((r) =>
+      Number(r.prepare('SELECT rowid AS n FROM system_orders WHERE slug = ?').get([slug])?.['n']),
+    );
+    const step = `cur:aut:primary/sys-${slug}-read`;
+    return [
+      `cur:aut:primary/sys-${slug}-:book_labels:${book}`,
+      ...[`${step}:state_labels`, `${step}:state`, `sor:${rowid}`],
+    ];
+  };
+  for (const [slug, talk] of Object.entries(talks))
+    x.tx((tx) => {
+      const s = { bot: 'primary', slug };
+      const kept = { labels: NONE, isTheirs: false };
+      tx.prepare(
+        `INSERT INTO system_orders (bot, slug, book, intent, digest, occurrence_id, instrument, side, quantity,
+           limit_micro, state, created_at)
+         VALUES ('primary', ?, ?, 'one', 'd', 'occ_1', 'ACME', 'buy', 1, 1, 'open', 0)`,
+      ).run([slug, book]);
+      markBook(tx, s, book, kept, 5);
+      markKept(tx, s, 'read', kept, 5);
+      // Of the last one nobody has written down for whom it was.
+      if (talk === null) return;
+      tx.prepare(
+        `INSERT INTO systems (bot, slug, space, version, digest, state, authority, labels, thread_id, since, created_at)
+         VALUES ('primary', ?, 'personal', 1, 'd', 'on', '{}', '{}', ?, 5, 5)`,
+      ).run([slug, talk]);
+      keepSystemAudience(tx, s, 5);
+    });
+  const [mine, shared, unknown] = ['mine', 'shared', 'unknown'].map(refsOf) as [string[], string[], string[]];
+  const all = [...mine, ...shared, ...unknown];
+  assert.deepEqual(both(x, all), [all, shared]);
+  const p = x.port('purger');
+  for (const ref of [...mine, ...unknown])
+    await assert.rejects(p.gatherFor([ref], TABLET), { code: 'not_found' }, ref);
+  const [labels = ''] = mine;
+  assert.ok((await p.gatherFor([labels], PHONE)).match.refs.some((ref) => ref.startsWith('sor:')));
+  // One that is gone stays with whom it was for.
+  x.tx((tx) => tx.prepare("DELETE FROM systems WHERE slug = 'mine'").run());
+  assert.deepEqual(both(x, mine), [mine, []]);
 });
 
 test('purge.whose: a find follows its card, and a row of Today has no private talk', async (t) => {

@@ -4,6 +4,7 @@ import { Files } from '../../gateway/files.ts';
 import { orderKey } from '../../policy/standing-purge.ts';
 import { Visibility } from '../../gateway/private.ts';
 import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts';
+import { systemOfCursor } from '../../systems/book-labels.ts';
 import type { Reader } from '../types.ts';
 import { blobRef, homeRef, pathRef, pathsByRef, runOfPath } from './files.ts';
 import type { Digest } from './rows.ts';
@@ -71,6 +72,15 @@ const ofVersion = (table: string, key: string): Rule =>
        ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest WHERE x.${key} = ?`,
     'key',
   );
+/** An order or a price stands in the book of its system too, and is for nobody else, whoever made that version. */
+const inBook =
+  (table: string): Rule =>
+  (x, key, ref) => {
+    const row = x.row(`SELECT bot, slug FROM ${table} WHERE rowid = ?`, key);
+    if (row === undefined) return true;
+    const isTheirs = x.seen.system({ bot: String(row['bot']), slug: String(row['slug']) });
+    return isTheirs && ofVersion(table, 'rowid')(x, key, ref);
+  };
 /** `<source>:<item>`: where the item was given, and the item. */
 const taken = (key: string): { source: string; item: string } => {
   const at = key.lastIndexOf(':');
@@ -266,8 +276,8 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
       'key',
     ),
     'srn:': ofVersion('system_runs', 'occurrence_id'),
-    'sor:': ofVersion('system_orders', 'rowid'),
-    'smk:': ofVersion('system_marks', 'rowid'),
+    'sor:': inBook('system_orders'),
+    'smk:': inBook('system_marks'),
     'spg:': ofThread(
       `SELECT v.thread_id FROM system_pages x JOIN system_versions v
        ON v.bot = x.bot AND v.slug = x.slug AND v.digest = x.digest
@@ -332,6 +342,9 @@ const RULES: ReadonlyMap<string, Rule> = new Map(
     'cur:': (x, key) => {
       const owner = /^(?:aut|sys):[^:]+/.exec(key)?.[0];
       if (owner !== undefined && !x.other(owner)) return false;
+      // A book on paper has no automation, and with its labels, or those of a step, the whole of it goes.
+      const system = systemOfCursor(key);
+      if (system !== null && !x.seen.system(system)) return false;
       const cards = [...key.matchAll(/crd_[0-9A-Z]{26}/g)];
       if (owner === undefined && cards.length === 0) return x.seen.all;
       return cards.every(([id]) => x.other(id));

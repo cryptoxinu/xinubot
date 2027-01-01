@@ -122,6 +122,14 @@ test('reminders.changes: a span is left out, a pause has an end or none, and eve
       last: at('2027-02-28T23:59'),
     },
   });
+  // One that was counted ends with its last day, and a new count has nothing of the old one.
+  const counted = { ...daily, last: '2027-02-10' } as Automation['trigger'];
+  const lastOf = (rule: string): unknown => {
+    const done = typed({ rule }, counted);
+    return done?.do === 'edit' ? done.edit.last : done;
+  };
+  assert.equal(lastOf('FREQ=MONTHLY;BYDAY=2TU'), at('2027-02-10T23:59'));
+  assert.equal(lastOf('FREQ=MONTHLY;BYDAY=2TU;COUNT=3'), at('2027-02-28T23:59'));
   assert.deepEqual(typed({ rule: '', except: ['2027-01-20'] }), {
     ...{ do: 'edit', edit: { except: ['2027-02-02', '2027-01-20'] } },
   });

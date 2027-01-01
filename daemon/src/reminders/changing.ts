@@ -1,5 +1,6 @@
 import type { Automation, TimeTrigger } from '../scheduler/automation.ts';
 import { parseCron } from '../scheduler/cron.ts';
+import { endsAt } from '../scheduler/missed.ts';
 import type { ReminderEdit } from '../scheduler/reminders.ts';
 import { DAY_MINUTES } from './dayparts.ts';
 import type { BareHour, ReminderChange } from './form.ts';
@@ -64,15 +65,20 @@ export function actOf(
     if ('at' in change.when) return moved(change.when.at, bare, m, now);
     const { every, except } = change.when;
     const own = except === undefined ? {} : { except };
-    return { do: 'edit', edit: { every, ...keptOf(m.a, every), ...own } };
+    return { do: 'edit', edit: { every, ...keptOf(m.a, every, now.zone), ...own } };
   }
   return ruled(change.rule, change.except ?? [], m, now.zone);
 }
 /** Its end and the days that it leaves out, for a change that gives it another rule. */
-const keptOf = ({ expiresAt, trigger }: Automation, rule: string): Pick<ReminderEdit, 'last' | 'except'> => ({
-  ...(expiresAt === undefined || rule.includes('UNTIL=') ? {} : { last: expiresAt - MINUTE }),
-  ...(trigger.kind !== 'cron' || trigger.except === undefined ? {} : { except: trigger.except }),
-});
+function keptOf(a: Automation, rule: string, zone: string): Pick<ReminderEdit, 'last' | 'except'> {
+  const { trigger } = a;
+  // One that is counted anew has nothing of the old count.
+  const end = rule.includes('COUNT=') ? a.expiresAt : endsAt(a, zone);
+  return {
+    ...(end === undefined || rule.includes('UNTIL=') ? {} : { last: end - MINUTE }),
+    ...(trigger.kind !== 'cron' || trigger.except === undefined ? {} : { except: trigger.except }),
+  };
+}
 
 /** "Not today" on what has come ends this one time. Any other span is left out, or moves a single one that lies in it. */
 function skipped(span: { from: string; to: string }, m: Meant, isOnce: boolean, now: Now): Act | null {
@@ -163,7 +169,7 @@ function ruled(
       ? {}
       : { at: `${two(old.hours[0] ?? 0)}:${two(old.minutes[0] ?? 0)}` };
     const tz = trigger.tz === 'owner' ? {} : { tz: trigger.tz };
-    return { do: 'edit', edit: { every: rule, ...time, ...tz, ...keptOf(m.a, rule) } };
+    return { do: 'edit', edit: { every: rule, ...time, ...tz, ...keptOf(m.a, rule, zone) } };
   }
   // Counted days of a month have no days of the week that could be fewer.
   if (day !== '*' || month !== '*' || trigger.nth !== undefined) return null;

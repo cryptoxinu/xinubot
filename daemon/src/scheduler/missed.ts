@@ -1,5 +1,5 @@
 import { type Automation, type TimeTrigger, followsOwner } from './automation.ts';
-import { cronAfter, hasFixedHours, wallAt } from './cron.ts';
+import { cronAfter, hasFixedHours, lastMoment, wallAt } from './cron.ts';
 import { timesOf } from './registries.ts';
 
 const MINUTE = 60_000;
@@ -25,6 +25,12 @@ const wallOf = (key: string | null | undefined): string | null =>
   key?.startsWith('l:') === true ? key.slice(2) : null;
 export const zoneOf = (t: TimeTrigger, owner: string): string =>
   t.kind === 'cron' && t.tz !== 'owner' ? t.tz : owner;
+/** When nothing of it comes any more: its own end, or that of its last day on the clock, wherever its owner is by then. */
+export function endsAt(a: Pick<Automation, 'trigger' | 'expiresAt'>, owner: string): number | undefined {
+  const { trigger: t, expiresAt } = a;
+  if (t.kind !== 'cron' || t.last === undefined) return expiresAt;
+  return Math.min(lastMoment(t.last, zoneOf(t, owner)), expiresAt ?? Infinity);
+}
 
 /**
  * Every firing after `after`, in one go. One with fixed hours in the owner's zone is named by its time on the clock, and none

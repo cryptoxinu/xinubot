@@ -159,6 +159,7 @@ const filter: JSONSchema = {
 const MINUTES_A_YEAR = 366 * 24 * 60;
 const YES: JSONSchema = { const: true };
 const DAY = '\\d{4}-\\d\\d-\\d\\d';
+const DAY_OR_TIME: JSONSchema = { type: 'string', pattern: `^${DAY}(T\\d\\d:\\d\\d)?$`, maxLength: 16 };
 /** So many days, or spans of them, one rule leaves out at most. */
 export const MOST_EXCEPT = 100;
 
@@ -176,8 +177,9 @@ const TRIGGERS: Readonly<Record<TriggerKind, JSONSchema>> = {
         ...{ type: 'array', minItems: 1, maxItems: MOST_EXCEPT },
         items: { type: 'string', pattern: `^${DAY}(/${DAY})?$`, maxLength: 21 },
       },
+      ...{ first: DAY_OR_TIME, last: DAY_OR_TIME },
     },
-    ...['window', 'nth', 'step', 'except'],
+    ...['window', 'nth', 'step', 'except', 'first', 'last'],
   ),
   once: only({ kind: text(20), at: int(0), wall: text(16) }, 'wall'),
   webhook: only({ kind: text(20), hook: slug }),
@@ -336,6 +338,11 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
     if (t.nth?.includes(0) === true) refuse('the first of a month is 1 and the last is -1', `${field}.nth`);
     if (t.step !== undefined) requireDays(t.step.from, `${field}.step`);
     for (const x of t.except ?? []) requireDays(x, `${field}.except`);
+    for (const end of ['first', 'last'] as const) {
+      const x = t[end];
+      if (x !== undefined) requireDays(x.slice(0, 10), `${field}.${end}`);
+      if (x !== undefined && x.length > 10) requireWall(x, `${field}.${end}`);
+    }
   } else if (t.kind === 'once') {
     if (t.wall !== undefined) requireWall(t.wall);
   } else if (t.kind === 'group') {
@@ -363,13 +370,13 @@ function requireDays(text: string, field: string): void {
   }
   refuse(`"${text}" is no day such as 2027-01-22, and no first and last day`, field);
 }
-function requireWall(wall: string): void {
+function requireWall(wall: string, field = 'trigger.wall'): void {
   try {
     if (Temporal.PlainDateTime.from(wall).toString({ smallestUnit: 'minute' }) === wall) return;
   } catch {
     // It is refused below.
   }
-  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, 'trigger.wall');
+  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, field);
 }
 export function requireZone(tz: string): void {
   if (tz === 'owner') return;
@@ -381,6 +388,11 @@ export function requireZone(tz: string): void {
 }
 
 const WORK = ['prompt', 'script', 'job', 'task'] as const;
+/** Anything but a reminder ends by `expiresAt`, which its sheet shows and which switches it off. */
+const isCounted = (t: Trigger): boolean =>
+  t.kind === 'group'
+    ? t.any.some(isCounted)
+    : t.kind === 'cron' && (t.first !== undefined || t.last !== undefined);
 
 /** Registered sources that bring what strangers write. It stands here, as a signed file is judged where none is registered. */
 const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github', 'linear', 'sentry']);
@@ -412,6 +424,8 @@ export function readAutomation(v: unknown): Automation {
   if (WORK.filter((k) => a[k] !== undefined).length !== 1)
     refuse('an automation has exactly one of prompt, script, job and task', 'automation');
   checkTrigger(a.trigger, 'trigger');
+  if (isCounted(a.trigger) && a.job?.runner !== 'reminder')
+    refuse('only a reminder has its first and last day in its trigger', 'trigger.last');
   if (runsWithoutTools(a.trigger)) {
     // Until a dedicated reader can prove which firing it serves, even a tool named github is outside.
     if (a.tools.length > 0) refuse('Issue and check notices cannot use tools', 'tools');
