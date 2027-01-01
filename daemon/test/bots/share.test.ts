@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { type TestContext, test } from 'node:test';
 import type {
   BotRecipe,
   BotShareAnswer,
@@ -14,7 +16,7 @@ import type { TaskJson } from '../../src/tasks/schema/types.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { codeIs, fake } from '../support/temp-store.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const SOUL =
   'Find the cheapest flights for the dates that I name.\nCompare three airlines, and say what a bag costs.\n';
@@ -319,33 +321,64 @@ test('share.task: what the owner taught goes without what was learned, and comes
   for (const text of [out.link ?? '', out.file]) assert.deepEqual((await preview(b, text)).bot, out.bot);
 });
 
-test('share.look_keeps_nothing: the daemon keeps nothing of a bot that somebody only looks at', async (t) => {
+/**
+ * The tables that hold this word, in any column, when a daemon has done this and stopped. While it runs nobody else opens its
+ * database, and a part of the tables is read by the store alone.
+ */
+async function keptAfter(
+  t: TestContext,
+  word: string,
+  does: (d: WholeDaemon) => Promise<void>,
+): Promise<string[]> {
   const d = await wholeDaemon(t, []);
   assert.equal(await d.host.need('bots'), 'ready', d.lines.slice(-8).join(''));
-  const { bot } = readBlueprint({ v: 1, name: 'Airfare', soul: 'CANARY-LOOK: find cheap flights.\n' });
-  const { link = '', file } = shared(bot);
-  const ops = () => d.rows('SELECT * FROM client_ops ORDER BY rowid');
-  /** The tables with a word of it, in any column. */
-  const keptIn = (): string[] =>
-    d
-      .rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE TABLE%'")
-      .map(({ name }) => String(name))
-      .filter((name) => JSON.stringify(d.rows(`SELECT * FROM "${name}"`)).includes('CANARY-LOOK'));
-  const before = ops();
-  for (const text of [link, file]) {
-    const seen = await d.phone.call('POST', '/shared-bots/preview', { text });
-    assert.equal((seen as unknown as SharedBotPreviewAnswer).bot.instructions, bot.soul);
+  await does(d);
+  await d.stop();
+  const db = new DatabaseSync(join(d.root, 'xinu.db'), { readOnly: true });
+  try {
+    const columns = db
+      .prepare(
+        `SELECT s.name AS of_table, c.name AS named FROM sqlite_schema s, pragma_table_info(s.name) c
+         WHERE s.type = 'table' AND s.sql LIKE 'CREATE TABLE%'`,
+      )
+      .all()
+      .map((c) => ({ table: String(c['of_table']), column: String(c['named']) }));
+    // As bytes, so that a text in a column of bytes is found too.
+    const holding = columns.filter(
+      ({ table, column }) =>
+        db
+          .prepare(
+            `SELECT 1 FROM "${table}" WHERE instr(CAST("${column}" AS BLOB), CAST(? AS BLOB)) > 0 LIMIT 1`,
+          )
+          .get(word) !== undefined,
+    );
+    return [...new Set(holding.map(({ table }) => table))];
+  } finally {
+    db.close();
   }
-  await assert.rejects(
-    d.phone.call('POST', '/shared-bots/preview', { text: 'CANARY-LOOK' }),
-    /invalid_argument/,
-  );
-  assert.deepEqual(ops(), before, 'no answer and no digest of what was asked');
-  assert.deepEqual(keptIn(), []);
+}
+
+test('share.look_keeps_nothing: the daemon keeps nothing of a bot that somebody only looks at', async (t) => {
+  const WORD = 'CANARY-LOOK';
+  const { bot } = readBlueprint({ v: 1, name: 'Airfare', soul: `${WORD}: find cheap flights.\n` });
+  const { link = '', file } = shared(bot);
+  const looked = await keptAfter(t, WORD, async (d) => {
+    const ops = () => d.rows('SELECT * FROM client_ops ORDER BY rowid');
+    const before = ops();
+    for (const text of [link, file]) {
+      const seen = await d.phone.call('POST', '/shared-bots/preview', { text });
+      assert.equal((seen as unknown as SharedBotPreviewAnswer).bot.instructions, bot.soul);
+    }
+    await assert.rejects(d.phone.call('POST', '/shared-bots/preview', { text: WORD }), /invalid_argument/);
+    assert.deepEqual(ops(), before, 'no answer and no digest of what was asked');
+  });
+  assert.deepEqual(looked, []);
 
   // The wish for it is kept, so the search above would have found it.
-  await d.phone.change('POST', '/shared-bots', { text: link, spaces: SPACES });
-  assert.ok(keptIn().includes('client_ops'));
+  const wished = await keptAfter(t, WORD, async (d) => {
+    await d.phone.change('POST', '/shared-bots', { text: link, spaces: SPACES });
+  });
+  assert.ok(wished.includes('client_ops'), wished.join(', '));
 });
 
 test('share.nothing: a bot that is told only what is private is not shared', async (t) => {
