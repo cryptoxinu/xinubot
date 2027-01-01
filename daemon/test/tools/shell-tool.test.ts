@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -18,6 +26,8 @@ import { ON_MAC } from '../support/sandbox-lab.ts';
 
 const run = (x: CoreTools, w: AtWork, command: string, more: JsonObject = {}): Promise<Called> =>
   x.call(w, 'shell', { op: 'run', command, ...more });
+/** As the sandbox is told of a file. The folder for temporary files of a Mac is itself a link. */
+const real = (x: CoreTools, w: AtWork, path: string): string => realpathSync.native(x.ws(w, path));
 const write = (x: CoreTools, w: AtWork, path: string, content: string): Promise<Called> =>
   x.call(w, 'files_write', { op: 'write', path, content });
 
@@ -123,7 +133,8 @@ test('shell.dynamic_own: a free job replans its own changes without a sheet', as
         await beforeStart?.();
         onStart?.();
         const output = join(folder, 'output');
-        writeFileSync(output, reach.noRead.includes(x.ws(w, 'other/go.sh')) ? 'replanned\n' : 'old plan\n');
+        const isNew = reach.noRead.includes(real(x, w, 'other/go.sh'));
+        writeFileSync(output, isNew ? 'replanned\n' : 'old plan\n');
         return { status: 'exited', exitCode: 0, output, durationMs: 1, used: { memoryBytes: 0, cpuMs: 0 } };
       },
       serve: () => Promise.reject(new Error('no server')),
@@ -344,8 +355,8 @@ test('shell.brought: a known directory opens only the script that was shown, als
   assert.doesNotMatch(shown, /echo second/);
   const result = await x.answer(w, c);
   assert.equal(below(result), 'first\n', words(result));
-  assert.ok(blocked.includes(x.ws(w, 'b/tool.sh')));
-  assert.ok(!blocked.includes(x.ws(w, 'a/tool.sh')));
+  assert.ok(blocked.includes(real(x, w, 'b/tool.sh')));
+  assert.ok(!blocked.includes(real(x, w, 'a/tool.sh')));
   await w.end();
 });
 
