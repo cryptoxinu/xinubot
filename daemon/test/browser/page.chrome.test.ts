@@ -711,6 +711,26 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.equal(x.web.hits('www.example.org/leak'), 0);
   });
 
+  test('code-stays: a kept page shows a long document letter for letter, and neither a file nor one without measure', async () => {
+    const other = 'https://www.example.org';
+    const words = 'ä€'.repeat(60_000);
+    const html = 'text/html; charset=utf-8';
+    x.web.set('/long', { type: html, body: `<title>Long</title><p>${words}</p>` });
+    x.web.set('/file', {
+      headers: { 'content-disposition': 'attachment; filename="a.html"' },
+      body: `<title>File</title><script>new Image().src = '${other}/leak-of-a-file'</script>`,
+    });
+    x.web.set('/large', { type: html, body: `<title>Large</title>${'a'.repeat(17 * 1024 ** 2)}` });
+    const t = await guestTab('/kept', '<title>Kept</title><p>Rates</p>');
+    await t.keepTo(`https://${HOST}`);
+    await t.page.goto(at('/long'));
+    assert.equal(await t.page.evaluate("document.querySelector('p').textContent"), words);
+    await assert.rejects(t.page.goto(at('/file')));
+    assert.equal(await t.page.title(), 'Long', 'the page stays as it is');
+    await assert.rejects(t.page.goto(at('/large')), /ERR_BLOCKED_BY_CLIENT/);
+    assert.equal(x.web.hits('www.example.org/leak-of-a-file'), 0);
+  });
+
   test('code-stays: no worker of a site begins where a page can be kept, and beside one that pages share none is', async () => {
     x.web.set('/worker.js', { type: 'text/javascript', body: 'addEventListener("fetch", () => undefined);' });
     const begins = `(async () => {

@@ -82,6 +82,47 @@ const isLedOn = (status: number, headers: readonly Header[]): boolean =>
 const IS_DONE: ReadonlySet<string> = new Set([
   ...['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding'],
 ]);
+/**
+ * All documents that are on their way into one page hold no more than this in the memory of the daemon, together and
+ * unpacked. Whoever serves them says how long they are, and can go on for ever.
+ */
+const MOST_HELD = 16 * 1024 ** 2;
+/** So much of a document is asked for at once. */
+const PIECE = 128 * 1024;
+const TOKEN = /^[!#$%&'*+.^_`|~\da-z-]+$/i;
+/**
+ * Whether Chrome would save the answer and not show it: it does so for any word here but `inline`, also for one that it does
+ * not know. Nobody takes a file from a page that is kept to one origin, so such an answer goes nowhere, and one that only
+ * says that it is a file wins nothing by it. What is not taken for one here gets its policy like any document.
+ */
+const isFile = (headers: readonly Header[]): boolean => {
+  const said = headers.filter((h) => h.name.toLowerCase() === 'content-disposition').map((h) => h.value);
+  const how = said.join(', ').split(';', 1).join('').trim();
+  return TOKEN.test(how) && how.toLowerCase() !== 'inline';
+};
+const tooLarge = (): XinuError => new XinuError('too_large', 'this page is too large to be shown here');
+
+/**
+ * The whole body of an answer that Chrome holds back, in base64. `hold` counts what it takes, before it is asked for, and
+ * throws when that is too much. Chrome wants the stream closed before it is told what becomes of the answer.
+ */
+async function bodyOf(cdp: CDPSession, requestId: string, hold: (bytes: number) => void): Promise<string> {
+  const { stream: handle } = await cdp.send('Fetch.takeResponseBodyAsStream', { requestId });
+  const parts: Buffer[] = [];
+  try {
+    for (;;) {
+      hold(PIECE);
+      const { data, base64Encoded, eof } = await cdp.send('IO.read', { handle, size: PIECE });
+      // A piece that ends within a letter comes in base64, so each is made into bytes by itself.
+      const part = Buffer.from(data, base64Encoded === true ? 'base64' : 'utf8');
+      hold(part.length - PIECE);
+      parts.push(part);
+      if (eof) return Buffer.concat(parts).toString('base64');
+    }
+  } finally {
+    await cdp.send('IO.close', { handle }).catch(() => undefined);
+  }
+}
 
 /**
  * Stands before every document that a tab would load, whoever asks for it: an address that was typed, a link, a script or
@@ -106,6 +147,8 @@ export class Guard {
   #only: string | null = null;
   /** The same for a while, until `letOut`. */
   #within: string | null = null;
+  /** How many bytes of documents are held here now. */
+  #held = 0;
 
   private constructor(page: Page, rules: GuardRules) {
     [this.#page, this.#rules] = [page, rules];
@@ -198,25 +241,41 @@ export class Guard {
     const { requestId, responseStatusCode, responseHeaders = [] } = a;
     const only = this.bound;
     const status = responseStatusCode ?? 0;
+    let own = 0;
+    const hold = (bytes: number): void => {
+      own += bytes;
+      this.#held += bytes;
+      if (this.#held > MOST_HELD) throw tooLarge();
+    };
     try {
       if (only === null || status === 0 || SHOWS_NOTHING.has(status) || isLedOn(status, responseHeaders)) {
         await cdp.send('Fetch.continueRequest', { requestId });
         return;
       }
-      const { body, base64Encoded } = await cdp.send('Fetch.getResponseBody', { requestId });
+      if (isFile(responseHeaders)) {
+        // The page stays as it is, and not a byte of the file is read.
+        await cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 204 });
+        return;
+      }
+      // Chrome is not even asked for what says itself that it is too long. What says nothing, or less, is counted.
+      const length = responseHeaders.find((h) => h.name.toLowerCase() === 'content-length')?.value;
+      if (Number(length) > MOST_HELD) throw tooLarge();
+      const body = await bodyOf(cdp, requestId, hold);
       await cdp.send('Fetch.fulfillRequest', {
         ...{ requestId, responseCode: status },
         responseHeaders: [
           ...responseHeaders.filter((h) => !IS_DONE.has(h.name.toLowerCase())),
           { name: 'Content-Security-Policy', value: policyFor(only) },
         ],
-        body: base64Encoded ? body : Buffer.from(body).toString('base64'),
+        body,
       });
     } catch {
       // Without that word it is not shown. Where the page is gone there is nobody to tell.
       await cdp
         .send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
         .catch(() => undefined);
+    } finally {
+      this.#held -= own;
     }
   }
   /** All of it or nothing: what sends from beside the page would not be asked here where it goes. */
