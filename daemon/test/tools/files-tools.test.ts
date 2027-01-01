@@ -22,6 +22,7 @@ import { EffectNotApplied } from '../../src/engine/types.ts';
 import type { Called, ToolContext } from '../../src/tools/types.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { rest } from '../support/engine-start.ts';
+import { onLinux } from '../../../tools/src/skips.ts';
 
 /** A run ends after five failures in a row, so what is refused is tried by a run of its own each time. */
 const alone = async (x: CoreTools, tool: string, args: JsonObject): Promise<Called> => {
@@ -954,7 +955,7 @@ test('relocate.other_capitals: a way that leads to a folder with other capitals 
   const papers = join(x.owner, 'papers');
   x.put('papers/a.txt', 'a');
   if (existsSync(join(x.owner, 'PAPERS'))) {
-    t.skip('this disk takes both names for one');
+    t.skip(onLinux('this disk takes both names for one'));
     return;
   }
   await x.addFolder(papers, 'write');

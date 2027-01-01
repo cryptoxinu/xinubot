@@ -8,6 +8,7 @@ import { LONG } from './test-parts.ts';
  * like all the others. The words come from here, and whoever runs tests holds each of them against what is true.
  */
 const MAC = "runs on GitHub's Mac";
+const LINUX = "runs on GitHub's Linux";
 const WHOLE = 'runs in every whole run';
 const NOT_YET = 'runs nowhere yet';
 
@@ -52,6 +53,8 @@ export const NOWHERE: ReadonlySet<string> = new Set(['daemon/test/isolation/wait
 export type Skip = string | false;
 /** For what only a Mac has. */
 export const onMac = (why: string): string => `${why}; ${MAC}`;
+/** For what only Linux has (e.g. a case-sensitive disk). */
+export const onLinux = (why: string): string => `${why}; ${LINUX}`;
 /** For what a small trial leaves out. */
 export const inWholeRun = (why: string): string => `${why}; ${WHOLE}`;
 export const notYet = (why: string): string => `${why}; ${NOT_YET}`;
@@ -129,6 +132,7 @@ export interface Here {
   /** The text of `mac.yml`. */
   mac: string;
   isMacOfGitHub: boolean;
+  isLinuxOfGitHub?: boolean;
   isSmallTrial: boolean;
 }
 /** The skipped tests that give no reason, or name a place where they do not run. */
@@ -143,6 +147,9 @@ export function wrongSkips(skipped: readonly Skipped[], here: Here): string[] {
       if (here.isMacOfGitHub) return 'is skipped at the place that it names';
       return command !== undefined || onTheMac(file, name) ? null : 'is run by no step of mac.yml';
     }
+    if (place === LINUX) {
+      return here.isLinuxOfGitHub === true ? 'is skipped at the place that it names' : null;
+    }
     if (place === WHOLE) return here.isSmallTrial ? null : 'is left out of a whole run';
     if (place === NOT_YET) return NOWHERE.has(file) ? null : 'runs nowhere';
     return command !== undefined && place === placeOf(command) ? null : 'names a place that nobody knows';
@@ -155,5 +162,7 @@ export function wrongSkips(skipped: readonly Skipped[], here: Here): string[] {
 /** Where these tests run, for `wrongSkips`. */
 export const isMacOfGitHub = (): boolean =>
   process.platform === 'darwin' && process.env['GITHUB_ACTIONS'] === 'true';
+export const isLinuxOfGitHub = (): boolean =>
+  process.platform === 'linux' && process.env['GITHUB_ACTIONS'] === 'true';
 export const isTrialBranch = (ref: string | undefined): boolean =>
   ref?.startsWith('refs/heads/lane/try-') === true;

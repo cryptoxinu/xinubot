@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
 import type { Fell } from './ran-reporter.ts';
-import { type Skipped, isMacOfGitHub, isTrialBranch, wrongSkips } from './skips.ts';
+import { type Skipped, isLinuxOfGitHub, isMacOfGitHub, isTrialBranch, wrongSkips } from './skips.ts';
 import { ALONE, LONG, outdated, partOf } from './test-parts.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
@@ -201,7 +201,9 @@ export function runTests(
       skipped.map((s) => ({ ...s, file: named(s.file) })),
       {
         mac: readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8'),
-        ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch(process.env['GITHUB_REF']) },
+        isMacOfGitHub: isMacOfGitHub(),
+        isLinuxOfGitHub: isLinuxOfGitHub(),
+        isSmallTrial: isTrialBranch(process.env['GITHUB_REF']),
       },
     );
     if (wrong.length > 0) {
