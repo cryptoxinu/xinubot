@@ -1,5 +1,7 @@
 import type { Json } from '@xinu/proto';
+import { type Scalar, isScalar, isSeq } from 'yaml';
 import { XinuError } from '../errors.ts';
+import { NotPlain, plainDocument } from '../plain-yaml.ts';
 import type { Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
 import { remembered } from '../redact/remembered.ts';
@@ -143,12 +145,37 @@ const inPinned = (text: string): Found[] =>
 
 /**
  * A bot says which sign-in a model of it is asked through: "other/plain-1#acc_…". The id of a row of ours opens nothing, but
- * behind a name it reads like a password. Only the id in this very form is left out; the name before it is read, and so
- * is all the rest of the file.
+ * behind a name it reads like a password. Only the id is left out, and only where it ends the whole value of a field that
+ * names a model. The name before it is read, and so is all the rest of the file: a remark, a name, and any other field.
  */
 const BOT = /^bots\/[^/]+\/BOT\.yaml$/;
-const SIGN_IN = /(?<=[a-z0-9][a-z0-9-]*\/[^\s#"']{1,200})#acc_[0-9A-HJKMNP-TV-Z]{26}(?![\w-])/g;
-const withoutSignIns = (text: string): string => text.replace(SIGN_IN, (m) => ' '.repeat(m.length));
+const NAMES_MODELS = ['primary', 'fallback', 'background', 'writing', 'vision', 'only'];
+const THROUGH = /^(["']?)[a-z0-9][a-z0-9-]{0,63}\/[^\s#"'\\]{1,200}(#acc_[0-9A-HJKMNP-TV-Z]{26})\1$/;
+function withoutSignIns(text: string): string {
+  if (!text.includes('#acc_')) return text;
+  let read = text;
+  for (const node of modelNodes(text)) {
+    const [start, end] = node.range ?? [0, 0];
+    const id = THROUGH.exec(text.slice(start, end))?.[2];
+    if (id === undefined) continue;
+    const at = text.indexOf(id, start);
+    read = read.slice(0, at) + ' '.repeat(id.length) + read.slice(at + id.length);
+  }
+  return read;
+}
+/** The values that name a model. A file that is no plain data has none, so all of it is read. */
+function modelNodes(text: string): Scalar[] {
+  try {
+    const { doc } = plainDocument(text);
+    return NAMES_MODELS.flatMap((field) => {
+      const value = doc.getIn(['model', field], true);
+      return (isSeq(value) ? value.items : [value]).filter((v) => isScalar(v));
+    });
+  } catch (error) {
+    if (error instanceof NotPlain) return [];
+    throw error;
+  }
+}
 
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(

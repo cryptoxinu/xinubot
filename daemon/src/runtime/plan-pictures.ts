@@ -80,21 +80,24 @@ export async function readForPlan(
     /** The model of the plan, and whether it sees pictures. */
     answering: ModelRef;
     sees: boolean;
+    /** The owner named the model of the plan for this answer, so nobody looks for it. */
+    isAlone: boolean;
     signal: AbortSignal;
   },
 ): Promise<ReadForPlan> {
-  const { ctx, sessionId, place, entries, policy, answering, sees, signal } = o;
+  const { ctx, sessionId, place, entries, policy, answering, sees, isAlone, signal } = o;
   const { pictures } = p;
   const all = picturesIn(entries);
   const told = new Set(sees ? [] : all.map(({ blob }) => blob));
   if (all.length === 0) return { passed: null, told };
   const at = { ...place, bot: ctx.run.bot };
-  const chosen = sees ? pictures.chosen(policy, at, answering) : null;
+  const chosen = sees && !isAlone ? pictures.chosen(policy, at, answering) : null;
   if (sees && chosen === null) return { passed: null, told };
   const blobs = await unseen(pictures, all, place, signal);
   const passed = chosen?.passed ?? null;
   if (blobs.length === 0 || signal.aborted) return { passed, told };
-  const chain = chosen?.chain ?? (await pictures.seeing(policy, at));
+  const nobody = { none: 'no_model' as const };
+  const chain = chosen?.chain ?? (isAlone ? nobody : await pictures.seeing(policy, at));
   if ('none' in chain) for (const blob of blobs) pictures.described(blob, place, { state: chain.none });
   else if (chain.length > 0)
     // Whoever was chosen was meant to, and the note of a picture says who looked for a model that sees none.

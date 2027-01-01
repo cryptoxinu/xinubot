@@ -9,7 +9,7 @@ import { toolsOf } from '../../policy/settings.ts';
 import { facts, wordsOnly } from '../../tools/files/parts.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../../tools/types.ts';
 import { labelsOfRun } from './answer.ts';
-import { modeBelow, requireBot, requireRoom, requireTop } from './limits.ts';
+import { modeBelow, requireBot, requireRoom, requireSameAgent, requireTop } from './limits.ts';
 import {
   callerOf,
   deadlineFor,
@@ -62,6 +62,7 @@ export class Spawn {
       const { tells, about, forOrder } = p.telling.said(r, this.#saying(a, run, ctx));
       if (!tells) return null;
       requireBot(r, p.roster(), bot, run.space);
+      requireSameAgent(r, p.roster(), run.bot, bot);
       this.#tools(r, a, run.bot, bot);
       return { labels: labelsOfCaller(r, run), space: run.space, bot, about, forOrder };
     });
@@ -96,6 +97,7 @@ export class Spawn {
       p.taskBlock()?.(r, run.id);
       const bot = a.bot ?? run.bot;
       requireBot(r, p.roster(), bot, run.space);
+      requireSameAgent(r, p.roster(), run.bot, bot);
       this.#tools(r, a, run.bot, bot);
       return { labels: labelsOfCaller(r, run), space: run.space, bot };
     });
@@ -105,6 +107,7 @@ export class Spawn {
       const bot = a.bot ?? run.bot;
       requireTop(run);
       requireBot(t, p.roster(), bot, run.space);
+      requireSameAgent(t, p.roster(), run.bot, bot);
       const tools = this.#tools(t, a, run.bot, bot);
       const said = p.telling.toSay(t, ctx, this.#saying(a, run, ctx));
       const { title, instructions } = said.parts;

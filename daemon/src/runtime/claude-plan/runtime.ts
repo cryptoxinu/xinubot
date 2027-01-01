@@ -2343,7 +2343,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       { pictures, look: this.#deps.look },
       {
         ...{ ctx, sessionId: this.#here().spec.sessionId, place: placeOf(ctx), entries: asked, signal },
-        ...{ answering, sees: this.#deps.sees(answering) },
+        ...{ answering, sees: this.#deps.sees(answering), isAlone: this.#here().spec.isAlone === true },
         policy: contextPolicy(unionLabels(labels, labelsOf(asked)), ctx.run.space),
       },
     );

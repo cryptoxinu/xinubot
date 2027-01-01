@@ -16,11 +16,12 @@ import { contextPolicy } from '../runtime/provider-check.ts';
 import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import { type Ask, NOTHING_SAID, askOf } from './ask.ts';
+import { NOTHING_SAID, askOf } from './ask.ts';
 import { type Candidate, type Facts, type Out, type WorkKind, weaker } from './automatic.ts';
 import { type Bounds, type Today, familyId, readBounds, todayOf } from './bounds.ts';
 import { labelsOf } from './check.ts';
 import { sameModel, sameRef } from './labels.ts';
+import type { Need } from './only.ts';
 import type { Role, Where } from './types.ts';
 
 export interface FactsParts {
@@ -42,18 +43,25 @@ export interface Seen {
   today: Today;
   /** Whether this work may draw on a plan at all (R-637). */
   mayUsePlans: boolean;
+  /** There were candidates, and none of them can do this, which the answer needs. So there are none. */
+  lacks?: Need;
+}
+/** What is asked of the candidates of one choice. */
+export interface Wanted {
+  /** Only these. */
+  among?: (c: Candidate) => boolean;
+  /** Only those that see pictures. */
+  seesPictures?: boolean;
+  /** The bot is to be sparing: whoever is taken has to be able to do the work, as it was chosen for no other reason. */
+  isEfficient?: boolean;
+  /** Another model was chosen to look at pictures, so that whoever answers need not see them. */
+  hasEyes?: boolean;
 }
 
 const strengthIn = (v: unknown): Strength | undefined => STRENGTHS.find((s) => s === v);
 
 /** Reads what Automatic decides by. Nothing of it is a model's word, and nothing of it is asked of one. */
-export function gather(
-  r: Reader,
-  o: FactsParts,
-  role: Role,
-  w: Where,
-  only?: { seesPictures?: boolean; isEfficient?: boolean },
-): Seen | null {
+export function gather(r: Reader, o: FactsParts, role: Role, w: Where, wanted: Wanted = {}): Seen | null {
   const [control, facts] = [o.control(), o.facts()];
   if (control === null || facts === null) return null;
   const now = o.clock.now();
@@ -81,22 +89,22 @@ export function gather(
     (run !== null && (o.leaveCovers?.(r, { id: run.id, attended: run.attended }) ?? false));
   const candidates = candidatesOf(r, {
     ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans },
-    wantsPictures: said.hasPicture || only?.seesPictures === true,
-  });
+    wantsPictures: said.hasPicture || wanted.seesPictures === true,
+  }).filter((c) => wanted.among?.(c) ?? true);
   const last = kind === 'talk' ? lastIn(r, w.threadId, known) : null;
-  const able =
-    only?.isEfficient === true
-      ? fitting(candidates, {
-          ...{ control, known, hasPicture: said.hasPicture, tokens: last?.tokens ?? 0 },
-          isVaultRead: w.threadId !== undefined && o.isVaultRead?.(w.threadId) === true,
-        })
-      : candidates;
+  const isEfficient = wanted.isEfficient === true;
+  const fit = fitting(candidates, {
+    ...{ control, known },
+    needsEyes: wanted.seesPictures === true || (isEfficient && said.hasPicture && wanted.hasEyes !== true),
+    needsVault: isEfficient && w.threadId !== undefined && o.isVaultRead?.(w.threadId) === true,
+    tokens: isEfficient ? (last?.tokens ?? 0) : 0,
+  });
   return {
     ...{ known, bounds, today, mayUsePlans },
-    candidates: only?.seesPictures === true ? able.filter((c) => sees(known, c.ref)) : able,
+    ...fit,
     facts: {
       ...{ kind, now, isTainted: labels.untrusted, isCareful: today.isCareful },
-      ...(only?.isEfficient === true ? { isEfficient: true } : {}),
+      ...(isEfficient ? { isEfficient: true } : {}),
       ask: isOwners ? askOf(said.own) : NOTHING_SAID,
       ...(run?.strength === undefined ? {} : { wish: run.strength }),
       last,
@@ -105,8 +113,6 @@ export function gather(
     },
   };
 }
-export const askIn = (r: Reader, { threadId, runId }: Where): Ask =>
-  threadId === undefined || runId === undefined ? NOTHING_SAID : askOf(saidTo(r, threadId, runId).own);
 
 function kindOf(role: Role, run: Run | null, isAlone: boolean): WorkKind {
   if (role === 'background') return 'background';
@@ -177,37 +183,43 @@ const sees = (known: readonly KnownKind[], ref: ModelRef): boolean =>
 /** What the next answer adds to what a talk holds already. */
 const ROOM = 1.5;
 /**
- * Those that can do what this talk needs: see its picture, read all of it, and have the value of the vault that it goes
- * on with. What none of them can is no reason to have nobody.
+ * Those that can do what this talk needs: see its picture, have the value of the vault that it goes on with, and read all
+ * of it. When none of them can, there is nobody, and `lacks` says for want of what: a model that cannot do the work is no
+ * answer to that.
  */
 function fitting(
   all: readonly Candidate[],
   o: {
     control: ModelControl;
     known: readonly KnownKind[];
-    hasPicture: boolean;
+    needsEyes: boolean;
+    needsVault: boolean;
     tokens: number;
-    isVaultRead: boolean;
   },
-): Candidate[] {
+): Pick<Seen, 'candidates' | 'lacks'> {
   const { control, known, tokens } = o;
-  const infoOf = ({ ref }: Candidate) => known.find((k) => sameRef(k.ref, ref))?.info;
+  const holds = ({ ref }: Candidate): number =>
+    known.find((k) => sameRef(k.ref, ref))?.info.contextTokens ?? 0;
   const getsVault = ({ ref }: Candidate): boolean => {
     const runtime = control.runtimeOf(ref);
     return runtime === null || planDoors.get(runtime)?.isWithoutVault !== true;
   };
-  const needs: ((c: Candidate) => boolean)[] = [
-    ...(o.hasPicture ? [(c: Candidate) => sees(known, c.ref)] : []),
-    ...(o.isVaultRead ? [getsVault] : []),
-    (c) => (infoOf(c)?.contextTokens ?? 0) >= tokens * ROOM,
-  ];
-  return needs.reduce<Candidate[]>(
-    (left, can) => {
-      const fit = left.filter(can);
-      return fit.length > 0 ? fit : left;
+  const among: Readonly<Record<Need, (x: Candidate[]) => Candidate[]>> = {
+    picture: (x) => (o.needsEyes ? x.filter((c) => sees(known, c.ref)) : x),
+    vault: (x) => (o.needsVault ? x.filter(getsVault) : x),
+    // With none that has room for the next answer too, one that holds the talk shortens it first.
+    length: (x) => {
+      const roomy = x.filter((c) => holds(c) >= tokens * ROOM);
+      return roomy.length > 0 ? roomy : x.filter((c) => holds(c) >= tokens);
     },
-    [...all],
-  );
+  };
+  let left = [...all];
+  for (const need of ['picture', 'vault', 'length'] as const) {
+    const fit = among[need](left);
+    if (fit.length === 0 && left.length > 0) return { candidates: [], lacks: need };
+    left = fit;
+  }
+  return { candidates: left };
 }
 
 /** What Automatic may take here, the preferred of each strength first, each with what stands in its way now. */

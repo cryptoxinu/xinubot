@@ -46,7 +46,7 @@ Read on `build/next` and on the branch of L14, which is in work. A builder check
 ## In scope
 
 - Legs, checkpoints, the conditions to go on, the line of progress, the wait with `limit`.
-- Children counted for each leg.
+- Children counted over all legs.
 - The four kinds of "not yet", the offer, the list "Wishes" and its screen row.
 
 ## Out of scope
@@ -90,7 +90,7 @@ Route `GET /wishes`.
 | 5 | **Not going on** makes the run `needs_owner` with `limit` and the reason, and one card, whose figures are drawn anew when one of them changes, with a free worker or without: how far it came, what it would take to go on, "Go on" (which the owner signs when it raises a limit) and "End the job". It never ends `failed` for a limit. The card names each limit that stands in the way, that of the task, the day and the month, and offers a raise only where one tap frees the work; that tap signs all of them, and the word to go on with them where one is missing too. Where a tap cannot do it, the card names the second step. A tap on a card never lowers a limit: when the one in force is as high or higher, nothing is signed and the work is looked at again. |
 | 6 | **One line, one row.** Each leg emits `run.leg` with one sentence from the checkpoint's "done". No push for a line unless the owner asked for one. The thread shows the lines folded into one row whose head code writes: the task in the words of his request, cut to 60 characters, the leg, the time since the start, what was spent of what, and Stop. No other card exists while the work goes on. |
 | 7 | **Stop** works at any step and at a boundary, as for every run. After Stop no leg starts (SEC-347). |
-| 8 | **Children.** Two at a time. Six are counted for each leg, not for the root; depth stays one. A boundary cancels no child; a waiting parent holds no lease (L14). A child is one leg: it ends at its step limit as L03's rule 6 says, and what it did not finish is in its result for the parent (R-506, point 5). |
+| 8 | **Children.** Two at a time. Six are counted for the root, over all of its legs (R-736); depth stays one. A boundary cancels no child; a waiting parent holds no lease (L14). A child is one leg: it ends at its step limit as L03's rule 6 says, and what it did not finish is in its result for the parent (R-506, point 5). |
 | 9 | **A crash** resumes the run in the same leg (L03). `crash_loop` is three recoveries inside one leg. |
 | 10 | **Cost shows.** The head of the row (rule 6) and the card of rule 5 say what the run has spent and its limit; usage is counted to the run and, where there is one, the mandate. |
 | 11 | **The kind is set by code.** Each tool states, in its own table, why an operation is `unsupported`: the lane that will bring it (`not_built`), the rule that forbids it (`not_allowed`), the grant, sign-in or file it lacks (`needs_you`). `no_route` is set by the harness when the ladders of R-178 are used up. The model words the sentence and cannot change the kind. |
@@ -117,7 +117,7 @@ proto/schema/ (the names of 13.17)   daemon/test/{legs,not-yet}/   evals/journey
 | `legs.boundary` | integration | At step 50: a closed leg, a checkpoint with its five parts, a new session with the same prefix bytes, the run still `running` |
 | `legs.go_on` | integration | Each condition of rule 4 false in turn: the wait with its reason and one card; all true: the next leg. A run from another person's message and one of an automation without a mandate end at 50 as before |
 | `legs.kills` | integration | A kill before, inside and after the boundary transaction, 100 times: one leg row, one checkpoint, no step run twice, no leg after Stop, pause or the mandate's end (ST-225) |
-| `legs.children` | integration | Six children for each leg, two at a time; a boundary cancels none; a cancelled parent cancels all |
+| `legs.children` | integration | Six children over all legs, the seventh refused in a later leg too, two at a time; a boundary cancels none; a cancelled parent cancels all |
 | `legs.cost` | integration | The reservation for a leg is made before it opens; the day's limit stops the next leg and not the step in flight; the head of the row and the wait card show the same spent and limit as the usage rows |
 | `legs.both_lanes` | integration | The same boundary on the native loop and on the scripted subscription runtime: one checkpoint, a new session that holds it as a record, the run still `running`, no step twice |
 | `legs.said_limits` | unit, integration | "take up to 5 dollars", "until six", "bis 18 Uhr" set the limit and the deadline; a figure that only a page, a tool result or a model's argument holds sets nothing; an amount over what the day has left is shown cut to it, is stored whole, and the first line says so; with no word the limit is five times the usual run |

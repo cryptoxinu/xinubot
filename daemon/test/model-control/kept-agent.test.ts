@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, ModelPickerAnswer } from '@xinu/proto';
+import { dataDir } from '../../src/store/datadir.ts';
+import { Eyes } from '../pictures/support/eyes.ts';
+import { signed } from '../support/engine-start.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { until } from '../support/model-lab.ts';
 import { type ScriptError, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { accountId } from '../support/sign-in.ts';
 import { letIn, notMe } from '../support/strangers.ts';
 import { ITS_ID, picker, threeModels } from '../support/three-models.ts';
 import { MAKES_ADA, fixed, lines, madeAda, main, refused, sign, threadOf } from '../support/two-models.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 // A bot that the owner keeps to one agent (R-736). `main` of `fake` is what the space is set up with, and the three
@@ -185,6 +191,158 @@ test('named.closed: a model that the space may not use, or that is paused, is no
   await d.ask(await d.thread(), 'Use plain 1 for this: what is a good name for a boat?');
   assert.match(lastWords(d), /You asked for Plain 1, which may not be used in this space/);
   assert.deepEqual(asked(d), []);
+});
+
+const BOAT = 'what is a good name for a boat?';
+
+test('named.alone: one that is at its limit is asked alone, and the next time the owner reads it at once', async (t) => {
+  const d = await threeModels(t, [
+    out('grand-1', { code: 'provider_capacity', retryAfterMs: 3_600_000 }),
+    by('main'),
+  ]);
+  await d.ask(await d.thread(), `Use grand 1 for this: ${BOAT}`);
+  assert.deepEqual(asked(d), ['grand-1'], 'the model of the space stood behind it and was not asked');
+  assert.equal(await d.ask(await d.thread(), `Use grand 1 for this: ${BOAT}`), 'failed');
+  assert.match(lastWords(d), /You asked for Grand 1, which .*Nobody else was asked/);
+  assert.deepEqual(asked(d), ['grand-1']);
+  // The same question without the name has somebody to answer it.
+  readsWhatWasLeft(d);
+  await answered(d, await d.thread(), 'What is a good name for a boat?');
+  assert.equal(asked(d).at(-1), 'main');
+  d.script.check();
+});
+
+test('named.alone: one that may not see what the talk holds is not replaced by one that may', async (t) => {
+  const d = await threeModels(t, [by('main')]);
+  // `main` may see both spaces, and the sign-in of the three only one.
+  d.store.tx((tx) => {
+    for (const space of ['personal', 'work'])
+      signed(tx, {
+        ...{ kind: 'provider_entry', key: `${space}/fake`, at: d.host.clock.now() },
+        value: {
+          ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal', 'work'], trains: 'no' },
+          ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ITS_OTHER]: true } },
+        },
+      });
+  });
+  const ofBoth = async (): Promise<string> => {
+    const id = await d.thread();
+    const labels = JSON.stringify({ ...NO_LABELS, spaces: ['work'] });
+    d.store.tx((tx) => tx.prepare('UPDATE threads SET labels = ? WHERE id = ?').run([labels, id]));
+    return id;
+  };
+  await answered(d, await ofBoth(), 'What is a good name for a boat?');
+  assert.deepEqual(asked(d), ['main'], 'the model of the space may see it');
+  assert.equal(await d.ask(await ofBoth(), `Use grand 1 for this: ${BOAT}`), 'failed');
+  assert.deepEqual(asked(d), ['main'], 'and is not asked in the place of the one that was named');
+  d.script.check();
+});
+
+test('named.alone: one that sees no pictures is told of, and none that sees them answers for it', async (t) => {
+  const eyes = new Eyes();
+  const d = await threeModels(t, [by('main')], { sees: true, fixtures: eyes.fixtures });
+  eyes.folder = dataDir(d.root).blobs;
+  const shows = async (words: string): Promise<string> => {
+    const file = new Uint8Array(eyes.picture({ text: 'BOAT', coverage: 3 }).bytes);
+    const { sha256 } = await d.phone.call('POST', '/blobs', file);
+    const about = { name: 'boat.png', mediaType: 'image/png', size: file.length, inputKind: 'attached' };
+    const { runId } = await d.phone.send(await d.thread(), words, {
+      blocks: [
+        { type: 'text', text: words, inputKind: 'typed' },
+        { type: 'attachment', blob: sha256 ?? '', ...about },
+      ],
+    });
+    return d.settled(runId as string);
+  };
+  assert.equal(await shows('What is this?'), 'succeeded', why(d));
+  assert.equal(await shows('Use grand 1 for this: what is in the picture?'), 'failed');
+  assert.match(lastWords(d), /You asked for Grand 1, which cannot see the picture\. Nobody else was asked/);
+  assert.deepEqual(asked(d), ['main'], 'only for the picture without a name');
+  d.script.check();
+});
+
+/** It begins, and is not done before the clock of the models moves. */
+const slowly = (model: string, ...events: Turn['events']): Turn => ({
+  expect: { model },
+  events: [{ stall_ms: 1_000 }, ...events],
+});
+const DONE: Turn['events'] = [{ text: 'Here.' }, { stop: 'end' }];
+const heardBy = (d: WholeDaemon, model: string): string =>
+  d.script.seen
+    .filter((s) => s.model === model)
+    .flatMap((s) => s.blocks.map((b) => b.text ?? ''))
+    .join('\n');
+/** The owner says the first, and the others while that is being answered. Waits until all is answered; gives the runs. */
+async function meanwhile(
+  d: WholeDaemon,
+  clock: FakeClock,
+  first: string,
+  ...then: string[]
+): Promise<unknown[]> {
+  const id = await d.thread();
+  await d.phone.send(id, first);
+  await until('the first is asked', () => asked(d).length === 1);
+  // What comes in the same millisecond as the question counts as said before it.
+  d.later(10);
+  for (const words of then) await d.phone.send(id, words);
+  await clock.advance(1_000);
+  const rests = (): boolean =>
+    d.rows('SELECT 1 FROM messages WHERE thread_id = ? AND role = ? AND run_id IS NULL', id, 'owner')
+      .length === 0 &&
+    d.rows("SELECT 1 FROM runs WHERE thread_id = ? AND state IN ('queued', 'running')", id).length === 0;
+  await until('all is answered', rests, 60_000);
+  return d.rows('SELECT state FROM runs WHERE thread_id = ? ORDER BY rowid', id).map((r) => r['state']);
+}
+
+for (const [whose, only, named, own] of [
+  ['of the space', null, 'grand-1', 'main'],
+  ['that the bot is kept to', PLAIN, 'main', 'plain-1'],
+] as const)
+  test(`named.once: what the owner says during an answer by another model is answered by the one ${whose}`, async (t) => {
+    const clock = new FakeClock();
+    const d = await threeModels(t, [slowly(named, ...DONE), by(own)], { modelClock: clock });
+    await keep(d, 'primary', { only });
+    const runs = await meanwhile(
+      d,
+      clock,
+      `Use ${named.replace('-', ' ')} for this: ${BOAT}`,
+      'And where should we eat in Rome?',
+    );
+    assert.deepEqual(asked(d), [named, own], why(d));
+    assert.match(heardBy(d, named), /boat/);
+    assert.doesNotMatch(heardBy(d, named), /Rome/, 'it was named for one message and reads no other');
+    assert.match(heardBy(d, own), /Rome/);
+    assert.deepEqual(runs, ['succeeded', 'succeeded'], 'each has a run of its own');
+    d.script.check();
+  });
+
+test('named.once: a further step of that answer does not take the new message along either', async (t) => {
+  const clock = new FakeClock();
+  const search = { name: 'tool_search', args: { op: 'search', query: 'boats' } };
+  const d = await threeModels(
+    t,
+    [slowly('grand-1', { tool_call: search }, { stop: 'tool_calls' }), by('grand-1'), by('main')],
+    { modelClock: clock },
+  );
+  await meanwhile(d, clock, `Use grand 1 for this: ${BOAT}`, 'And where should we eat in Rome?');
+  assert.deepEqual(asked(d), ['grand-1', 'grand-1', 'main'], why(d));
+  assert.doesNotMatch(heardBy(d, 'grand-1'), /Rome/);
+  d.script.check();
+});
+
+test('named.once: a model that is named during an answer by another one answers that message, and what follows it', async (t) => {
+  const clock = new FakeClock();
+  const d = await threeModels(t, [slowly('main', ...DONE), by('grand-1')], { modelClock: clock });
+  const said = [
+    'Where should we eat in Rome?',
+    `Use grand 1 for this: ${BOAT}`,
+    'It is a small one.',
+  ] as const;
+  await meanwhile(d, clock, ...said);
+  assert.deepEqual(asked(d), ['main', 'grand-1'], why(d));
+  assert.doesNotMatch(heardBy(d, 'main'), /boat|small one/);
+  assert.match(heardBy(d, 'grand-1'), /boat[^]*small one/);
+  d.script.check();
 });
 
 test('kept.undo: it is one change of the bot, which can be taken back to the letter', async (t) => {

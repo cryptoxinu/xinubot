@@ -9,7 +9,7 @@ import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { shownName } from './automatic-words.ts';
 import { LASTING, REASONS, sameModel, signInNames, speaksFor } from './labels.ts';
-import { namedWords } from './only.ts';
+import { SEES_NOT, namedWords } from './only.ts';
 import { optionsFor } from './options.ts';
 import type { Within } from './types.ts';
 import { closest, isOwnWord, names, partsOf } from './words.ts';
@@ -45,18 +45,19 @@ const NOT_THERE = 'is not connected';
 /** Null: no model and no agent is meant, or nothing says which. Then the words are words like any other. */
 export function whoIsNamed(
   r: Reader,
-  o: { clock: Clock; control: ModelControl; facts: ModelFacts; space: string },
+  o: { clock: Clock; control: ModelControl; facts: ModelFacts; space: string; hasPicture: boolean },
   name: string,
 ): Named | null {
-  const { clock, control, facts, space } = o;
+  const { clock, control, facts, space, hasPicture } = o;
   const agent = name.replace(/ (?:agent|plan)$/, '');
   const known = facts.all();
   const [labelled] = [...signInNames(r)].filter(([, label]) => label.toLowerCase() === agent);
-  if (labelled !== undefined) return { within: { only: { profile: labelled[0] } } };
+  const seeing = hasPicture ? { seesPictures: true as const } : {};
+  if (labelled !== undefined) return { within: { only: { profile: labelled[0] }, ...seeing } };
   const vendors = facts.vendors();
   const vendor = vendors.find((v) => wordsOf(v).includes(agent));
   const kind = known.find((k) => k.vendor.id === (vendor?.id ?? (isOwnWord(agent) ? agent : null)));
-  if (kind !== undefined) return { within: { vendor: kind.vendor.id } };
+  if (kind !== undefined) return { within: { vendor: kind.vendor.id, ...seeing } };
   if (vendor !== undefined) return { refused: namedWords(vendor.name ?? modelName(agent), NOT_THERE) };
   const like = known.filter((k) => names({ name, by: 'form' }, k.ref.model));
   if (like.length === 0)
@@ -65,13 +66,20 @@ export function whoIsNamed(
       : null;
   const fit = closest(name, like, (k) => k.ref.model);
   if (new Set(fit.map((k) => `${k.vendor.id}/${k.family ?? k.ref.model}`)).size !== 1) return null;
-  return theBest(r, { clock, control, space, known }, fit);
+  return theBest(r, { clock, control, space, known, hasPicture }, fit);
 }
 
 /** Of those of one family the newest that this space may use, through a sign-in that nothing stands against. */
 function theBest(
   r: Reader,
-  o: { clock: Clock; control: ModelControl; space: string; known: readonly KnownKind[] },
+  o: {
+    clock: Clock;
+    control: ModelControl;
+    space: string;
+    known: readonly KnownKind[];
+    /** What is asked comes with a picture. */
+    hasPicture: boolean;
+  },
   fit: readonly KnownKind[],
 ): Named | null {
   const mayBeUsed = optionsFor(r, o, 'talk', contextPolicy(NONE, o.space));
@@ -83,8 +91,10 @@ function theBest(
   if (meant === undefined) return null;
   if (first === undefined)
     return { refused: namedWords(shownName(o.known, meant.ref), 'may not be used in this space') };
-  // A limit passes, and the owner is told who stands in meanwhile. What lasts is theirs to set right.
-  return first.not !== undefined && LASTING.includes(first.not.why)
-    ? { refused: namedWords(shownName(o.known, first.ref), REASONS[first.not.why]) }
+  // What lasts is theirs to set right. A limit passes, and who answers meanwhile is their choice too: nobody stands in.
+  if (first.not !== undefined && LASTING.includes(first.not.why))
+    return { refused: namedWords(shownName(o.known, first.ref), REASONS[first.not.why]) };
+  return o.hasPicture && !first.seesPictures
+    ? { refused: namedWords(shownName(o.known, first.ref), SEES_NOT) }
     : { ref: first.ref };
 }

@@ -18,6 +18,10 @@ export interface SessionSpec {
   chain: ModelRef[];
   /** Asked first when the request shows a picture. */
   vision?: ModelRef[];
+  /** The owner named the one of the chain for this answer: nobody else is asked for it, for a picture neither (R-736). */
+  isAlone?: true;
+  /** It goes on with a message that has a choice of its own, so whoever worked before in this run is not asked first. */
+  isNext?: true;
   tools: ToolExecutor;
 }
 export interface SessionHandle {

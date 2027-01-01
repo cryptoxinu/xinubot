@@ -205,3 +205,28 @@ test('wait.unknown_send', async (t) => {
       assert.equal(x.worker.seen.length, 2, 'it went on once');
     });
 });
+
+test('owner_later: a message that a worker leaves for the next run is read by that one, once', async (t) => {
+  const x = await engineStart(t);
+  const thread = x.thread();
+  const w = await atWork(x, () => x.say(thread, 'Tell Sam that I am late'));
+  for (const text of ['And book a table', 'For two']) x.say(thread, text);
+  const waiting = (): string[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare('SELECT id FROM messages WHERE thread_id = ? AND run_id IS NULL ORDER BY n')
+        .all([thread])
+        .map((m) => String(m['id'])),
+    );
+  const [first = '', second = ''] = waiting();
+  const read: InputEvent[] = [];
+  w.ctx.commit((tx) => void read.push(...w.ctx.takeInputs(tx, [second])));
+  assert.deepEqual(read, [{ kind: 'owner_message', messageId: first }]);
+  assert.deepEqual(waiting(), [second], 'it still waits');
+  const next = readNext(x);
+  assert.equal((await w.end()).state, 'succeeded');
+  await until('the next run has read it', () => next.length > 0);
+  assert.deepEqual(next, [{ kind: 'owner_message', messageId: second }]);
+  await rest();
+  assert.equal(allRuns(x).length, 2, 'and no third one begins');
+});

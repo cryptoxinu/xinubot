@@ -563,8 +563,8 @@ export interface RunContext {
   /** The disk is below its floor: no new files and no browser. */
   lowDisk: boolean;
   resumed?: { ref: string; by: ResumedBy };
-  /** Marks them read. Call it inside `commit`. */
-  takeInputs(t: Tx): InputEvent[];
+  /** Marks them read. Call it inside `commit`. `later`: messages that stay for the run after this one. */
+  takeInputs(t: Tx, later?: readonly string[]): InputEvent[];
   onSteer(fn: () => void): void;
   /** Of a run that works in legs. */
   legs?: Legs;

@@ -21,6 +21,8 @@ export interface ModelScope {
   space: string;
   /** It is for the work of the run itself, and not for what looks after it. */
   itself?: true;
+  /** What the run has read is done with, and it goes on with what waits for it. */
+  isNext?: boolean;
   /** The run that would begin this work, which has none of its own yet: the leave of that one counts (R-637). */
   below?: string;
 }
@@ -34,6 +36,13 @@ export interface Picked {
   automatic?: ByAutomatic;
   /** The bot is kept to an agent, or one was named, and nobody of it can be asked: what the owner is told (R-736). */
   why?: string;
+  /** The owner named it for this answer, so nobody else is asked for any part of it. */
+  isNamed?: true;
+  /**
+   * The messages that it is for. `since`: it was chosen for them alone, and the newest of them came then. What comes after
+   * the run has begun on them is for a run of its own.
+   */
+  answers?: { ids: string[]; since?: number };
 }
 const NOBODY: Picked = { chain: [], wanted: [] };
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
@@ -87,7 +96,7 @@ export function modelPicker(p: {
   const mayAsk = (bot: string, ref: ModelRef): boolean => p.choice()?.mayAsk(bot, ref) ?? true;
   const pick = async (
     role: ModelRole,
-    { id, bot, threadId, space, itself }: ModelScope,
+    { id, bot, threadId, space, itself, isNext }: ModelScope,
     alone?: NonNullable<Where['alone']>,
   ): Promise<Picked> => {
     // Also refuses a bot that does not work in this space.
@@ -96,6 +105,7 @@ export function modelPicker(p: {
       ...{ bot, threadId, space },
       ...(id === undefined ? {} : { runId: id }),
       ...(itself === undefined ? {} : { itself }),
+      ...(isNext === undefined ? {} : { isNext }),
       ...(alone === undefined ? {} : { alone }),
     };
     const choice = p.choice();
@@ -113,6 +123,10 @@ export function modelPicker(p: {
         ...{ chain: found.chain, wanted: found.automatic === undefined ? meant(found) : [] },
         ...(found.automatic === undefined ? {} : { automatic: found.automatic }),
         ...(found.isKept === true && found.chain.length === 0 ? { why: found.why } : {}),
+        ...(found.isNamed === true ? { isNamed: true as const } : {}),
+        ...(found.answers === undefined
+          ? {}
+          : { answers: found.from === 'message' ? found.answers : { ids: found.answers.ids } }),
       };
     const { primary, fallback, writing, background } = model;
     const own = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];

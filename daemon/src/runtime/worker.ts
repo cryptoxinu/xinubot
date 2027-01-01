@@ -42,6 +42,7 @@ import {
   againNote,
   entriesFromRows,
   heardStranger,
+  isLater,
   leftOver,
   orderAgain,
   stoppedNote,
@@ -98,7 +99,7 @@ export interface WorkerParts extends OpeningParts {
    * runtime. Null: none of a plan does, and the run goes on on the lane `native`. Without this the runtime that is
    * registered for the lane is used.
    */
-  plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
+  plan?: (run: Run, chain: readonly ModelRef[], isNext: boolean) => PlanWay | null;
   /** The one filter, to know whether a model may read numbers from Apple Health (R-642). */
   allowed?: () => AllowedChain;
   /** What code says of the numbers that a run has asked for, when no model may go on with them. */
@@ -227,10 +228,14 @@ export class Worker implements RunWorker {
       throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    const [talk, vision] = [
-      await pickModels(roleOf(run), { ...scopeOf(run), itself: true }),
-      await pickModels('vision', run),
-    ];
+    // A word of the owner that ends a wait is what the run goes on with, and it has a choice of its own.
+    const isNext = !again && ctx.resumed?.by === 'owner_message';
+    const talk = await pickModels(roleOf(run), { ...scopeOf(run), itself: true, isNext });
+    // Whom they named for an answer looks at its pictures too.
+    const vision: Picked =
+      talk.isNamed === true
+        ? { chain: [], wanted: [] }
+        : await pickModels('vision', { ...scopeOf(run), isNext });
     // The bot is kept to an agent that cannot be had: the owner is told, and nobody else is asked (R-736).
     if (talk.chain.length === 0 && talk.why !== undefined)
       throw new XinuError('provider_not_allowed', talk.why, { bot: run.bot });
@@ -269,9 +274,9 @@ export class Worker implements RunWorker {
       look = fn;
     };
     try {
-      const shared = { session, vision, tail, progress, setReader };
+      const shared = { session, vision, isNext, tail, progress, setReader };
       const wayOf = (): PlanWay | null =>
-        run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
+        run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain, isNext) ?? null) : null;
       const reload = (): Promise<Entry[]> =>
         contexts.load(session, run.id).catch((e: unknown) => {
           log().error('runtime.fallback_reload', e);
@@ -351,6 +356,8 @@ export class Worker implements RunWorker {
       history: Entry[];
       talk: Picked;
       vision: Picked;
+      /** It goes on with what has come since, and no more with what it has read. */
+      isNext: boolean;
       tail: Tail | null;
       progress: Progress;
       begins: boolean;
@@ -370,7 +377,9 @@ export class Worker implements RunWorker {
     const runtime = make(chain[0]);
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
-    const reader = new Inbox(this.#p, ctx, runtime, { tail: o.tail, from: o.session.fromSeq });
+    const reader = new Inbox(this.#p, ctx, runtime, {
+      ...{ tail: o.tail, from: o.session.fromSeq, laterOf: this.#laterThan(run, o.talk.answers) },
+    });
     o.setReader(() => reader.look());
     /** Whether anything of an earlier turn or of this one has reached the owner, or any tool ran. */
     let hasActed = false;
@@ -380,6 +389,8 @@ export class Worker implements RunWorker {
         ...{ threadId: run.threadId, sessionId: o.session.id, bot: run.bot, space: run.space },
         ...{ prefix: o.session.prefix, history: o.history, chain, tools },
         ...(o.vision.chain.length === 0 ? {} : { vision: o.vision.chain }),
+        ...(o.talk.isNamed === true ? { isAlone: true as const } : {}),
+        ...(o.isNext ? { isNext: true as const } : {}),
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
       let begun = o.begins;
@@ -446,7 +457,8 @@ export class Worker implements RunWorker {
           return this.#ended(ctx, screen, err);
         }
         begun = true;
-        // A message that came with the last word of the answer still belongs to this run (rule 26).
+        // A message that came with the last word of the answer still belongs to this run (rule 26). One that is for
+        // another choice of model is left, and the engine begins a run for it (R-736).
         if (reader.waiting()) continue;
         return { state: this.#hasSpoken(run) ? 'succeeded' : 'nothing_to_do' };
       }
@@ -454,6 +466,29 @@ export class Worker implements RunWorker {
       ctx.signal.removeEventListener('abort', interrupt);
       await runtime.stop();
     }
+  }
+
+  /**
+   * Which of the messages that wait are not for this run (R-736). What the owner chose for one message ends with its
+   * answer, so whatever comes after the run has begun on that waits for a run of its own. And so does a message that says
+   * itself who is to answer it, while another model is at work. What was said after such a one goes with it.
+   */
+  #laterThan(run: Run, answers: Picked['answers']): LaterOf {
+    if (answers === undefined) return () => [];
+    const { ids, since } = answers;
+    const known = new Map<string, boolean>();
+    const isForOne = (r: Pick<Tx, 'prepare'>, id: string): boolean => {
+      const said = known.get(id) ?? this.#p.choice()?.isForOne(r, id, run.space) ?? false;
+      known.set(id, said);
+      return said;
+    };
+    return (r, waiting) => {
+      const others = waiting.filter((id) => !ids.includes(id));
+      const from = others.findIndex(
+        (id) => isForOne(r, id) || (since !== undefined && isLater(r, run.id, id, since)),
+      );
+      return from < 0 ? [] : others.slice(from);
+    };
   }
 
   /** Passes on what a turn tells, and gives its last event. */
@@ -906,6 +941,8 @@ const WAITS: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
 };
 const BY_ITSELF = 'This goes on by itself as soon as one answers.';
 
+/** Of the messages that wait, in their order, those that are for the next run. */
+type LaterOf = (r: Pick<Tx, 'prepare'>, waiting: readonly string[]) => string[];
 /** Hands the runtime what has come for a run, and marks it read when the runtime has kept it. */
 class Inbox {
   readonly #p: { store: WorkerParts['store']; labels: LabelStore };
@@ -915,6 +952,7 @@ class Inbox {
   readonly #runtime: AgentRuntime;
   /** The newest step of the conversation when the run was taken up, and the event with which that begins. */
   readonly #old: { tail: Tail | null; from: number };
+  readonly #laterOf: LaterOf;
   /** What the runtime has and nobody has marked yet. */
   #given = new Set<string>();
   /** The next step is the first of the run. */
@@ -924,7 +962,7 @@ class Inbox {
     p: Pick<WorkerParts, 'store' | 'labels'>,
     ctx: RunContext,
     runtime: AgentRuntime,
-    old: { tail: Tail | null; from: number },
+    { laterOf, ...old }: { tail: Tail | null; from: number; laterOf: LaterOf },
   ) {
     this.#p = p;
     this.#ctx = ctx;
@@ -932,10 +970,20 @@ class Inbox {
     this.#by = ctx.resumed?.by;
     this.#runtime = runtime;
     this.#old = old;
+    this.#laterOf = laterOf;
   }
 
+  /** What is for this run. `later`: the messages that are not. */
+  #all(r: Pick<Tx, 'prepare'>): { own: Unread[]; later: string[] } {
+    const all = unread(r, this.#run, this.#by);
+    const later = this.#laterOf(
+      r,
+      all.flatMap((u) => (u.isMessage === true ? [u.id] : [])),
+    );
+    return { own: all.filter((u) => !later.includes(u.id)), later };
+  }
   #unread(r: Pick<Tx, 'prepare'>): Unread[] {
-    return unread(r, this.#run, this.#by);
+    return this.#all(r).own;
   }
   waiting(): boolean {
     return !this.#ctx.signal.aborted && this.#p.store().readTx((r) => this.#unread(r)).length > 0;
@@ -979,8 +1027,9 @@ class Inbox {
 
   /** Inside the transaction that keeps the step which carries it. */
   take(t: Tx): void {
-    this.#steer(this.#unread(t));
-    this.#ctx.takeInputs(t);
+    const { own, later } = this.#all(t);
+    this.#steer(own);
+    this.#ctx.takeInputs(t, later);
     this.#given.clear();
     if (this.#begins) this.#fromAbove(t);
     this.#begins = false;

@@ -26,6 +26,8 @@ export interface Within {
   vendor?: string;
   /** With none of them to be had, those behind it are asked. */
   goesOn?: true;
+  /** Only one that sees pictures, as the message that names them has one. */
+  seesPictures?: true;
 }
 /** One choice that counts somewhere, with the place that it comes from. */
 export interface Layer {
@@ -33,6 +35,8 @@ export interface Layer {
   role: Role;
   choice: Selection;
   within?: Within;
+  /** The owner named it in their message, so nobody stands behind it. */
+  isNamed?: true;
 }
 /** Where a choice stands. `id`: a thread, a bot, a space, or a message as `<device>:<operation>`; '' for everyone. */
 export interface Place {
@@ -50,6 +54,8 @@ export interface Where {
   runId?: string;
   /** It is for the work of the run itself, and not for what looks after it. */
   itself?: true;
+  /** What the run has read is done with, and it goes on with what waits for it. */
+  isNext?: boolean;
   /** Only this message, in the place of those of a run. */
   messageId?: string;
   /**
@@ -82,8 +88,12 @@ export interface Resolved {
   skipped: Skipped[];
   /** Of a choice of Automatic's: what the talk keeps with the answer. */
   automatic?: ByAutomatic;
-  /** The bot is kept to one agent (R-736), so that with an empty chain nobody else may be asked. */
+  /** Nobody but these may be asked (R-736), so that with an empty chain the owner reads `why`. */
   isKept?: true;
+  /** The owner named it for this answer: nobody stands in, for a picture neither. */
+  isNamed?: true;
+  /** Of the work of a run itself: the messages that it is for, and when the newest of them came. */
+  answers?: { ids: string[]; since: number };
 }
 /** How hard the work was, and the line under the answer, as it follows the name of the model. */
 export interface ByAutomatic {

@@ -1151,6 +1151,7 @@ interface ModelChoice {                                 // the port `modelChoice
   chosenAt(r: Reader, run: Run): number;                // when the owner last chose what this run begins with; 0: never
   mayAsk(bot: string, ref: ModelRef): boolean;          // false: the bot is kept to another agent (R-736)
   isKept(bot: string): boolean;                         // and nobody may stand in for it
+  isForOne(r: Reader, messageId: string, space: string): boolean;   // it says itself who is to answer it (R-736)
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
 }                                                       // a card: which model may write to others instead, or the
                                                         // line that none may; its id
@@ -1757,7 +1758,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Check of a new Chrome version | 5 seconds. Out of time: once more with 30 seconds. A wrong answer switches off at once (SEC-072) |
 | Search tries; search cache, per space | 2 on each rung and 6 for the question, one of them kept for the browser; 15 minutes for news, 24 hours otherwise |
 | Notice at the first paid search call | 1 a day for each provider |
-| Children at a time; children in total for a root; depth; tasks handed on for a root | 3; 6, in long work 6 for each leg; 1; 6 |
+| Children at a time; children in total for a root; depth; tasks handed on for a root | 3; 6, in long work over all of its legs (R-736); 1; 6 |
 | Bots called into one talk at once | 2 |
 | Runtime-lane sessions | 2 |
 | Run limits | 50 steps, 30 for a part of the work (R-736), 3 identical calls in a row, 5 failures in a row |
@@ -2404,7 +2405,7 @@ Defaults that come with them:
 | Default | Value | From |
 |---|---|---|
 | A leg; the deadline of long work | 50 steps; 8 hours, at most 24 | L87 |
-| Children of long work | 2 at a time, 6 for each leg, depth 1 | L87 |
+| Children of long work | 2 at a time, 6 in all over its legs (R-736), depth 1 | L87 |
 | Battery marks | no new background work under 20 percent; pause under 10; back above 15 | L85b |
 | The quiet notice after a planned stop | 10 minutes after `nextExpectedAt` | L85b |
 | Ages that work together | apps two releases behind the daemon; a daemon one release either side of an app | L86 |

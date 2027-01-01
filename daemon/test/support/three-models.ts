@@ -36,8 +36,12 @@ export function price(
 }
 
 /** Beside `main` of `fake` a small, a middle and a strong model of `other`, all of them allowed at once. */
-export async function threeModels(t: TestContext, turns: Turn[]): Promise<WholeDaemon> {
-  const d = await wholeDaemon(t, turns, { signIns: [THREE] });
+export async function threeModels(
+  t: TestContext,
+  turns: Turn[],
+  more: Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'modelClock' | 'sees' | 'fixtures'> = {},
+): Promise<WholeDaemon> {
+  const d = await wholeDaemon(t, turns, { ...more, signIns: [THREE] });
   await d.host.need('bots');
   price(d, 'swift-1', 1, 5);
   price(d, 'plain-1', 3, 15);

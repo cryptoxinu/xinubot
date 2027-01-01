@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Routing } from '../../src/bots/bot-file.ts';
+import { withRouting } from '../../src/bots/model-part.ts';
 import { isActive } from '../../src/engine/rows.ts';
-import { consult, delegationLab, handoff, slowly } from '../support/delegation-lab.ts';
+import { type DelegationTest, consult, delegationLab, handoff, slowly } from '../support/delegation-lab.ts';
 import { soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
+import { accountId } from '../support/sign-in.ts';
 
 // Parts of a piece of work that are done beside each other (R-736): how many, with which tools, and as whose word what
 // comes back counts.
@@ -130,4 +133,65 @@ test('bounded.handoff: a task that was handed on shows the tools, and is refused
   assert.equal(got.length, 3);
   for (const r of got) assert.match(r.text, /\(reason depth\)/);
   assert.equal(x.runs("link = 'spawn'").length, 0);
+});
+
+const ONE = { profile: accountId('A') };
+const OTHER = { profile: accountId('B') };
+const ITS_BEST = { ...ONE, provider: 'cloud', model: 'big-1' };
+/** The owner keeps the bot to an agent, as the page of its model writes it down. */
+function kept(x: DelegationTest, bot: string, routing: Routing): void {
+  const path = `bots/${bot}/BOT.yaml`;
+  const text = x.file(path);
+  assert.notEqual(text, '', path);
+  x.put({ [path]: withRouting(text, routing) });
+}
+
+test('bounded.agent: no part of the work of a bot that is kept to one agent goes to a bot that works with another', async (t) => {
+  const refusals: [Routing, Routing][] = [
+    [{ only: ONE }, {}],
+    [{ only: ONE }, { only: OTHER }],
+    // It may go elsewhere as soon as its own agent is out.
+    [{ only: ONE }, { only: ONE, elsewhere: true }],
+    // The same sign-in, and any model of it.
+    [{ only: ITS_BEST }, { only: ONE }],
+  ];
+  const x = await delegationLab(t);
+  for (const [own, its] of refusals) {
+    const said = JSON.stringify([own, its]);
+    kept(x, 'primary', own);
+    kept(x, 'research', its);
+    x.plays('primary', calls(part('Rome', { bot: 'research' })), says('I do it myself.'));
+    const root = await x.talk(x.chat(), 'Look into Rome.');
+    await x.quiet();
+    const [got] = await x.results(root, 'spawn_task');
+    assert.match(got?.text ?? '', /^policy_blocked: .*\(reason agent\)/, said);
+    assert.equal(x.run(root).state, 'succeeded', said);
+    assert.equal(x.runs("link = 'spawn'").length, 0, said);
+  }
+  assert.ok(!x.seen.some((s) => s.who.startsWith('research')), 'the other one was asked nothing');
+});
+
+test('bounded.agent: a part goes to the same bot, to one that is kept to the same agent, and anywhere once others may stand in', async (t) => {
+  const allowed: [Routing, Routing, string][] = [
+    [{ only: ONE }, {}, 'primary'],
+    [{ only: ONE }, { only: ONE }, 'research'],
+    [{ only: ONE }, { only: ITS_BEST }, 'research'],
+    [{ only: ITS_BEST }, { only: ITS_BEST }, 'research'],
+    [{ only: ONE, elsewhere: true }, {}, 'research'],
+    [{}, { only: OTHER }, 'research'],
+  ];
+  const x = await delegationLab(t);
+  x.always('primary', () => says('So.'));
+  for (const [n, [own, its, bot]] of allowed.entries()) {
+    const said = JSON.stringify([own, its, bot]);
+    kept(x, 'primary', own);
+    kept(x, 'research', its);
+    x.plays('primary', calls(part('Rome', { bot })), says('Started.'));
+    x.plays(`${bot}/child`, says('Rome.'));
+    await x.talk(x.chat(), 'Look into Rome.');
+    await x.quiet();
+    const parts = x.runs("link = 'spawn'");
+    assert.equal(parts.length, n + 1, said);
+    assert.deepEqual([parts.at(-1)?.state, parts.at(-1)?.bot], ['succeeded', bot], said);
+  }
 });

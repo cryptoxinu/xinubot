@@ -196,7 +196,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const plansOf = (run: Run): string[] => {
         return [...new Set(allowedFor(run, false).map(signInOf))];
       };
-      const resolvedFor = (run: Run): Resolved | null => {
+      const resolvedFor = (run: Run, isNext: boolean): Resolved | null => {
         // An attended root owner turn always resolves; a run nobody started that way resolves only where a signed leave
         // could cover it (R-637). `isOwnersTurn` is unchanged for its other callers.
         if (!isOwnersTurn(run) && !planLeaves.probe({ id: run.id, attended: run.attended })) return null;
@@ -205,7 +205,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         const work = store().readTx((r) =>
           aloneWork(r, run, run.tier === 'background' ? 'background' : 'talk'),
         );
-        const where = { bot, space, threadId, runId, itself: true } as const;
+        const where = { bot, space, threadId, runId, itself: true, isNext } as const;
         const found = h.optional('modelChoice')?.resolve(work?.role ?? 'talk', where, policy) ?? null;
         if (found === null || work === null) return found;
         // Nobody waits for it: those that it asks are the ones that its automation names, then those chosen for that
@@ -226,8 +226,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an
       // unattended or child run, or a plan sign-in that a limit or lapse has passed over all return a non-plan or
       // null model here, so the run stays on the native loop with its next model and L40's line (LN-6).
-      const laneModel = (run: Run): ModelRef | null => {
-        const resolved = resolvedFor(run);
+      const laneModel = (run: Run, isNext: boolean): ModelRef | null => {
+        const resolved = resolvedFor(run, isNext);
         if (resolved === null) return null;
         // Of those that nothing stands against, a plan without its program here, or without the owner's word on what it
         // bills, is passed over too: the next may be the plan of another vendor.
@@ -247,7 +247,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           store,
           models: () => h.optional('botModels'),
           lane: (model) => (canRun(model) ? 'runtime' : null),
-          laneModel,
+          // The lane is laid when a run begins, and when a word of the owner takes it up again: for what waits.
+          laneModel: (run) => laneModel(run, true),
         }),
       );
       // R-637 point 5: the lease engine ends an owner-first wait on the same terms the plan gate began it on. It asks
@@ -281,8 +282,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           // while the run waited for them.
           allowed: asks.allowed,
           healthWords: () => h.optional('healthWords'),
-          plan: (run, chain) => {
-            const now = laneModel(run);
+          plan: (run, chain, isNext) => {
+            const now = laneModel(run, isNext);
             if (now !== null && planOf(now) === null) return null;
             const ref = now !== null && canRun(now) ? now : chain[0];
             const lane = ref === undefined ? null : planOf(ref);

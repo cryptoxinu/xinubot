@@ -110,7 +110,7 @@ function bench(t: TestContext, set: Set) {
   const places = {
     read: (_: unknown, p: { scope: string; role: Role }) =>
       p.scope === 'bot' && p.role === 'talk' ? choice : null,
-    ofRun: () => null,
+    ofMessages: () => null,
   } as unknown as Places;
   const model = { ...routing, fallback: [] };
   const roster = { find: () => ({ file: { model } }) } as unknown as Roster;
@@ -130,7 +130,46 @@ function bench(t: TestContext, set: Set) {
     beside: (role: Role): Resolved => s.store.readTx((r) => resolver.resolve(r, role, where)),
     change: (sql: string, ...more: string[]): void =>
       void s.store.tx((tx) => tx.prepare(sql).run([...more, runId])),
+    /** So many tokens stood in the last answer of this talk. */
+    holds: (tokens: number): void =>
+      s.store.tx((tx) => {
+        const by = { provider: 'plan', model: 'plan-strong', profile: 'plan', work: 'strong' };
+        tx.prepare(
+          `INSERT INTO messages (id, thread_id, role, source, blocks, run_id, origin, created_at, answered_by)
+           VALUES (?, ?, 'bot', 'bot', '[]', ?, 'agent', ?, ?)`,
+        ).run([s.newId('msg'), threadId, runId, s.clock.now(), JSON.stringify(by)]);
+        const step = s.newId('stp');
+        tx.prepare(
+          `INSERT INTO steps (id, run_id, n, kind, labels, status, started_at, created_at, session_id)
+           VALUES (?, ?, 1, 'model', '{}', 'done', 0, 0, 'of the test')`,
+        ).run([step, runId]);
+        tx.prepare(
+          `INSERT INTO usage (id, run_id, step_id, attempt, reservation_id, bot, space, source, provider, model, profile,
+             input, cached_read, cache_write, output, units, request_bytes, cost_micro, estimated, created_at)
+           VALUES ('use_1', ?, ?, 1, 'res_1', 'main', 'work', 'owner', 'plan', 'plan-strong', 'plan',
+             ?, 0, 0, 0, '{}', 0, 0, 0, 0)`,
+        ).run([runId, step, tokens]);
+      }),
   };
+}
+/** The owner sends a picture while the run has not begun, so it is a part of what the run is asked. */
+async function sendsPicture({ s, threadId }: ReturnType<typeof bench>): Promise<void> {
+  const pixels = async function* (): AsyncGenerator<Uint8Array> {
+    yield await Promise.resolve(new TextEncoder().encode('the pixels'));
+  };
+  const about = { mediaType: 'image/jpeg', origin: 'owner', labels: NO_LABELS, maxBytes: 100 } as const;
+  const { sha256: blob } = await s.blobs.put(pixels(), about);
+  s.store.tx((tx) =>
+    tx.acceptOwnerMessage({
+      ...{ deviceId: DEVICE, clientOpId: 'two', threadId, proof: 'session:ses_of_the_phone' },
+      blocks: [
+        {
+          ...{ type: 'attachment', blob, name: 'boat.jpg', mediaType: 'image/jpeg', size: 10 },
+          inputKind: 'attached',
+        },
+      ],
+    }),
+  );
 }
 
 test('efficient.small: simple work goes to a small model of the same plan, and the flagship stands behind it', (t) => {
@@ -194,25 +233,65 @@ test('efficient.pictures: with a picture only one that sees takes it', async (t)
   const known = [kind('plan', 'small', { capabilities: [] }), kind('plan', 'strong')];
   const x = bench(t, { known, chosen: kind('plan', 'strong') });
   assert.equal(names(x.own())[0], 'plan-small');
-  const pixels = async function* (): AsyncGenerator<Uint8Array> {
-    yield await Promise.resolve(new TextEncoder().encode('the pixels'));
-  };
-  const about = { mediaType: 'image/jpeg', origin: 'owner', labels: NO_LABELS, maxBytes: 100 } as const;
-  const { sha256: blob } = await x.s.blobs.put(pixels(), about);
-  // The owner sends it while the run has not begun, so it is a part of what the run is asked.
-  x.s.store.tx((tx) =>
-    tx.acceptOwnerMessage({
-      ...{ deviceId: DEVICE, clientOpId: 'two', threadId: x.threadId },
-      proof: 'session:ses_of_the_phone',
-      blocks: [
-        {
-          ...{ type: 'attachment', blob, name: 'boat.jpg', mediaType: 'image/jpeg', size: 10 },
-          inputKind: 'attached',
-        },
-      ],
-    }),
-  );
+  await sendsPicture(x);
   assert.equal(names(x.own())[0], 'plan-strong');
+});
+
+/** The same models, of which none sees a picture. */
+const blindOnes = (profile: string): KnownKind[] =>
+  (['small', 'middle', 'strong'] as const).map((s) => kind(profile, s, { capabilities: [] }));
+
+test('efficient.nobody: a picture that none of them can see goes to none of them, and the owner reads why', async (t) => {
+  const x = bench(t, { known: blindOnes('plan') });
+  assert.ok(x.own().chain.length > 0, 'without a picture they do the work');
+  await sendsPicture(x);
+  const found = x.own();
+  assert.deepEqual([found.outcome, found.chain, found.now], ['not_allowed', [], undefined]);
+  assert.match(found.why, /no model here that can see the picture\. Nobody else was asked/);
+  // One that sees is enough, also one that is stronger than the work needs.
+  const able = bench(t, { known: [...blindOnes('plan').slice(0, 2), kind('plan', 'strong')] });
+  await sendsPicture(able);
+  assert.deepEqual(names(able.own()), ['plan-strong']);
+  // What the owner chose themselves is theirs, and no smaller one takes its place.
+  const chosen = bench(t, { known: blindOnes('plan'), chosen: kind('plan', 'strong') });
+  await sendsPicture(chosen);
+  assert.deepEqual(names(chosen.own()), ['plan-strong']);
+});
+
+test('efficient.nobody: a value of the vault goes to none that never gets one, also when there is no other', (t) => {
+  const known = allOf('blind');
+  assert.ok(bench(t, { known }).own().chain.length > 0);
+  const found = bench(t, { known, isVaultRead: true }).own();
+  assert.deepEqual([found.outcome, found.chain], ['not_allowed', []]);
+  assert.match(found.why, /no model here that is given what the vault holds/);
+});
+
+test('efficient.nobody: a talk that is longer than any of them can read goes to none of them', (t) => {
+  const long = bench(t, { known: allOf('plan') });
+  long.holds(250_000);
+  const found = long.own();
+  assert.deepEqual([found.outcome, found.chain], ['not_allowed', []]);
+  assert.match(found.why, /no model here that can hold a talk as long as this one/);
+  // One that can hold it is taken alone, and one that it just fits into shortens it first.
+  const wide = kind('plan', 'strong', { contextTokens: 1_000_000 });
+  const able = bench(t, { known: [...allOf('plan').slice(0, 2), wide] });
+  able.holds(150_000);
+  assert.deepEqual(names(able.own()), ['plan-strong']);
+  const tight = bench(t, { known: allOf('plan') });
+  tight.holds(150_000);
+  assert.ok(tight.own().chain.length > 0);
+});
+
+test('efficient.judges: under Automatic too neither a judge nor what is written to others is made smaller', (t) => {
+  const set = { known: allOf('plan'), hasLeave: true };
+  const [sparing, before] = [bench(t, set), bench(t, { ...set, routing: {} })];
+  // The work itself is made smaller, so the wish is in force.
+  assert.deepEqual([names(sparing.own())[0], names(before.own())[0]], ['plan-small', 'plan-middle']);
+  for (const role of ['talk', 'background', 'write_out'] as const)
+    assert.deepEqual(names(sparing.beside(role)), names(before.beside(role)), role);
+  assert.equal(names(sparing.beside('talk'))[0], 'plan-middle');
+  assert.deepEqual(names(sparing.own('write_out')), names(before.own('write_out')));
+  assert.notEqual(names(sparing.own('write_out'))[0], 'plan-small');
 });
 
 test('efficient.outside: with text of a stranger in the talk nothing moves to another company', (t) => {

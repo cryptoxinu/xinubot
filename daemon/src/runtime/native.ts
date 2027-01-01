@@ -290,7 +290,11 @@ export class NativeRuntime implements AgentRuntime {
     if (mine) {
       // The owner can have kept the bot to another agent since.
       const { ref } = tail.step;
-      const isOpen = ref !== null && this.#p.mayAsk?.(spec.bot, ref) !== false;
+      const isOfChoice = ref !== null && spec.chain.some((r) => speaksFor(r, ref) || sameModel(r, ref));
+      const isOpen =
+        ref !== null &&
+        this.#p.mayAsk?.(spec.bot, ref) !== false &&
+        (isOfChoice || (spec.isAlone !== true && spec.isNext !== true));
       this.#last ??= isOpen ? ref : null;
       this.#declined = store().readTx((r) => declinesOf(r, ctx.run.id).map((d) => d.ref));
       // The process ended between the refusal and what follows from it. An order that nobody could judge goes nowhere.
@@ -459,7 +463,12 @@ export class NativeRuntime implements AgentRuntime {
     const place = this.#place(turn);
     const before = seers === null ? open : open.slice(0, -PER_REQUEST);
     if (before.length > 0) {
-      const chain = seers ?? (await pictures.seeing(policy, { ...place, bot: turn.ctx.run.bot }));
+      const { isAlone } = this.#here().spec;
+      const chain =
+        seers ??
+        (isAlone === true
+          ? { none: 'no_model' as const }
+          : await pictures.seeing(policy, { ...place, bot: turn.ctx.run.bot }));
       if ('none' in chain) for (const blob of before) pictures.described(blob, place, { state: chain.none });
       else
         await this.#reader.look(pictures, {
@@ -514,7 +523,9 @@ export class NativeRuntime implements AgentRuntime {
 
   /** The models of this host, for a context that no other may see. They need not be in the chain of the bot (R-642). */
   #ownFor(policy: ContextPolicy): ModelRef[] {
-    return policy.health ? (this.#p.ownModels?.(this.#here().spec.bot) ?? []) : [];
+    return policy.health && this.#here().spec.isAlone !== true
+      ? (this.#p.ownModels?.(this.#here().spec.bot) ?? [])
+      : [];
   }
 
   /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */

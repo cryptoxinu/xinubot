@@ -14,12 +14,14 @@ import type {
 import { EXTRA_USE_OPEN } from '../models/plan-door.ts';
 import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
+import { type AtWork, atWork, ownVoiceOf } from '../runtime/input.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { seesPictures } from '../models/control.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
+import { askOf } from './ask.ts';
 import { type Candidate, decide, isAbove, isDearer } from './automatic.ts';
-import { askIn, gather, planOut } from './automatic-facts.ts';
+import { type Wanted, gather, planOut } from './automatic-facts.ts';
 import { because, causeWords, shownName } from './automatic-words.ts';
 import { balancedOrder, roomOf } from './balanced.ts';
 import {
@@ -37,11 +39,13 @@ import { type Named, whoIsNamed } from './named.ts';
 import {
   NEEDS_LEAVE,
   NO_MODELS,
+  hasNone,
   isWithin,
   keptTo,
   keptWords,
   modelOf,
   namedWords,
+  noneThat,
   outOf,
   sharedReason,
   signInOut,
@@ -124,14 +128,14 @@ export class Resolver {
       const [writing] = this.layers(r, 'write_out', w, given);
       return writing === undefined ? [] : [{ from: scope, role, choice: writing.choice }];
     };
-    const { runId, threadId, bot, messageId } = w;
-    const chosen =
-      runId === undefined || threadId === undefined ? null : places.ofRun(r, runId, threadId, role);
-    const named = chosen === null && role === 'talk' ? this.#named(r, w) : null;
-    const said: Selection | null =
-      chosen ?? (named !== null && 'ref' in named ? { refs: [named.ref], mode: 'fixed' } : null);
+    const { threadId, bot, messageId } = w;
+    const { chosen, named } = this.#saidFor(r, role, w);
+    const from = 'message' as const;
     const all: Layer[] = [
-      ...(said === null ? at('message', messageId) : [{ from: 'message' as const, role, choice: said }]),
+      ...(chosen === null ? at(from, messageId) : [{ from, role, choice: chosen }]),
+      ...(named !== null && 'ref' in named
+        ? [{ from, role, choice: { refs: [named.ref], mode: 'fixed' as const }, isNamed: true as const }]
+        : []),
       ...at('thread', threadId),
       ...at('bot', bot),
       ...at('space', w.space),
@@ -141,7 +145,7 @@ export class Resolver {
     // An agent that was named for this message is asked alone, whatever the bot is kept to: that is the owner's word.
     const agent: Layer[] =
       named !== null && 'within' in named
-        ? [{ from: 'message', role, choice: AUTOMATIC, within: named.within }]
+        ? [{ from, role, choice: AUTOMATIC, within: named.within, isNamed: true }]
         : [];
     const routing = this.routing(r, bot);
     const { only } = routing;
@@ -186,32 +190,51 @@ export class Resolver {
     return isLeft && this.#o.facts() !== null ? [{ from: 'set_up', role, choice: AUTOMATIC }] : [];
   }
 
-  /** `use opus for this` in what the owner said to this run. */
-  #named(r: Reader, w: Where): Named | null {
+  /**
+   * What the owner said for the messages that this run answers now, and for no other: chosen with a tap, or `use opus for
+   * this` in their own words. The tap counts more.
+   */
+  #saidFor(
+    r: Reader,
+    role: Role,
+    { runId, threadId, space, isNext = false }: Where,
+  ): { work: AtWork | null; chosen: Selection | null; named: Named | null } {
+    const work =
+      runId === undefined || threadId === undefined ? null : atWork(r, { id: runId, threadId }, { isNext });
+    if (work === null) return { work, chosen: null, named: null };
+    const chosen = this.#o.places.ofMessages(r, work.ids, role);
+    const named = chosen === null && role === 'talk' ? this.#named(r, space, work) : null;
+    return { work, chosen, named };
+  }
+  #named(r: Reader, space: string, { own, hasPicture }: Pick<AtWork, 'own' | 'hasPicture'>): Named | null {
     const { control: of, facts: about, clock } = this.#o;
     const [control, facts] = [of(), about()];
-    const { model: name } = askIn(r, w);
+    const { model: name } = askOf(own);
     if (name === undefined || control === null || facts === null) return null;
-    return whoIsNamed(r, { clock, control, facts, space: w.space }, name);
+    return whoIsNamed(r, { clock, control, facts, space, hasPicture }, name);
   }
-  /** Why the one that they named cannot be had. What they chose for the message with a tap counts more than its words. */
-  #refused(r: Reader, w: Where): string | null {
-    const { runId, threadId } = w;
-    if (runId === undefined || threadId === undefined) return null;
-    if (this.#o.places.ofRun(r, runId, threadId, 'talk') !== null) return null;
-    const named = this.#named(r, w);
-    return named !== null && 'refused' in named ? named.refused : null;
+  /** Whether the owner said of this message who is to answer it, so that it is for nobody who is at work already. */
+  isForOne(r: Reader, messageId: string, space: string): boolean {
+    return (
+      this.#o.places.ofMessages(r, [messageId], 'talk') !== null ||
+      this.#named(r, space, { own: ownVoiceOf(r, messageId), hasPicture: false }) !== null
+    );
   }
 
   resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy } = {}): Resolved {
     const policy = o.policy ?? contextPolicy(NONE, w.space);
-    const refused = role === 'talk' ? this.#refused(r, w) : null;
-    if (refused !== null)
+    const { work, named } = this.#saidFor(r, role, w);
+    const { ids, since } = work ?? { ids: [], since: 0 };
+    const answers = w.itself === true ? { answers: { ids, since } } : {};
+    if (named !== null && 'refused' in named)
       return {
-        ...{ outcome: 'not_allowed', chain: [], chosen: [], skipped: [], isKept: true },
-        ...{ from: 'message', role, mode: 'fixed', why: refused },
+        ...{ outcome: 'not_allowed', chain: [], chosen: [], skipped: [], isKept: true, isNamed: true },
+        ...{ from: 'message', role, mode: 'fixed', why: named.refused, ...answers },
       };
-    return this.#answer(r, role, this.inTurn(r, role, w), { policy, w });
+    const found = this.#answer(r, role, this.inTurn(r, role, w), { policy, w });
+    // Before anything is done for it the owner is told at once that it cannot be had. Work that has begun waits for it.
+    const isOut = found.isNamed === true && found.now === undefined && work?.isRead !== true;
+    return { ...found, ...answers, ...(isOut ? { chain: [], chosen: [] } : {}) };
   }
 
   /** The choices that are asked for a role one after the other, those of the talk behind its own. */
@@ -285,22 +308,16 @@ export class Resolver {
    * before it, so what holds text from outside goes on only with its company, and with nothing dearer.
    */
   #automatic(r: Reader, role: Role, w: Where, within?: Within, behind?: ModelRef): Written | null {
-    const isEfficient = this.routing(r, w.bot).efficient === true;
-    const seen = gather(r, this.#o, role, w, {
-      ...(role === 'vision' ? { seesPictures: true } : {}),
-      ...(isEfficient ? { isEfficient } : {}),
-    });
+    const seen = gather(r, this.#o, role, w, this.#wantedOf(r, role, w, within));
     if (seen === null) return null;
     const { facts, candidates, known, bounds } = seen;
     const first = behind === undefined ? undefined : known.find((k) => sameRef(k.ref, behind));
-    const pool = candidates
-      .filter((c) => isOf(within, c))
-      .filter(
-        (c) =>
-          behind === undefined ||
-          !facts.isTainted ||
-          (c.vendor === first?.vendor.id && !isDearer(c.price, first.price)),
-      );
+    const pool = candidates.filter(
+      (c) =>
+        behind === undefined ||
+        !facts.isTainted ||
+        (c.vendor === first?.vendor.id && !isDearer(c.price, first.price)),
+    );
     const made = decide(facts, pool, bounds.askFirst);
     if (made === null) return null;
     return {
@@ -311,6 +328,24 @@ export class Resolver {
         ...(made.offersStrong ? { offer: 'strong_today' as const } : {}),
       },
     };
+  }
+  #wantedOf(r: Reader, role: Role, w: Where, within?: Within): Wanted {
+    return {
+      among: (c) => isOf(within, c),
+      seesPictures: role === 'vision' || within?.seesPictures === true,
+      isEfficient: this.#isSparing(r, role, w),
+      hasEyes: this.layers(r, 'vision', w).length > 0,
+    };
+  }
+  /**
+   * Whether this is work of a bot that is to be sparing, and work to spare on: what the run itself does. What looks after
+   * it, and what is written to other people, keeps the models that it has without that wish, whoever chooses them.
+   */
+  #isSparing(r: Reader, role: Role, w: Where): boolean {
+    if (this.routing(r, w.bot).efficient !== true) return false;
+    return w.itself === true
+      ? role === 'talk' || role === 'background'
+      : role === 'talk' && w.runId === undefined;
   }
   #words(r: Reader, { known, today }: Pick<Seen, 'known' | 'today'>) {
     return { known, names: signInNames(r), today, now: this.#o.clock.now(), zone: ownerZone(r) };
@@ -328,13 +363,13 @@ export class Resolver {
     chosen: ModelRef,
     { only }: Routing,
   ): Pick<Written, 'by' | 'light'> | null {
-    const seen = gather(r, this.#o, role, w, { isEfficient: true });
+    const within = only === undefined ? undefined : { only };
+    const seen = gather(r, this.#o, role, w, this.#wantedOf(r, role, w, within));
     const own = seen?.known.find((k) => sameRef(k.ref, chosen));
     if (seen === null || own === undefined || own.strength === null) return null;
     const { strength } = own;
     const pool = seen.candidates.filter(
       (c) =>
-        isOf(only === undefined ? undefined : { only }, c) &&
         !isAbove(c.strength, strength) &&
         !isDearer(c.price, own.price) &&
         (!seen.facts.isTainted || c.vendor === own.vendor.id),
@@ -364,9 +399,11 @@ export class Resolver {
       };
     const routing = this.routing(r, w.bot);
     const goesOn = first.within?.goesOn === true;
-    const isKept = (first.within !== undefined && !goesOn) || this.isKept(r, w.bot);
+    // Only for the answer itself. What looks after it has its own models behind that one.
+    const isNamed = first.isNamed === true && role === 'talk';
+    const isKept = isNamed || (first.within !== undefined && !goesOn) || this.isKept(r, w.bot);
     const own = this.#head(r, role, first, { policy, w, routing });
-    if (own === null && first.within === undefined) return this.#noneLeft(first, what);
+    if (own === null && first.within === undefined) return this.#noneLeft(r, first, role, w);
     const asked = { policy, w, routing };
     const nobody = own === null ? this.#whyNobody(r, role, first.within ?? {}, asked) : null;
     // One model alone that its sign-in cannot give is not asked for in vain: what helps is said at once.
@@ -377,6 +414,7 @@ export class Resolver {
       return {
         ...{ outcome: 'not_allowed', chain: [], chosen: [], skipped: [], isKept: true },
         ...{ from: first.from, role: first.role, mode: first.choice.mode, why: refused.why },
+        ...(isNamed ? { isNamed: true as const } : {}),
       };
     // The owner has let others stand in, and the line under the answer says for whom.
     const instead = {
@@ -388,7 +426,8 @@ export class Resolver {
     const control = this.#o.control();
     const profiles = control?.profiles() ?? [];
     // Behind Automatic nobody stands: it has looked at all that there is. Behind a choice it fills what is left to it.
-    const isLast = first.choice.mode === 'automatic' && !goesOn;
+    // Nor does anybody behind one that the owner named for this answer.
+    const isLast = isNamed || (first.choice.mode === 'automatic' && !goesOn);
     const wider = (isLast ? [] : layers.slice(1)).map((l) =>
       l.choice.mode === 'automatic'
         ? (this.#automatic(r, role, w, l.within, chosen[0])?.refs ?? [])
@@ -404,6 +443,7 @@ export class Resolver {
       ...(headroomPct === undefined ? {} : { headroomPct }),
       ...(by === undefined ? {} : { automatic: by }),
       ...(isKept ? { isKept: true as const } : {}),
+      ...(isNamed ? { isNamed: true as const } : {}),
     };
     const names = signInNames(r);
     if (now === undefined) {
@@ -416,6 +456,8 @@ export class Resolver {
       const isBack = back === undefined ? '' : ` ${this.#backAt(r, nameOf(back.ref, names), until)}`;
       const outcome = isPolicy && unsaid === undefined ? 'not_allowed' : 'exhausted';
       const [told] = skipped;
+      if (isNamed && told !== undefined)
+        return { ...said, outcome, why: namedWords(this.#nameOf(told.ref), outOf(told), isBack) };
       if (isKept && first.from !== 'message' && told !== undefined)
         return { ...said, outcome, why: keptWords(this.#nameOf(told.ref), outOf(told), isBack) };
       if (outcome === 'not_allowed')
@@ -460,14 +502,10 @@ export class Resolver {
     if (choice.mode === 'automatic') return this.#automatic(r, role, w, within);
     const refs = this.#written(choice, policy, this.#o.control()?.profiles() ?? []);
     const [chosen] = refs;
-    // What they chose for this very talk or message, and a bot that is kept to one model, is nothing to spare on. Nor
-    // is anything but the work itself: what looks after safety keeps the models that it has.
+    // What they chose for this very talk or message, and a bot that is kept to one model, is nothing to spare on.
     const isSparing =
-      routing.efficient === true &&
+      this.#isSparing(r, role, w) &&
       of === 'talk' &&
-      (w.itself === true
-        ? role === 'talk' || role === 'background'
-        : role === 'talk' && w.runId === undefined) &&
       from !== 'message' &&
       from !== 'thread' &&
       (routing.only === undefined || modelOf(routing.only) === null);
@@ -495,26 +533,32 @@ export class Resolver {
     const state = control?.profiles().find((p) => p.profile === only?.profile);
     const out = only === undefined || control === null ? null : signInOut(control, state);
     const shared = control === null ? null : sharedReason(own.map((k) => outNow(control, k, policy)));
-    const needsLeave =
-      own.length > 0 && own.every((k) => k.isPlan) && gather(r, this.#o, role, w)?.mayUsePlans === false;
+    const seen = gather(r, this.#o, role, w, this.#wantedOf(r, role, w, within));
+    const needsLeave = own.length > 0 && own.every((k) => k.isPlan) && seen?.mayUsePlans === false;
     const reason =
       out ??
       (shared !== null
         ? outOf(shared)
         : needsLeave
           ? NEEDS_LEAVE
-          : 'has no model that may be taken for this. Look at what Automatic may use');
+          : seen?.lacks !== undefined
+            ? hasNone(seen.lacks)
+            : 'has no model that may be taken for this. Look at what Automatic may use');
     const back = out === null && shared?.until !== undefined ? ` ${this.#backAt(r, name, shared.until)}` : '';
     const isOfBot = only !== undefined && routing.only?.profile === only.profile;
     return { name, reason, why: (isOfBot ? keptWords : namedWords)(name, reason, back) };
   }
 
   /** Nothing is left that Automatic may take, or nothing was there. */
-  #noneLeft({ from, role, choice }: Layer, what: string): Resolved {
+  #noneLeft(r: Reader, { from, role: of, choice }: Layer, role: Role, w: Where): Resolved {
     const isEmpty = (this.#o.facts()?.all() ?? []).length === 0;
+    const what = ROLE_WORDS[role];
+    const lacks = gather(r, this.#o, role, w, this.#wantedOf(r, role, w))?.lacks;
+    const none = { chain: [], chosen: [], skipped: [], from, role: of, mode: choice.mode };
+    if (lacks !== undefined && role !== 'vision')
+      return { ...none, outcome: 'not_allowed', isKept: true, why: noneThat(lacks) };
     return {
-      ...{ outcome: isEmpty ? 'none' : 'not_allowed', chain: [], chosen: [], skipped: [] },
-      ...{ from, role, mode: choice.mode },
+      ...{ ...none, outcome: isEmpty ? 'none' : 'not_allowed' },
       why: isEmpty
         ? `No model is set up for ${what}.`
         : `Automatic may take none of the models here for ${what}.`,

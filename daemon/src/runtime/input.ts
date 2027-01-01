@@ -107,6 +107,8 @@ export interface Unread {
   /** The message of the owner, or a name for a stored input. */
   id: string;
   parts: Part[];
+  /** It is a message of the owner. */
+  isMessage?: true;
 }
 
 /** What ended the wait is told by the call that waited. */
@@ -230,7 +232,10 @@ export function unread(
        WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n`,
     )
     .all([run.threadId])
-    .map((m) => ({ id: String(m['id']), parts: [...ownersParts(m), ...readBefore(m['read_before'])] }));
+    .map((m) => ({
+      ...{ id: String(m['id']), isMessage: true as const },
+      parts: [...ownersParts(m), ...readBefore(m['read_before'])],
+    }));
   return [...news, ...messages];
 }
 
@@ -430,6 +435,76 @@ export function saidTo(r: Reader, threadId: string, runId?: string): SaidTo {
   const own = rows.flatMap(ownVoice);
   return { own, labels: labelsOfParts(parts), hasPicture: parts.some((p) => p.block.type === 'image') };
 }
+
+/** The messages of the owner that a run answers now (R-736). */
+export interface AtWork {
+  ids: string[];
+  /** Of each what the owner typed or spoke themselves, oldest first. */
+  own: string[];
+  hasPicture: boolean;
+  /** When the newest of them came. */
+  since: number;
+  /** The run has read them already. */
+  isRead: boolean;
+}
+/**
+ * What came before a run began to work is answered together, and what came after that is of its own. So a run that has
+ * read some goes on with the newest of them, and one that has read none begins with the oldest that wait. `isNext`: what it
+ * has read is done with, and it goes on with what waits.
+ */
+export function atWork(
+  r: Reader,
+  run: Pick<Run, 'id'> & { threadId: string },
+  { isNext }: { isNext: boolean },
+): AtWork | null {
+  const rows = r
+    .prepare(
+      `SELECT m.id, m.run_id, m.role, m.blocks, m.origin, m.created_at, d.kind
+       FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.thread_id = ?1 AND m.role = 'owner' AND (m.run_id IS NULL OR m.run_id = ?2)
+         AND ${FROM_OWNER} ORDER BY m.n`,
+    )
+    .all([run.threadId, run.id]);
+  const [read, waiting] = [
+    rows.filter((m) => m['run_id'] !== null),
+    rows.filter((m) => m['run_id'] === null),
+  ];
+  const isWaiting = waiting.length > 0 && (isNext || read.length === 0);
+  const all = isWaiting ? waiting : read;
+  const isApart = (m: Record<string, unknown>, i: number): boolean => {
+    const before = all[i - 1];
+    return before !== undefined && hasBegun(r, run.id, Number(before['created_at']), Number(m['created_at']));
+  };
+  const cut = isWaiting ? all.findIndex(isApart) : all.findLastIndex(isApart);
+  const those = cut < 0 ? all : isWaiting ? all.slice(0, cut) : all.slice(cut);
+  if (those.length === 0) return null;
+  return {
+    ...{ ids: those.map((m) => String(m['id'])), own: those.flatMap(ownVoice), isRead: !isWaiting },
+    hasPicture: those.flatMap(ownersParts).some((p) => p.block.type === 'image'),
+    since: Math.max(...those.map((m) => Number(m['created_at']))),
+  };
+}
+/** Whether a run has asked a model anything between these two moments. */
+const hasBegun = (r: Reader, runId: string, from: number, to: number): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM steps WHERE run_id = ? AND kind = 'model' AND started_at >= ? AND started_at < ? LIMIT 1`,
+    )
+    .get([runId, from, to]) !== undefined;
+/** Whether this message came after the run had begun to answer those that came up to `since`. */
+export function isLater(r: Reader, runId: string, messageId: string, since: number): boolean {
+  const at = r.prepare('SELECT created_at FROM messages WHERE id = ?').get([messageId])?.['created_at'];
+  return at !== undefined && hasBegun(r, runId, since, Number(at));
+}
+/** What the owner typed or spoke themselves in one message. */
+export const ownVoiceOf = (r: Reader, messageId: string): string[] =>
+  r
+    .prepare(
+      `SELECT m.role, m.blocks, m.origin, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.id = ? AND ${FROM_OWNER}`,
+    )
+    .all([messageId])
+    .flatMap(ownVoice);
 /** What a message says in the owner's own voice: typed or spoken on a phone or a Mac, without words of another hand. */
 function ownVoice(row: Record<string, unknown>): string[] {
   if (row['role'] !== 'owner' || row['origin'] !== 'owner' || !FULL_VOICE.has(String(row['kind']))) return [];

@@ -5,30 +5,23 @@ import { type Reader, isActive, runsWhere } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { modeOf } from '../../policy/settings.ts';
+import { type Only, type Routing, routingOf } from '../bot-file.ts';
 import type { Bot, Roster } from '../roster.ts';
 
 /** Contracts, section 11. What a bot asks and what it splits off count together. `guests`: called into one talk at once. */
 export const MOST = { atOnce: 3, guests: 2, inAll: 6, handedOn: 6 } as const;
 
 /**
- * What this run may begin is over: at this moment, or for good (rule 1). Long work begins as many in each of its legs
- * (L87); how many are at work at once is counted over all of them.
+ * What this run may begin is over: at this moment, or for good (rule 1). Long work has no more of them than any other:
+ * a new leg goes on with the count of those before it (R-736).
  */
-export function requireRoom(r: Reader, run: Pick<Run, 'id' | 'rootId' | 'leg'>): void {
+export function requireRoom(r: Reader, run: Pick<Run, 'rootId'>): void {
   const all = runsWhere(r, 'root_id = ?', [run.rootId]).filter(isBelow);
-  const { leg } = run;
-  const isOfLeg = r.prepare('SELECT 1 AS n FROM steps WHERE id = ? AND run_id = ? AND leg = ?');
-  const counted =
-    leg === undefined
-      ? all
-      : all.filter((x) => x.linkStep !== undefined && isOfLeg.get([x.linkStep, run.id, leg]) !== undefined);
-  if (counted.length >= MOST.inAll)
+  if (all.length >= MOST.inAll)
     throw new XinuError(
       'lease_limit',
-      leg === undefined
-        ? `this work has begun ${MOST.inAll} others already, which is all it may; do the rest yourself (reason root_total)`
-        : `this stretch of the work has begun ${MOST.inAll} others already, which is all it may; do what is next yourself (reason leg_total)`,
-      { reason: leg === undefined ? 'root_total' : 'leg_total' },
+      `this work has begun ${MOST.inAll} others already, which is all it may; do the rest yourself (reason root_total)`,
+      { reason: 'root_total' },
     );
   const ids = all.filter((x) => isActive(x.state)).map((x) => x.id);
   if (ids.length >= MOST.atOnce)
@@ -79,6 +72,29 @@ export function requireBot(r: Reader, roster: Roster, slug: string, space: strin
       reason: 'space',
     });
   return bot;
+}
+/** The agent that a bot is kept to with nobody standing in for it. Null: it has the choice, or its stand-ins do. */
+function strictlyOf(bot: Bot | null): Only | null {
+  const { only, elsewhere }: Routing = bot?.file == null ? {} : routingOf(bot.file.model);
+  return only === undefined || elsewhere === true ? null : only;
+}
+/**
+ * What a bot splits off is its own work, so it does not leave the one agent that the owner keeps it to (R-736): another
+ * bot takes a part of it only when that one is kept to the same agent, or to the same model of it.
+ */
+export function requireSameAgent(r: Reader, roster: Roster, from: string, to: string): void {
+  const own = from === to ? null : strictlyOf(roster.find(r, from));
+  if (own === null) return;
+  const other = strictlyOf(roster.find(r, to));
+  const isSame =
+    other?.profile === own.profile &&
+    (own.model === undefined || (other.provider === own.provider && other.model === own.model));
+  if (!isSame)
+    throw new XinuError(
+      'policy_blocked',
+      `you are kept to one agent, and ${to} works with others, so no part of your work goes there; do it yourself, or split it off without naming a bot (reason agent)`,
+      { reason: 'agent' },
+    );
 }
 export const cycle = (what: string): XinuError =>
   new XinuError('policy_blocked', `${what} (reason cycle)`, { reason: 'cycle' });

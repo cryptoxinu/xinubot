@@ -75,6 +75,20 @@ export function sharedReason(skipped: readonly (Skipped | undefined)[]): Skipped
 export const outOf = (s: Skipped): string =>
   s.why === 'policy' ? 'may not be used in this space' : reasonOf(s);
 
+/** What an answer needs that not every model can give. */
+export type Need = 'picture' | 'vault' | 'length';
+/** What a model does that gives it, behind "one that". */
+const GIVES: Readonly<Record<Need, string>> = {
+  picture: 'can see the picture',
+  vault: 'is given what the vault holds, which this talk goes on with',
+  length: 'can hold a talk as long as this one',
+};
+export const SEES_NOT = 'cannot see the picture';
+/** Of an agent, behind its name. */
+export const hasNone = (need: Need): string => `has no model that ${GIVES[need]}`;
+export const noneThat = (need: Need): string =>
+  `Automatic may take no model here that ${GIVES[need]}. Nobody else was asked. Choose a model for this chat, or begin a new one.`;
+
 export const NEEDS_LEAVE =
   'works on a plan, and nothing that you have signed lets this work use it without you';
 /** The one sentence when a bot that is kept to an agent has nobody. Nobody else was asked, and it says what helps. */

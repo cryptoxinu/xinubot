@@ -277,7 +277,8 @@ export class Workers {
 
   /**
    * Back to work under a new generation. The time it waited does not count against its deadline. Of a run that another
-   * one counts on it does, but for the wait for an approval once that one has ended (R-525).
+   * one counts on it does, but for the wait for an approval once that one has ended (R-525). A word of the owner can be
+   * for another model than what the run has done up to now (R-736), and that one may work on a plan.
    */
   #goOn(t: Tx, run: Run, by: ResumedBy, lane = run.lane): Run {
     if (by === 'owner_message') takesOwner(this.#e, t, run);
@@ -292,10 +293,12 @@ export class Workers {
     // That no model answers is no wait for the owner, so it counts in long work, which has more time by itself.
     const waited =
       run.waitRef === PROVIDER && run.leg !== undefined ? 0 : Math.max(0, this.#e.clock.now() - from);
+    const way = lane === 'native' && by === 'owner_message' ? this.#e.planner.planFor(t, run) : null;
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
-        ...{ lane, wait_ref: null, wait_until: null, waiting_since: null },
+        ...{ lane: way?.lane ?? lane, wait_ref: null, wait_until: null, waiting_since: null },
+        ...(way?.planAccount === undefined ? {} : { plan_account: way.planAccount }),
         ...(run.deadlineAt === undefined ? {} : { deadline_at: run.deadlineAt + waited }),
       },
     });
@@ -760,9 +763,9 @@ export class Workers {
       ...(h.resumed === undefined ? {} : { resumed: h.resumed }),
       effects: e.effects.forRun(id, generation),
       budget: e.budget.forRun(id, generation),
-      takeInputs: (t) => {
+      takeInputs: (t, later) => {
         fenced(t);
-        const inputs = takeInputs(t, id);
+        const inputs = takeInputs(t, id, later);
         const read = inputs.flatMap((i) => (i.kind === 'owner_message' ? [i.messageId] : []));
         takeSaid(e, t, readRun(t, id), read);
         if (inputs.length > 0) h.idleWaits = 0;
@@ -916,26 +919,38 @@ const headOf = (t: Pick<Tx, 'prepare'>): number =>
 const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
   Number(t.prepare('SELECT ifnull(max(n), 0) + 1 AS n FROM steps WHERE run_id = ?').get([runId])?.['n']);
 
-/** What the run has not read yet, oldest first, and marks it read. */
-function takeInputs(t: Tx, runId: string): InputEvent[] {
+/** What the run has not read yet, oldest first, and marks it read. `later`: messages that it leaves to the next run. */
+function takeInputs(t: Tx, runId: string, later: readonly string[] = []): InputEvent[] {
   const run = readRun(t, runId);
-  const messages = hearsOwner(run) ? takeMessages(t, run) : [];
+  const messages = hearsOwner(run) ? takeMessages(t, run, later) : [];
   const others = storedInputs(t, runId).filter(forWorker);
   // "Go on" is about the way to the next leg. While that is not taken yet, reading does not use the word up.
   const isBetween = presentLeg(t, run)?.endedBy !== undefined;
   writeInputs(t, runId, isBetween ? storedInputs(t, runId).filter((i) => i.kind === 'go_on') : []);
-  t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
+  t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([beforeThese(t, run.threadId, later), runId]);
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
 }
 
 /** In the order in which the store took them in: an id says what the clock said, and that may have been put back. */
-function takeMessages(t: Tx, run: Run): string[] {
+function takeMessages(t: Tx, run: Run, later: readonly string[]): string[] {
   const ids = t
     .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n")
     .all([run.threadId])
-    .map((r) => String(r['id']));
-  t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([
-    ...[run.id, run.threadId],
+    .map((r) => String(r['id']))
+    .filter((id) => !later.includes(id));
+  t.prepare('UPDATE messages SET run_id = ? WHERE id IN (SELECT value FROM json_each(?))').run([
+    ...[run.id, JSON.stringify(ids)],
   ]);
   return ids;
+}
+/** The last event before the first of these messages came, so that the end of the run does not count them as read. */
+function beforeThese(t: Tx, threadId: string, ids: readonly string[]): number {
+  if (ids.length === 0) return headOf(t);
+  const first = t
+    .prepare(
+      `SELECT min(seq) AS seq FROM events WHERE thread_id = ? AND type = 'message.created'
+         AND json_extract(payload, '$.message.id') IN (SELECT value FROM json_each(?))`,
+    )
+    .get([threadId, JSON.stringify(ids)])?.['seq'];
+  return typeof first === 'number' ? first - 1 : headOf(t);
 }

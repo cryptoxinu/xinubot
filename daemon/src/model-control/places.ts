@@ -137,16 +137,17 @@ export class Places {
     return text !== null && sameOf(IN_BOT[place.role], modelPart(text), part.after);
   }
 
-  /** What was chosen for the newest message of a run that has a choice. */
-  ofRun(r: Reader, runId: string, threadId: string, role: Role): Selection | null {
+  /** What was chosen for the newest of these messages that has a choice. */
+  ofMessages(r: Reader, ids: readonly string[], role: Role): Selection | null {
     const row = r
       .prepare(
         `SELECT c.choice FROM model_choices c JOIN messages m
            ON m.device_id = substr(c.scope_id, 1, 30) AND m.client_op_id = substr(c.scope_id, 32)
-         WHERE c.scope_kind = 'message' AND c.role = ? AND m.thread_id = ? AND m.role = 'owner'
-           AND (m.run_id IS NULL OR m.run_id = ?) ORDER BY m.n DESC LIMIT 1`,
+         JOIN devices d ON d.id = m.device_id AND d.disowned_at IS NULL
+         WHERE c.scope_kind = 'message' AND c.role = ? AND m.role = 'owner'
+           AND m.id IN (SELECT value FROM json_each(?)) ORDER BY m.n DESC LIMIT 1`,
       )
-      .get([role, threadId, runId]);
+      .get([role, JSON.stringify(ids)]);
     return row === undefined ? null : (JSON.parse(String(row['choice'])) as Selection);
   }
 

@@ -57,6 +57,8 @@ export interface ModelChoice {
   otherMaker(r: Reader, where: Where, o: { first: ModelRef; wanted: number }): OtherMaker;
   /** Whether the bot may ask this model at all: one that is kept to an agent asks no other (R-736). */
   mayAsk(bot: string, ref: ModelRef): boolean;
+  /** Whether the owner said of this message who is to answer it, by a tap or by name (R-736). */
+  isForOne(r: Reader, messageId: string, space: string): boolean;
   /** Whether the bot is kept to an agent, and nobody may stand in for it. */
   isKept(bot: string): boolean;
   /** For a bot that is still to be made. `known` comes back when the programs of the plans have been looked at. */
@@ -131,6 +133,7 @@ export function modelControlModule(): DaemonModule {
         otherMaker: (r, where, o) =>
           otherMaker(r, { clock, control: maybeControl, facts, leaveCovers }, where, o),
         mayAsk: (bot, ref) => h.store.readTx((r: Reader) => resolver.mayAsk(r, bot, ref)),
+        isForOne: (r, messageId, space) => resolver.isForOne(r, messageId, space),
         isKept: (bot) => h.store.readTx((r: Reader) => resolver.isKept(r, bot)),
         agents: {
           check: (r, only, spaces) => checkOnly(r, { control, facts, roster }, only, spaces),

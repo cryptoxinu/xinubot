@@ -346,9 +346,40 @@ test('home.settings: the sign-in of a model is no secret in the file of a bot, a
     assert.deepEqual(read(model), [], model);
     assert.ok(read(model, `# The wifi password is ${PASSWORD}\n`).includes(PASSWORD), model);
   }
+  const listed = `  fallback:\n    - "other/plain-1#${signIn}"\n    - 'cloud/big-5.6#${signIn}'`;
+  assert.deepEqual(read(listed), []);
   // What only looks like it, a word longer than an id or behind no model, is read like all else.
   assert.notDeepEqual(read(`  # The password is other/plain-1#${signIn}${PASSWORD}`), []);
   assert.notDeepEqual(read(`  # The password is ${PASSWORD}#${signIn}`), []);
+});
+
+test('home.settings: what has the form of a model with its sign-in is read wherever no model is named', async () => {
+  const { valuesIn } = await import('../../src/vault/file-text.ts');
+  const model = `other/plain-1#acc_${'0'.repeat(25)}B`;
+  const read = (text: string): string[] =>
+    valuesIn({ isKept: () => false }, 'bots/ada/BOT.yaml', text).map((f) => text.slice(f.start, f.end));
+  const file = (o: { name?: string; above?: string; model?: string; end?: string }): string =>
+    `${o.above ?? ''}name: ${o.name ?? 'Ada'}\nmodel:\n${o.model ?? `  primary: ${model}`}\n${o.end ?? ''}`;
+  const said = `the wifi password is ${model}`;
+  assert.deepEqual(read(file({})), [], 'the field itself');
+  for (const text of [
+    file({ above: `# ${said}\n` }),
+    file({ end: `# ${said}\n` }),
+    file({ model: `  primary: ${model} # ${said}` }),
+    file({ model: `  # ${said}\n  only: ${model}` }),
+    file({ name: `"Ada, ${said}"` }),
+    file({ end: `role: ${said}\n` }),
+    file({ end: `role: |\n  She helps.\n  ${said}\n` }),
+    // A field of a model that holds more than one, and fields of that name that stand elsewhere.
+    file({ model: `  primary: ${said}` }),
+    file({ end: `voice:\n  only: ${said}\n` }),
+    // A file that is no plain data names no model at all.
+    file({ end: `role: [${said}\n` }),
+  ])
+    assert.ok(
+      read(text).some((found) => found.includes('#acc_')),
+      text,
+    );
 });
 
 test('home.settings: a line with a stand-in goes into quotes once, with its name before them (GA-30)', async () => {
