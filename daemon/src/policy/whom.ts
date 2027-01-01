@@ -58,9 +58,21 @@ function knownOf(c: Case): Known[] {
     });
 }
 
-/** The channels and groups of the accounts by which it goes. A bot can post only where the owner has let it in. */
+/**
+ * The accounts by which it goes, and those by which a routine is to post each time. The texts of a routine name their chat
+ * themselves (`StandingOnly.text`), so the groups of texts are not looked through for them.
+ */
+const accountsOf = ({ recipients, account, a }: Case): Set<string> =>
+  new Set([
+    ...recipients.map((p) => p.account),
+    ...(account === null ? [] : [account.id]),
+    ...(a.standing ?? []).flatMap((x) =>
+      x.account === null || x.only?.text !== undefined ? [] : [x.account],
+    ),
+  ]);
+/** The channels and groups of these accounts. A bot can post only where the owner has let it in. */
 const channelsOf = (c: Case): Known[] =>
-  [...new Set([...c.recipients.map((p) => p.account), ...(c.account === null ? [] : [c.account.id])])]
+  [...accountsOf(c)]
     .flatMap((id) => namesRule(findAccount(c.t, id)?.kind ?? '')?.(c.t, id) ?? [])
     .map(({ handle, name }) => ({
       ...{ id: handle, name, names: [name], handles: [handleOf(handle)] },
@@ -115,12 +127,17 @@ export class Whom {
   #named(words: string): Known[] {
     const wanted = plain(words);
     const bare = withoutArticle(wanted);
+    const group = groupIn(bare);
+    const untitled = plain(words.trim().replace(TITLE, ''));
     const around = withoutOwned(words);
     const has = (e: Known, fits: (name: string) => boolean): boolean => e.names.some(fits);
     let found: Known[] = [];
     for (const fits of [
       (e: Known) => has(e, (n) => plain(n) === wanted),
       (e: Known) => has(e, (n) => holds(n, wanted)),
+      (e: Known) => e.isRenamed === true && has(e, (n) => holds(n, group)),
+      // "Mr. Reed" can be every Reed whom they know.
+      (e: Known) => e.isPerson && untitled !== wanted && has(e, (n) => holds(n, untitled)),
       (e: Known) => has(e, (n) => holds(around, n)) && hasLastName(e, around),
       (e: Known) => isFirstNameIn(e, around) && hasLastName(e, around),
     ]) {
@@ -132,7 +149,9 @@ export class Whom {
     }
     // A group can have been given the very name of another one, so each that could be called so counts.
     const alike = found.some((e) => e.isRenamed)
-      ? this.#all.filter((e) => e.isRenamed && !found.includes(e) && has(e, (n) => holds(n, bare)))
+      ? this.#all.filter(
+          (e) => e.isRenamed && !found.includes(e) && [bare, group].some((x) => has(e, (n) => holds(n, x))),
+        )
       : [];
     return [...found, ...alike];
   }
@@ -176,6 +195,9 @@ function onceEach(found: readonly Known[]): Meant[] {
 /** "Anna's sister" is not Anna. */
 const withoutOwned = (words: string): string => words.replaceAll(/[\p{L}\p{N}]+['’]s(?!\p{L})/gu, '|');
 const withoutArticle = (said: string): string => said.replace(/^(?:my|our|the) /, '');
+/** "The choir group" can be called "Lakeside choir". Empty where they did not say that it is a group, or not which. */
+const groupIn = (said: string): string =>
+  /^(?!group chat$)(.+?) (?:group chat|group|chat)$/.exec(said)?.[1] ?? '';
 const firstOf = (name: string): string => plain(name.replace(TITLE, '')).split(' ')[0] ?? '';
 const isFirstNameIn = (e: Known, around: string): boolean =>
   e.isPerson && e.names.some((n) => holds(around, firstOf(n)));

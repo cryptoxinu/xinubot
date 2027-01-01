@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setAutomationGate } from '../../../src/engine/registry.ts';
 import type { OwnerRead } from '../../../src/policy/owner-reader.ts';
-import { registerFloor, registerHelperGated } from '../../../src/policy/registries.ts';
+import {
+  registerFacts,
+  registerFloor,
+  registerHelperGated,
+  registerStoreAccess,
+} from '../../../src/policy/registries.ts';
 import { askOf } from '../../../src/policy/asks.ts';
 import type { ProposedAction } from '../../../src/policy/types.ts';
 import { LOCK } from '../../../src/unlock/open.ts';
@@ -96,5 +101,33 @@ test('mandate.owner: their order goes beside the mandate, which stays as wide an
   const plan = { ...lab.mailTo(SAM, 'The plan'), tool: 'fixture_card_send' };
   const { answer, isOrdered } = await p.judge(w.ctx, plan);
   assert.deepEqual([answer, isOrdered], ['ask', true]);
+  await w.end();
+});
+
+test('mandate.owner: with the lock on, a sheet that names a calendar still lets its work delete an event there', async (t) => {
+  let ref = 'Rota';
+  const lab = await mandateLab(t, {
+    wire() {
+      registerFacts('calendar', '*', []);
+      registerStoreAccess('calendar', () => Promise.resolve({ ref, access: 'only_owner', version: '1' }));
+    },
+  });
+  const { p } = lab;
+  const id = await lab.made({
+    reach: { uses: [], reads: [], writes: ['Rota'], tools: [], forms: [], diskMb: 0 },
+  });
+  const w = await lab.bound(id);
+  const gone: Call = {
+    ...{ tool: 'calendar', operation: 'delete', effect: 'external_effect', reach: 'own', keepsEarlier: true },
+    ...{ target: { account: p.mail, event: 'evt-1' }, account: p.mail, subject: null, risks: [] },
+    payload: new TextEncoder().encode('Late shift'),
+  };
+  const rule = async (): Promise<string> => {
+    const { answer, rules } = await p.judge(w.ctx, gone);
+    return `${answer} ${rules.map((r) => r.ruleId).join(' ')}`;
+  };
+  assert.equal(await rule(), 'allow free.event');
+  ref = 'Home';
+  assert.match(await rule(), /^ask .*mandate\.sheet/, 'another calendar');
   await w.end();
 });

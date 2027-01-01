@@ -8220,9 +8220,13 @@ to 10.
     asked and found nothing else: no other words, no answer of a guest, no room, nobody who was not named. Then "Always"
     for guests or for a shared calendar covers the next event of the chat too. As soon as a guest or another program has
     written into it, it is private as everything that is read of a calendar.
+12. **With the lock on (R-703), an event is deleted in the mode "Ask" on the owner's order alone (CHANGES 2231).** A model
+    reads their words as for any other act (R-708), for they can have told no more than what somebody wrote. What is no
+    order is a question. New events and changes stay as point 2 says. A mandate still goes by its sheet, and "Run
+    everything" and full access answer as before.
 
 Tests: `calendar.of_chat`, `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
-`calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
+`calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`, `policy.owner`, `mandate.owner`.
 
 **R-609. A card of an address book joins two people only when the names agree.** Changes L21 rule 19. One card can list
 the telephone of a household, and joining by it would give one person the messages of another.

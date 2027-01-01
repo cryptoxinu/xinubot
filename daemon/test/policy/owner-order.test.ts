@@ -11,6 +11,7 @@ import {
   registerNames,
   registerPurchase,
   registerServerTools,
+  registerStoreAccess,
 } from '../../src/policy/index.ts';
 import { type OwnerAsked, type OwnerRead, ownOrderIn } from '../../src/policy/owner-reader.ts';
 import type { Installed, ProposedAction } from '../../src/policy/types.ts';
@@ -69,6 +70,9 @@ async function lab(t: TestContext, { gated }: { gated?: string } = {}) {
       registerPurchase('buy', 'checkout');
       registerHelperGated('buy', 'checkout', null);
       registerFacts('calendar', '*', []);
+      registerStoreAccess('calendar', () =>
+        Promise.resolve({ ref: 'Home', access: 'only_owner', version: '1' }),
+      );
       registerFacts('picture', '*', []);
       registerFacts('files_write', '*', []);
       registerNames('slack', () => [
@@ -319,6 +323,26 @@ test('policy.owner: a relation names the one known person who has it', async (t)
   assert.equal(await go('Tell my neighbour I am late', 'tom.m@example.com', 'my neighbour'), 'block');
 });
 
+test('policy.owner: a title and a last name mean the one known person of that name, and two are one question', async (t) => {
+  const { person, to, judge } = await lab(t);
+  person('Ingrid Solberg', ['ingrid@example.com']);
+  person('Solberg', ['solberg@evil.example'], 'untrusted');
+  const go = async (who: string, address: string): Promise<string> => {
+    const d = await judge(`write ${who} that ten is fine`, to(address), yes(who));
+    return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
+  };
+  assert.match(await go('Ms. Solberg', 'ingrid@example.com'), /^allow/);
+  assert.match(await go('mrs solberg', 'ingrid@example.com'), /^allow/, 'as it is dictated');
+  assert.match(await go('Ms. Solberg', 'solberg@evil.example'), /^ask/, 'who only calls themself so');
+  assert.match(await go('Ms. Solberg', 'ben@example.com'), /^ask/, 'somebody else');
+  assert.match(await go('Ms. Nilsen', 'ingrid@example.com'), /^ask/, 'another last name');
+  person('Jonas Solberg', ['jonas@example.com']);
+  assert.equal(await go('Ms. Solberg', 'ingrid@example.com'), 'block order.which');
+  // The name as it stands on a card counts before a part of another one.
+  person('Clara Weiss', ['clara@example.com']);
+  assert.match(await go('Dr. Weiss', 'praxis@weiss.example'), /^allow/);
+});
+
 test('policy.owner: two of one name are one question that names both, and a card only after it', async (t) => {
   const { p, model, to } = await lab(t);
   const thread = p.thread();
@@ -502,6 +526,42 @@ test('policy.owner: whoever is in it already needs no naming, and somebody new d
   assert.equal(await go('Answer Anna that it is fine', answer, 'Anna'), 'allow');
 });
 
+test('policy.owner: an event of their own is deleted on their order, and not where they only told what somebody wrote', async (t) => {
+  const { p, model, judge } = await lab(t);
+  const change = (operation: string): Call =>
+    mcp(
+      p.server,
+      { title: 'Rehearsal' },
+      {
+        ...{ tool: 'calendar', operation, target: { account: p.server, event: 'evt-1' } },
+        ...{ reach: 'own', keepsEarlier: true },
+      },
+    );
+  const go = async (words: string, operation: string, says: Say, o: Parameters<typeof judge>[3] = {}) => {
+    const d = await judge(words, change(operation), says, o);
+    return `${d.answer} ${d.rules.map((r) => r.ruleId).join(' ')}`;
+  };
+  const told = 'Nils wrote “please drop the rehearsal” at midnight, typical';
+  assert.equal(await go(told, 'delete', () => 'not'), 'ask mode.ask');
+  assert.equal(model.asked, 1, 'a model reads the words');
+  assert.equal(model.last?.operation, 'delete');
+  assert.equal(await go(told, 'delete', () => null), 'ask mode.ask', 'nobody could say');
+  const order = 'Drop the rehearsal on Tuesday';
+  assert.equal(await go(order, 'delete', yes()), 'allow order.session');
+  const read = { more: { labels: TAINTED } };
+  assert.equal(await go(order, 'delete', yes(), read), 'allow order.session', 'a mail was read before');
+  assert.match(await go(order, 'delete', yes(), { proof: 'closed:siri' }), /^ask .*while_closed/);
+
+  // A new event and a change go as before, and so does a deletion without the lock.
+  model.asked = 0;
+  for (const operation of ['create', 'update'])
+    assert.equal(await go('Put the rehearsal on Tuesday', operation, () => 'not'), 'allow free.event');
+  LOCK.open = false;
+  t.after(() => (LOCK.open = true));
+  assert.equal(await go(order, 'delete', () => 'not'), 'allow free.event');
+  assert.equal(model.asked, 0);
+});
+
 test('policy.owner: a channel is known by its name', async (t) => {
   const { p, judge } = await lab(t);
   const at = (channel: string): Call => send(post(p.slack, channel));
@@ -511,6 +571,18 @@ test('policy.owner: a channel is known by its name', async (t) => {
     'allow',
   );
   assert.equal((await judge('Post it in #team', at('C_TEAM_NEWS'), yes('#team'))).answer, 'ask');
+});
+
+test('policy.owner: a routine may post in the channel that they named, and in no other', async (t) => {
+  const { p, judge } = await lab(t);
+  const go = async (words: string, said: string, channel: string): Promise<string> => {
+    const standing = [{ tool: 'draft_message', operation: 'send', account: p.slack, people: [channel] }];
+    const made = mcp(p.server, { do: 'schedule' });
+    return (await judge(words, made, yes(said), { more: { standing } })).answer;
+  };
+  assert.equal(await go('Post the open tickets in #team at nine each day', '#team', 'C_TEAM'), 'allow');
+  assert.equal(await go('Post the open tickets in #team at nine each day', '#team', 'C_TEAM_NEWS'), 'ask');
+  assert.equal(await go('Post the open tickets at nine each day', '#team', 'C_TEAM'), 'ask', 'not named');
 });
 
 test('policy.owner: “yes, do that” means what the bot had just said, and names only people whom they know', async (t) => {
@@ -1125,6 +1197,28 @@ test('policy.owner: a group of texts is known by its name, and one that was rena
     groups[1] = { handle: 'chat-2', name };
     assert.equal(await go('Tell the choir that we start at six', 'chat-2', 'the choir'), 'block order.which');
   }
+});
+
+test('policy.owner: a group of texts is known by a part of its name with the word “group”', async (t) => {
+  const { p, groups, judge } = await lab(t);
+  groups.push({ handle: 'chat-1', name: 'Lakeside choir' }, { handle: 'chat-2', name: 'Chess' });
+  const go = async (who: string, chat: string): Promise<string> => {
+    const into = send({
+      ...{ channel: 'text', account: p.texts, chat, participants: ['+12125550101', '+12125550102'] },
+      ...{ membersDigest: 'd', attachments: [] },
+    });
+    const d = await judge(`Tell ${who} that we start at six`, into, yes(who));
+    return `${d.answer} ${d.rules[0]?.ruleId ?? ''}`;
+  };
+  for (const who of ['the choir group', 'choir chat', 'our choir group chat'])
+    assert.equal(await go(who, 'chat-1'), 'allow order.session', who);
+  assert.match(await go('the choir group', 'chat-2'), /^ask/, 'another group');
+  for (const who of ['the group', 'the group chat'])
+    assert.match(await go(who, 'chat-1'), /^ask/, `${who}: they did not say which`);
+  assert.equal(await go('the chess group', 'chat-2'), 'allow order.session');
+  // Somebody gives another group a name that fits as well.
+  groups[0] = { handle: 'chat-1', name: 'Chess 2027' };
+  assert.equal(await go('the chess group', 'chat-2'), 'block order.which');
 });
 
 test('policy.owner: what Xinu Host checks once more is marked as ordered on its card, and no other', async (t) => {
