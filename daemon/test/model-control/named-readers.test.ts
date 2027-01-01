@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { MessageBlock } from '@xinu/proto';
 import { orderFor } from '../../src/calls/names.ts';
 import { ownMessages } from '../../src/compose/sources.ts';
 import type { Workspace } from '../../src/engine/workspace.ts';
@@ -15,7 +16,7 @@ import { DEVICE, NO_LABELS, tempStore, typed } from '../support/temp-store.ts';
 
 const TABLE = 'a table at Rosina for 900 euros.';
 const NAMED = `Use opus for this: ${TABLE}`;
-const MENU = 'ab'.repeat(32);
+const PDF = 'application/pdf';
 const TASK = {
   title: 'Table search',
   inputs: [{ name: 'budget', type: 'money' as const, required: true }],
@@ -31,13 +32,26 @@ function talk(t: TestContext) {
   const threadId = s.thread({ space: 'personal' });
   s.store.tx((tx) => enrol(tx, newSigner(DEVICE), { at: s.clock.now(), kind: 'phone' }));
   let n = 0;
-  const says = (words: string): Sent =>
-    s.store.tx((tx) =>
-      tx.acceptOwnerMessage({
-        ...{ deviceId: DEVICE, clientOpId: `op_${++n}`, threadId, blocks: typed(words) },
+  /** `menu`: what is in the file that comes with these words. */
+  const says = (words: string, menu?: string): Sent =>
+    s.store.tx((tx) => {
+      const files = (menu === undefined ? [] : [menu]).map((text): MessageBlock => {
+        const about = { mediaType: PDF, origin: 'owner' as const, labels: NO_LABELS };
+        const { sha256, size } = s.blobs.putIn(tx, new TextEncoder().encode(text), about);
+        return {
+          type: 'attachment',
+          blob: sha256,
+          name: 'menu.pdf',
+          mediaType: PDF,
+          size,
+          inputKind: 'attached',
+        };
+      });
+      return tx.acceptOwnerMessage({
+        ...{ deviceId: DEVICE, clientOpId: `op_${++n}`, threadId, blocks: [...typed(words), ...files] },
         proof: 'session:ses_of_the_phone',
-      }),
-    );
+      });
+    });
   /** The run has taken the message, and has written down whom it is for when that is one model alone. */
   const begins = ({ messageId, runId }: Sent, isNamed = false): void =>
     s.store.tx((tx) => {
@@ -61,13 +75,6 @@ function talk(t: TestContext) {
         )
         .run([s.newId('stp'), runId, JSON.stringify(NO_LABELS), s.clock.now()]),
     );
-  const brings = ({ messageId }: Sent, words: string): void => {
-    const file = { type: 'attachment', blob: MENU, name: 'menu.pdf', mediaType: 'application/pdf', size: 9 };
-    const blocks = [...typed(words), { ...file, inputKind: 'attached' }];
-    s.store.tx((tx) =>
-      tx.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([JSON.stringify(blocks), messageId]),
-    );
-  };
   /** What a task finds for its one value, and where. */
   const budget = (runId: string): unknown =>
     s.store
@@ -75,16 +82,17 @@ function talk(t: TestContext) {
         resolveInputs(r, TASK, { bot: 'main', space: 'personal', threadId, runId, at: s.clock.now() }),
       )
       .inputs.map((i) => [i.value, i.from]);
-  return { s, threadId, says, begins, ends, answers, brings, budget };
+  return { s, threadId, says, begins, ends, answers, budget };
 }
 
-for (const [what, words, isNamed, isAnswered] of [
+const BEFORE = [
   ['never answered', NAMED, true, false],
   ['has answered', NAMED, true, true],
   ['was not named', TABLE, false, false],
-] as const)
-  test(`named.readers: what was said before, when the one it was for ${what}, is ${what === 'never answered' ? 'given to no tool of another model' : 'there for the tools as ever'}`, async (t) => {
-    const { s, threadId, says, begins, ends, answers, brings, budget } = talk(t);
+] as const;
+for (const [what, words, isNamed, isAnswered] of BEFORE) {
+  test(`named.readers: what was said before, when the one it was for ${what}, is ${what === 'never answered' ? 'given to no tool of another model' : 'there for the tools as ever'}`, (t) => {
+    const { s, threadId, says, begins, ends, answers, budget } = talk(t);
     const before = says(words);
     begins(before, isNamed);
     if (isAnswered) answers(before);
@@ -106,15 +114,25 @@ for (const [what, words, isNamed, isAnswered] of [
       'the words that a document may quote',
     );
     assert.deepEqual([...open], [...(isGiven ? [before.messageId] : []), now.messageId]);
-    brings(before, words);
+  });
+
+  test(`named.readers: the file that came with it, when the one it was for ${what}, is ${what === 'never answered' ? 'not at hand for another model' : 'at hand as ever'}`, async (t) => {
+    const { s, threadId, says, begins, ends, answers } = talk(t);
+    const before = says(words, 'Soup of the day');
+    begins(before, isNamed);
+    if (isAnswered) answers(before);
+    ends(before);
+    const now = says('Table search, please.');
+    begins(now);
     const placed: string[] = [];
     const workspaces = {
       open: () => Promise.resolve(''),
       placeOnce: (_: string, from: { blob: string }) => Promise.resolve(void placed.push(from.blob)),
     } as unknown as Workspace;
     await placeAttachments({ store: () => s.store, workspaces }, { runId: now.runId, threadId });
-    assert.deepEqual(placed, isGiven ? [MENU] : [], 'the files at hand');
+    assert.equal(placed.length, what === 'never answered' ? 0 : 1, placed.join());
   });
+}
 
 test('named.readers: a run has the words that were said for its own model, before it has answered too', (t) => {
   const { says, begins, budget } = talk(t);

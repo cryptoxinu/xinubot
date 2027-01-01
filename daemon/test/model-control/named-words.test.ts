@@ -17,7 +17,7 @@ import {
 } from '../support/scripted-provider/script.ts';
 import { accountId } from '../support/sign-in.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { ITS_ID, price, threeModels } from '../support/three-models.ts';
+import { ITS_ID, threeModels } from '../support/three-models.ts';
 import { fixed, main } from '../support/two-models.ts';
 import { BACKGROUND, type WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -330,30 +330,42 @@ test('named.again: one that the named model turned down goes to another only whe
 });
 
 const AGENT = `Use another key for this: ${BOAT}`;
+/** Each model of an agent that was named may answer, so the order is lost only when it has broken with all three. */
+const ALL_CUT: Turn[] = Array.from({ length: 3 }, (): Turn => ({ events: [{ cut: true }] }));
+const ANSWERS: Turn = { events: [{ text: 'Here.' }, { stop: 'end' }] };
+/** The first that the task picks, the last that was asked, and all of them in their order. */
+async function asksAll(d: WholeDaemon, id: string): Promise<[string, string, string[]]> {
+  await says(d, id, AGENT, 'failed');
+  const asked = talked(d);
+  assert.equal(new Set(asked).size, 3, asked.join());
+  return [asked[0] ?? '', asked.at(-1) ?? '', asked];
+}
 test('named.again: an order for an agent goes to the very model that it went to before, whatever the task would pick by then', async (t) => {
-  const d = await threeModels(t, [cut('plain-1'), by('plain-1'), by('grand-1')]);
+  const d = await threeModels(t, [...ALL_CUT, ANSWERS, ANSWERS]);
   d.script.script.answer = nothingToKeep;
   const id = await d.thread();
-  await says(d, id, AGENT, 'failed');
-  // By its price the one that got the order is the strong one of the three from now on, and the other the middle one.
-  price(d, 'plain-1', 10, 29);
+  const [first, last, all] = await asksAll(d, id);
   assert.equal(await tapsAgain(d, id), 'succeeded', d.script.faults.join('\n'));
-  assert.deepEqual(talked(d), ['plain-1', 'plain-1']);
-  // Said anew, the same words are for whom the task picks now.
+  assert.deepEqual(talked(d), [...all, last], 'the one that had it last has it again');
+  // Said anew, the same words are for whom the task picks.
   await says(d, await d.thread(), AGENT, 'succeeded');
-  assert.deepEqual(talked(d), ['plain-1', 'plain-1', 'grand-1']);
+  assert.deepEqual(talked(d), [...all, last, first]);
   d.script.check();
 });
 
 test('named.again: when the agent is paused before its order is sent once more, the owner is told and nobody is asked', async (t) => {
-  const d = await threeModels(t, [cut('plain-1')]);
+  const d = await threeModels(t, [...ALL_CUT]);
   d.script.script.answer = nothingToKeep;
   const id = await d.thread();
-  await says(d, id, AGENT, 'failed');
+  const [, last, all] = await asksAll(d, id);
   pause(d);
   assert.equal(await tapsAgain(d, id), 'failed');
-  assert.match(lastWords(d), /You asked for Plain 1, which is paused\. Nobody else was asked/);
-  assert.deepEqual(talked(d), ['plain-1']);
+  const its = last.replace('-', ' ');
+  assert.match(
+    lastWords(d),
+    new RegExp(`You asked for ${its}, which is paused\\. Nobody else was asked`, 'i'),
+  );
+  assert.deepEqual(talked(d), all, 'nobody once more');
   d.script.check();
 });
 
@@ -394,7 +406,9 @@ for (const [what, choices, next] of [
     await says(d, id, NAMED, 'failed');
     for (const choice of choices) {
       d.later(10);
-      await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+      // To leave the choice out is to take it away.
+      const given = choice === null ? {} : { choice };
+      await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, ...given });
     }
     const taken = d.store.tx((tx) => d.host.port('signals').takeUp(tx, lastRun(d, id)));
     assert.ok('runId' in taken);
