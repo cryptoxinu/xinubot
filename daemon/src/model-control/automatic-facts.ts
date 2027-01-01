@@ -14,6 +14,7 @@ import { itemsInForce, runLimit } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { type SaidTo, saidTo } from '../runtime/input.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
+import { type Asked, askedBy } from '../runtime/same-account.ts';
 import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -79,6 +80,7 @@ export function gather(
     (run !== null && (o.leaveCovers?.(r, { id: run.id, attended: run.attended }) ?? false));
   const candidates = candidatesOf(r, {
     ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans, now },
+    asked: run === null ? [] : askedBy(r, run.id),
     wantsPictures: said.hasPicture || only?.seesPictures === true,
   });
   return {
@@ -175,6 +177,8 @@ export function candidatesOf(
     space: string;
     mayUsePlans: boolean;
     wantsPictures: boolean;
+    /** The sign-ins that the run has asked already, the last one first. */
+    asked?: readonly Asked[];
     now: number;
   },
 ): Candidate[] {
@@ -228,7 +232,7 @@ export function candidatesOf(
       .map((i, n) => [i.key.slice(space.length + 1), n]),
   );
   const whyNot = accountsBefore({
-    ...{ control, policy, bounds, now: o.now },
+    ...{ control, policy, bounds, now: o.now, asked: o.asked ?? [] },
     place: (p) => since.get(p.provider) ?? since.size,
     isOfSpace: (p) =>
       entries.some(

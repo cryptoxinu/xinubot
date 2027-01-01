@@ -427,6 +427,7 @@ test('accounts.unknown: nobody takes over by themselves while it is not known th
 });
 
 const SONNET = 'claude-sonnet-5-6';
+const OPUS = 'claude-opus-5-6';
 const at = (account: string): ModelRef => ({ provider: slugOf(account), model: SONNET, profile: account });
 /** Two accounts, the first one put first, with switching and the model of a talk both left to Xinu Bot. */
 async function allAutomatic(t: TestContext) {
@@ -545,15 +546,19 @@ test('accounts.left_outage: when the first account cannot be reached a message g
   }
 });
 
+/** All were allowed in the same moment. The owner allowed this one later, so it stands behind the first. */
+const standsSecond = (d: PlanAccounts, account: string): void =>
+  d.store.tx(
+    (tx) =>
+      void tx
+        .prepare('UPDATE policy_items SET created_at = created_at + 1 WHERE key = ?')
+        .run([`personal/${slugOf(account)}`]),
+  );
+
 test('accounts.left_all_full: with Manual and nobody put first, two accounts at their limits leave the reset of the first to wait for', async (t) => {
   const steps = { [PERSONAL]: [answers('From Personal.')], [BACKUP]: [answers('From Backup.')] };
   const d = await planAccounts(t, steps, { model: SONNET });
-  // Both were allowed in the same moment. The owner allowed this one later.
-  d.store.tx((tx) =>
-    tx
-      .prepare('UPDATE policy_items SET created_at = created_at + 1 WHERE key = ?')
-      .run([`personal/${slugOf(BACKUP)}`]),
-  );
+  standsSecond(d, BACKUP);
   const threadId = await leftToAutomatic(d, null);
   const found = () => d.host.port('modelChoice').resolve('talk', { space: 'personal', threadId });
   assert.equal(found().now?.profile, PERSONAL);
@@ -581,6 +586,87 @@ test('accounts.left_all_full: with Manual and nobody put first, two accounts at 
   await until('the first account has gone on', () => stateOf(d, run) === 'succeeded', 20_000);
   assert.deepEqual(saidIn(d, run), ['From Personal.']);
   assert.ok(!d.asked().includes(BACKUP));
+});
+
+/**
+ * Hard work, with the model left to Automatic: only the second account has the strong model, so that one is asked first,
+ * and it is at its limit. The run rests then, or the first account has answered.
+ */
+async function strongerSecond(t: TestContext, mode: 'manual' | 'automatic', o: { isOne?: true } = {}) {
+  const steps = {
+    [PERSONAL]: [answers('From Personal.')],
+    [BACKUP]: [limited(HOUR), answers('From Backup.')],
+  };
+  const d = await planAccounts(t, steps, { ...o, model: { [PERSONAL]: SONNET, [BACKUP]: OPUS } });
+  standsSecond(d, BACKUP);
+  await switching(d, mode);
+  const threadId = await leftToAutomatic(d, null);
+  const begins = async () => {
+    const run = await sends(d, threadId, 'Compare these two offers for me');
+    return { run, state: await d.settled(run) };
+  };
+  /** Whom the run would ask now, and all that stand in its chain. */
+  const next = (run: string) => {
+    const where = { space: 'personal', threadId, runId: run };
+    const { now, chain } = d.host.port('modelChoice').resolve('talk', where);
+    return [now?.profile ?? null, chain.map((ref) => ref.profile)];
+  };
+  return { d, begins, next };
+}
+const STAYS = [
+  { what: 'with Manual', mode: 'manual' },
+  { what: 'with one login twice', mode: 'automatic', isOne: true },
+  { what: 'with a login that nobody knows', mode: 'automatic', isUnnamed: true },
+] as const;
+for (const { what, mode, ...as } of STAYS)
+  test(`accounts.left_stronger: the second account was asked first and is at its limit; ${what} the run waits for it`, async (t) => {
+    const { d, begins, next } = await strongerSecond(t, mode, 'isOne' in as ? { isOne: true } : {});
+    if ('isUnnamed' in as) isAt(d, PERSONAL, UNNAMED);
+    // What the owner had put first before the run has no say in what may follow the one that it has asked.
+    await useFirst(d, PERSONAL);
+    const { run, state } = await begins();
+    assert.deepEqual(d.asked(), [BACKUP], 'the first account has not taken over');
+    assert.equal(state, 'needs_owner', d.lines.slice(-12).join(''));
+    assert.ok(waitsForLimit(d, run));
+    assert.deepEqual(next(run), [null, [BACKUP]]);
+    assert.equal(states(d)['Claude Personal'], 'available', 'it would have had room');
+
+    await d.waited(HOUR + MINUTE);
+    await until('the second account has gone on', () => stateOf(d, run) === 'succeeded', 20_000);
+    assert.deepEqual(d.asked(), [BACKUP, BACKUP]);
+    assert.deepEqual(saidIn(d, run), ['From Backup.']);
+  });
+
+test('accounts.left_stronger_moves: to another login that is known the run goes on, with Automatic', async (t) => {
+  const { d, begins } = await strongerSecond(t, 'automatic');
+  const { run, state } = await begins();
+  assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
+  assert.deepEqual(d.asked(), [BACKUP, PERSONAL]);
+  assert.deepEqual(saidIn(d, run), ['From Personal.']);
+});
+
+test('accounts.left_stronger_tap: only what the owner puts first after the limit moves the run, and no question beside it', async (t) => {
+  const { d, begins, next } = await strongerSecond(t, 'manual');
+  const { run } = await begins();
+  assert.ok(waitsForLimit(d, run));
+  // A question beside the turn was answered by the first account. That is no turn of the run there.
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO reservations (id, run_id, step_id, attempt, limits, amount_micro, price_version, provider, model,
+           profile, state, created_at)
+         SELECT 'rsv_beside', run_id, 'quiet:beside', 0, '[]', 0, 0, ?, model, ?, 'released', created_at + 1
+         FROM reservations WHERE run_id = ? LIMIT 1`,
+      )
+      .run([slugOf(PERSONAL), PERSONAL, run]),
+  );
+  assert.deepEqual(next(run), [null, [BACKUP]]);
+
+  await d.waited(MINUTE);
+  await useFirst(d, PERSONAL);
+  await until('it has gone on where the owner has put it', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.deepEqual(d.asked(), [BACKUP, PERSONAL]);
+  assert.deepEqual(saidIn(d, run), ['From Personal.']);
 });
 
 test('accounts.leave: work that nobody attends takes the other account only with a leave for that one (R-637)', async (t) => {

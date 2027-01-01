@@ -102,11 +102,13 @@ export async function planAccounts(
     tools?: Tool[];
     /** The one program account behind every folder: the owner signed in twice with the same one. */
     isOne?: true;
-    /** The one model of each plan. Automatic takes only one of a family that it knows. */
-    model?: string;
+    /** The one model of each plan, or that of each account. Automatic takes only one of a family that it knows. */
+    model?: string | Readonly<Record<string, string>>;
   } = {},
 ): Promise<PlanAccounts> {
-  const { accounts = [PERSONAL, BACKUP], keys = [], native = [], tools, model: id = 'main' } = o;
+  const { accounts = [PERSONAL, BACKUP], keys = [], native = [], tools, model: given = 'main' } = o;
+  const modelAt = (account: string): string =>
+    typeof given === 'string' ? given : (given[account] ?? 'main');
   const turn = new Map<string, number>();
   const whoIs = (account: string) => ({
     email: o.isOne === true ? 'owner@example.test' : `${slugOf(account)}@example.test`,
@@ -126,10 +128,10 @@ export async function planAccounts(
   let logins = '';
   const more = accounts.filter((id) => id !== PERSONAL);
   const d = await wholeDaemon(t, native, {
-    signIns: [...more.map((account) => asKey(account === BACKUP ? 'B' : 'C', id)), ...keys],
+    signIns: [...more.map((account) => asKey(account === BACKUP ? 'B' : 'C', modelAt(account))), ...keys],
     ...(tools === undefined ? {} : { tools }),
     // The first account is a key until its row says otherwise, and the list that was read with that key still counts.
-    ...(id === 'main' ? {} : { alsoLists: id }),
+    ...(modelAt(PERSONAL) === 'main' ? {} : { alsoLists: modelAt(PERSONAL) }),
     swap: (m, root) => {
       if (m.name !== 'claude-plan') return m;
       logins = join(root, 'claude', 'logins');
@@ -140,8 +142,9 @@ export async function planAccounts(
       });
     },
   });
-  const model = { id, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] };
   for (const account of accounts) {
+    const id = modelAt(account);
+    const model = { id, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] };
     const provider = { slug: slugOf(account), kind: 'plan_login', runtime: 'claude', models: [model] };
     d.store.tx((tx) => {
       rememberAccount(tx, account, whoIs(account), 0);

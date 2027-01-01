@@ -9,6 +9,28 @@ import { unique } from './context.ts';
 export const hasActed = (r: Reader, runId: string): boolean =>
   r.prepare("SELECT 1 FROM steps WHERE run_id = ? AND kind = 'tool' LIMIT 1").get([runId]) !== undefined;
 
+/** A sign-in that a run has asked for its own answer. */
+export interface Asked {
+  provider: string;
+  profile: string;
+  at: number;
+}
+/**
+ * The sign-ins that this run has asked, the last one first: every turn has its row before its prompt goes out. Only its
+ * own turns count, which belong to a session. A question beside them can go to another account and moves nothing.
+ */
+export const askedBy = (r: Reader, runId: string): Asked[] =>
+  r
+    .prepare(
+      `SELECT x.provider, x.profile, x.created_at FROM reservations x JOIN steps s ON s.id = x.step_id
+       WHERE x.run_id = ? AND x.profile IS NOT NULL AND s.session_id IS NOT NULL ORDER BY x.rowid DESC`,
+    )
+    .all([runId])
+    .map((x) => ({
+      ...{ provider: String(x['provider']), profile: String(x['profile']) },
+      at: Number(x['created_at']),
+    }));
+
 interface Parts {
   runtimeOf: (ref: ModelRef) => PlanRuntime | null;
   /** When the owner last chose between the plans of this company. */
@@ -28,15 +50,9 @@ export function staying(
   { runtimeOf, chosenAt }: Parts,
 ): (refs: readonly ModelRef[]) => ModelRef[] {
   if (!hasActed(r, runId)) return (refs) => [...refs];
-  const asked = r
-    .prepare(
-      'SELECT provider, profile, created_at FROM reservations WHERE run_id = ? AND profile IS NOT NULL ORDER BY rowid DESC',
-    )
-    .all([runId])
-    .map((x) => ({
-      ref: { provider: String(x['provider']), model: '', profile: String(x['profile']) },
-      at: Number(x['created_at']),
-    }));
+  const asked = askedBy(r, runId).map(({ provider, profile, at }) => ({
+    ...{ ref: { provider, model: '', profile }, at },
+  }));
   const homes = new Map<PlanRuntime, ModelRef>();
   for (const ref of chain) {
     const runtime = runtimeOf(ref);
