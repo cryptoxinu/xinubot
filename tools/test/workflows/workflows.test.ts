@@ -299,7 +299,7 @@ const rulesOf = (file: string, source: string): string[] =>
   checkWorkflow(`.github/workflows/${file}`, source).map((f) => f.rule);
 
 /** What `mac` wants to hear of the daemon's tests before it is green. */
-const DAEMON_PARTS = '1/11 2/11 3/11 4/11 5/11 6/11 7/11 8/11 9/11 10/11 11/11';
+const DAEMON_PARTS = '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14';
 
 test('workflows.table: what is allowed passes', () => {
   for (const [name, file, parts] of good) assert.deepEqual(rulesOf(file, flow(parts)), [], name);

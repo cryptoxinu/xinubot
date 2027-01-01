@@ -329,8 +329,9 @@ jobs:
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: scripts/build-client.sh "$RUNNER_TEMP/client"
 
-  # All of its tests take more than three hours on one Mac, and a third of them no longer ended in 45 minutes (Dec 28). An eleventh
-  # takes about half an hour, and setting up a Mac of its own takes less than one minute of it.
+  # All of its tests take more than three hours on one Mac, and a third of them no longer ended in 45 minutes (Dec 28). With
+  # eleven parts two of them still came to that limit (Jan 1), so fourteen Macs take a part each. Setting up a Mac of its own
+  # takes less than one minute.
   daemon:
     needs: changes
     if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
@@ -339,7 +340,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/11', '2/11', '3/11', '4/11', '5/11', '6/11', '7/11', '8/11', '9/11', '10/11', '11/11']
+        part:
+          [
+            '1/14',
+            '2/14',
+            '3/14',
+            '4/14',
+            '5/14',
+            '6/14',
+            '7/14',
+            '8/14',
+            '9/14',
+            '10/14',
+            '11/14',
+            '12/14',
+            '13/14',
+            '14/14',
+          ]
     # Each part says so when all of its steps have passed; `mac` counts them.
     outputs:
       part_1: ${{ steps.passed.outputs.part_1 }}
@@ -353,6 +370,9 @@ jobs:
       part_9: ${{ steps.passed.outputs.part_9 }}
       part_10: ${{ steps.passed.outputs.part_10 }}
       part_11: ${{ steps.passed.outputs.part_11 }}
+      part_12: ${{ steps.passed.outputs.part_12 }}
+      part_13: ${{ steps.passed.outputs.part_13 }}
+      part_14: ${{ steps.passed.outputs.part_14 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -363,24 +383,24 @@ jobs:
         uses: ./.github/actions/setup
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test --package daemon --part "$PART"
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/11' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '1/14' }}
         run: pnpm test:area isolation-long
       # Its two tests compile the same package, so the second finds what the first has built.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/11' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/14' }}
         env:
           XINU_SWIFT_SCRATCH: ${{ runner.temp }}/composition
         run: pnpm test:area composition-long
       # How fast a large workbook is read, in the real sandbox. Its limits count on this Mac.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '3/11' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '3/14' }}
         run: pnpm test:area documents-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '4/11' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '4/14' }}
         run: pnpm evals --suite composition
       # The tasks that need the owner's shell run here alone.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '5/11' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '5/14' }}
         run: pnpm evals --suite tasks
       # The taught journeys that open Chrome on the Mac run here.
-      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '6/11' }}
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '6/14' }}
         run: pnpm evals --suite taught
       - id: passed
         run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
@@ -410,7 +430,8 @@ jobs:
             ${{ needs.daemon.outputs.part_1 }} ${{ needs.daemon.outputs.part_2 }} ${{ needs.daemon.outputs.part_3 }}
             ${{ needs.daemon.outputs.part_4 }} ${{ needs.daemon.outputs.part_5 }} ${{ needs.daemon.outputs.part_6 }}
             ${{ needs.daemon.outputs.part_7 }} ${{ needs.daemon.outputs.part_8 }} ${{ needs.daemon.outputs.part_9 }}
-            ${{ needs.daemon.outputs.part_10 }} ${{ needs.daemon.outputs.part_11 }}
+            ${{ needs.daemon.outputs.part_10 }} ${{ needs.daemon.outputs.part_11 }} ${{ needs.daemon.outputs.part_12 }}
+            ${{ needs.daemon.outputs.part_13 }} ${{ needs.daemon.outputs.part_14 }}
         run: |
           echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
           # GitHub takes a skipped check for one that passed. This one runs always, for a draft under a name that proves nothing.
@@ -431,7 +452,7 @@ jobs:
             echo "::error::the shared packages have not passed on the Mac and on the phone: $SHARED"
             exit 1
           fi
-          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/11 2/11 3/11 4/11 5/11 6/11 7/11 8/11 9/11 10/11 11/11' ]; then
+          if [ "$CHANGED" != false ] && [ "$DAEMON" != '1/14 2/14 3/14 4/14 5/14 6/14 7/14 8/14 9/14 10/14 11/14 12/14 13/14 14/14' ]; then
             echo "::error::not every part of the daemon's tests has passed: $DAEMON"
             exit 1
           fi
