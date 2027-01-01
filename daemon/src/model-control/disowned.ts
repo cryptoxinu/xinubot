@@ -18,7 +18,8 @@ export function namedOfSignIns(t: Tx, devices: readonly string[]): string[] {
     .map((row) => JSON.parse(String(row['body'])) as Said);
   const ofSignIns = all.flatMap((s) => ('program' in s ? [] : [s]));
   const there = new Set(rowsOf(t).map((x) => x.id));
-  const [added, gone, other, out] = [
+  const [added, gone, other, out, renamed] = [
+    new Set<string>(),
     new Set<string>(),
     new Set<string>(),
     new Set<string>(),
@@ -34,6 +35,7 @@ export function namedOfSignIns(t: Tx, devices: readonly string[]): string[] {
     } else if (did('take_away')) gone.add(at);
     else if (did('start', 'code')) other.add(at);
     else if (did('sign_out')) out.add(at);
+    else if (did('rename')) renamed.add(at);
   }
   const line = (places: Set<string>, words: (all: string) => string): string[] =>
     places.size === 0 ? [] : [words(named([...places]))];
@@ -42,6 +44,7 @@ export function namedOfSignIns(t: Tx, devices: readonly string[]): string[] {
     ...line(gone, (at) => `It took a sign-in at ${at} away. Sign in there again.`),
     ...line(other, (at) => `It signed in at ${at} again. Sign out there and in again.`),
     ...line(out, (at) => `It signed out at ${at}. Sign in there again.`),
+    ...line(renamed, (at) => `It gave a sign-in at ${at} another name. Look at it under your models.`),
     ...(all.length > ofSignIns.length
       ? ['It had the program of a plan put in place. It is the one that you would have got too.']
       : []),

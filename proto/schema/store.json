@@ -3236,7 +3236,9 @@
         "strong_day": { "type": "text", "optional": true, "mark": "metadata" },
         "changes": { "type": "json", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "updated_at": { "type": "integer", "mark": "metadata" }
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "switching": { "type": "text", "values": ["manual", "automatic"], "mark": "metadata" },
+        "first_plans": { "type": "json", "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

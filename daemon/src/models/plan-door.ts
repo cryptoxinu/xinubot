@@ -6,7 +6,15 @@ export type PlanSignIn =
   /** `isLeaving`: the owner has signed out, and the vendor has not confirmed it yet. Nothing uses it any more. */
   | { step: 'signed_out'; isLeaving?: true }
   /** The address is masked. */
-  | { step: 'signed_in'; plan?: string; email?: string }
+  | {
+      step: 'signed_in';
+      plan?: string;
+      email?: string;
+      /** When the company is expected to end it, where its program says so. Using it can move that on. */
+      endsAt?: number;
+      /** Since when it names that time. */
+      endsSaidAt?: number;
+    }
   /**
    * A page to open on any device: `userCode` is typed there, or the page shows a code that comes back through `code`
    * (`takesCode`). Without a page it is still on its way. `isRefused`: the code that came back last did not fit.
@@ -20,6 +28,12 @@ export type PlanSignIn =
     }
   | { step: 'lost'; since: number }
   | { step: 'failed'; reason: string };
+
+/** What a program says of its allowance. */
+export interface PlanRoom {
+  usedPct: number;
+  fullAgainAt?: number;
+}
 
 /** A model that a plan offers, as the vendor's program names it. What the program does not say is left out. */
 export interface PlanModel {
@@ -72,7 +86,9 @@ export interface PlanDoor {
   removeBy: string;
   models: ModelsOfPlan;
   /** Null: the program has not said. */
-  room(profile: string): { usedPct: number; fullAgainAt?: number } | null;
+  room(profile: string): PlanRoom | null;
+  /** A digest of who is signed in, for a comparison and nothing else. Null: nobody knows. */
+  account?(profile: string): string | null;
   /** What the owner confirms before private content goes there, and where it is set. */
   training: { ask: string; where: string };
   /**
@@ -87,6 +103,14 @@ export const planCleanup = new Registry<PlanRuntime, (account: string) => Promis
   'local plan cleanup',
 );
 export const planDoors = new Registry<PlanRuntime, PlanDoor>('plan door');
+
+/** What the program said last, unless its time of reset has passed since. Then the plan is full again, or nobody knows. */
+export function roomNow(door: Pick<PlanDoor, 'room'>, profile: string, now: number): PlanRoom | null {
+  const room = door.room(profile);
+  return room?.fullAgainAt !== undefined && room.fullAgainAt <= now ? null : room;
+}
+export const accountAt = (runtime: PlanRuntime, profile: string): string | null =>
+  planDoors.get(runtime)?.account?.(profile) ?? null;
 
 /** In `wire` only. Without a door a plan can be set up in the settings alone, and Automatic does not use it. */
 export function registerPlanDoor(door: PlanDoor): void {

@@ -1,4 +1,11 @@
-import type { ModelDoor, ModelDoorRequest, ModelSignIn, ModelSignInRequest } from '@xinu/proto';
+import type {
+  ModelAccounts,
+  ModelAccountUse,
+  ModelDoor,
+  ModelDoorRequest,
+  ModelSignIn,
+  ModelSignInRequest,
+} from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import { changeRow, insertRow } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
@@ -14,7 +21,7 @@ import { givesTo } from '../models/entry.ts';
 import { everyModelIn, placeOf } from '../models/every-model.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { vendorName } from '../models/names.ts';
-import { type PlanDoor, type PlanSignIn, planDoors } from '../models/plan-door.ts';
+import { type PlanDoor, type PlanSignIn, planDoors, roomNow } from '../models/plan-door.ts';
 import { OWN_ADDRESS, checkedAddress, onThisMachine } from '../models/profiles.ts';
 import {
   type ModelControl,
@@ -23,11 +30,14 @@ import {
   type ProfileState,
   type Wire,
 } from '../models/types.ts';
+import { canSwitch } from '../models/switch-policy.ts';
 import { type Vendor, vendorAt } from '../models/vendor-list.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { type AccountPool, type AccountState, accountWords } from './account-pool.ts';
 import { dollars } from './automatic-words.ts';
+import { readBounds } from './bounds.ts';
 import { reasonOf, timeWords } from './labels.ts';
 import type { Places } from './places.ts';
 import { ROLES } from './types.ts';
@@ -45,6 +55,7 @@ export interface SignInParts {
   isPlanOnly: (runtime: PlanRuntime, id: string) => boolean;
   /** On the computer of another person, where it has to be said whose account each sign-in is (R-248). */
   isHosted: () => boolean;
+  pool: Pick<AccountPool, 'accounts' | 'summary'>;
 }
 /** What stood in the way when a sign-in was looked at just now, by its id. */
 export type Looked = ReadonlyMap<string, XinuError>;
@@ -53,6 +64,11 @@ export type Looked = ReadonlyMap<string, XinuError>;
 const NOBODY_YET: ReadonlySet<string> = new Set(['signed_out', 'waiting', 'failed']);
 const isNobodysYet = (s: PlanSignIn | undefined): boolean =>
   s !== undefined && NOBODY_YET.has(s.step) && !(s.step === 'signed_out' && s.isLeaving === true);
+
+/** What the owner reads beside Automatic for their accounts (R-148). The dates of these pages stand in the ruling. */
+const SWITCH_TERMS =
+  'Anthropic and OpenAI do not want several accounts used to get around their limits, and could limit or close them. With Manual nothing moves until you do it.';
+const ONE_PLAN = 'Google allows one plan here, so Xinu Bot never moves between two of them.';
 
 /** A sign-in belongs to the installation, and each space says whether it may use it. The row has to stand somewhere. */
 const HOME_SPACE = 'personal';
@@ -126,10 +142,49 @@ export class SignIns {
     rowsOf(r).flatMap((x) => (!x.isPaused && (x.waitsForKey || this.#o.facts().isNew(x.id)) ? [x.id] : []));
 
   list(r: Reader, deviceId: string, looked: Looked): ModelSignIn[] {
-    return rowsOf(r).map((x) => this.#view(r, x, deviceId, looked));
+    const uses = this.#uses(r, deviceId);
+    return rowsOf(r).map((x) => this.#view(r, x, { deviceId, looked, use: uses.get(x.id) }));
   }
   view(r: Reader, id: string, deviceId: string, looked: Looked = new Map()): ModelSignIn {
-    return this.#view(r, rowAt(r, id), deviceId, looked);
+    const use = this.#uses(r, deviceId).get(id);
+    return this.#view(r, rowAt(r, id), { deviceId, looked, use });
+  }
+
+  /** The accounts of one company together, and whether one may take over from another (R-148). */
+  accounts(r: Reader): ModelAccounts {
+    const { pool } = this.#o;
+    const ways = this.#ways();
+    const groups = Map.groupBy(pool.accounts(r), (a) => a.runtime ?? a.provider);
+    return {
+      ...{ switching: readBounds(r).switching, terms: SWITCH_TERMS, summary: pool.summary(r) },
+      groups: [...groups.values()].flatMap((all) => {
+        const [one] = all;
+        if (one === undefined) return [];
+        const { runtime } = one;
+        const vendor = this.#o.facts().vendorOf(one.id)?.id;
+        const door = ways.find((w) =>
+          runtime === null
+            ? w.runtime === undefined && w.vendor?.id !== undefined && w.vendor.id === vendor
+            : w.runtime === runtime,
+        )?.id;
+        const maySwitch = runtime !== null && canSwitch(runtime);
+        return [
+          {
+            ...{ name: one.company, accounts: all.map((a) => a.id), maySwitch },
+            ...(door === undefined ? {} : { door }),
+            ...(runtime === null || maySwitch ? {} : { not: ONE_PLAN }),
+          },
+        ];
+      }),
+    };
+  }
+  #uses(r: Reader, deviceId: string): Map<string, ModelAccountUse> {
+    const [now, zone] = [this.#o.clock.now(), ownerZone(r)];
+    const useOf = (a: AccountState): ModelAccountUse => ({
+      ...{ status: a.status, words: accountWords(a, now, zone), ...a.used },
+      ...given(a, 'leftPct', 'resetsAt', 'cooldownUntil', 'authExpiresAt', 'role'),
+    });
+    return new Map(this.#o.pool.accounts(r, { seen: shownTo(deviceId) }).map((a) => [a.id, useOf(a)]));
   }
 
   /** What the person confirms of a sign-in on the computer of another person. Undefined on their own. */
@@ -138,7 +193,11 @@ export class SignIns {
     return { account: this.view(r, id, deviceId).email ?? null };
   }
 
-  #view(r: Reader, x: Row, deviceId: string, looked: Looked): ModelSignIn {
+  #view(
+    r: Reader,
+    x: Row,
+    { deviceId, looked, use }: { deviceId: string; looked: Looked; use: ModelAccountUse | undefined },
+  ): ModelSignIn {
     const { clock } = this.#o;
     const facts = this.#o.facts();
     const profile = facts.signIn(x.id);
@@ -192,6 +251,7 @@ export class SignIns {
       ...(address === undefined ? {} : { address }),
       usedBy: this.#usedBy(r, x),
       ...(x.auth === 'api_key' ? { keyName: x.keyName } : {}),
+      ...(use === undefined ? {} : { account: use }),
     };
   }
 
@@ -274,7 +334,7 @@ export class SignIns {
         if (door.runtime === 'antigravity' && door.models(id).length === 0)
           return { state: 'failed', text: 'Signed in. The plan models are not available now.' };
         const who = given(s, 'plan', 'email');
-        const room = door.room(id);
+        const room = roomNow(door, id, this.#o.clock.now());
         if (room === null) {
           const own = this.#o.control().profiles();
           const held = this.#held(
@@ -396,7 +456,7 @@ export class SignIns {
     const id = newId('acc');
     insertRow(t, clock, {
       ...{ id, space: HOME_SPACE, kind: 'provider', connection: null, config: { provider } },
-      label: label === '' ? free(way.label, names, ' ') : label,
+      label: free(label === '' ? way.label : label, names, ' '),
       ...(needsKey ? {} : { state: 'ok' as const }),
     });
     const at =
@@ -527,10 +587,11 @@ export class SignIns {
   async act(
     store: Pick<Store, 'readTx' | 'tx'>,
     id: string,
-    { act, code }: ModelSignInRequest,
+    { act, code, label: name }: ModelSignInRequest,
     by: string,
   ): Promise<void> {
     const row = store.readTx((r) => rowAt(r, id));
+    if (act === 'rename') return store.tx((t) => this.#rename(t, row, name, by));
     const { runtime, label } = row;
     const door = runtime === null ? undefined : planDoors.get(runtime);
     if (door === undefined)
@@ -558,6 +619,18 @@ export class SignIns {
     else if (door.code === undefined)
       throw new XinuError('unsupported', 'its page takes a code and shows none');
     else await door.code(id, code);
+  }
+
+  /** A name is the owner's own word for it. Two with the same could not be told from each other where one is chosen. */
+  #rename(t: Tx, row: Row, name: string | undefined, by: string): void {
+    const label = name?.trim() ?? '';
+    const field = { field: 'label' };
+    if (label === '') throw new XinuError('invalid_argument', 'a sign-in needs a name', field);
+    if (label === row.label) return;
+    if (rowsOf(t).some((x) => x.id !== row.id && x.label.toLowerCase() === label.toLowerCase()))
+      throw new XinuError('conflict', 'another sign-in has this name already', field);
+    this.#note(t, row, 'rename', by);
+    changeRow(t, this.#o.clock, row.id, { label });
   }
 
   /**

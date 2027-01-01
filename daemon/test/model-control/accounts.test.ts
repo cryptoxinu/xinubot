@@ -1,0 +1,449 @@
+/**
+ * Several accounts at one company, through the whole daemon (R-148): what each has left and when it is full again, who
+ * goes on when one is at its limit, with Manual and with Automatic, and everything that Automatic may never do.
+ */
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { ErrorBody, JsonObject } from '@xinu/proto';
+import { forgetAccount } from '../../src/runtime/claude-plan/billing.ts';
+import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
+import { readRun } from '../../src/engine/rows.ts';
+import { until } from '../support/engine-start.ts';
+import { saidIn, sends } from '../support/model-away.ts';
+import {
+  BACKUP,
+  HOUR,
+  MINUTE,
+  PERSONAL,
+  type PlanAccounts,
+  SPARE,
+  accountsPage,
+  allows,
+  limitFrames,
+  limited,
+  planAccounts,
+  stateOf,
+  switching,
+  toldIn,
+  useFirst,
+} from '../support/plan-accounts.ts';
+import { answers, callsTool, resultOk, say } from '../support/plan-daemon.ts';
+import { accountId } from '../support/sign-in.ts';
+import { notMe, pairAtHost, posting, told } from '../support/strangers.ts';
+import { fixed, main, says, second } from '../support/two-models.ts';
+import { fakeTool } from '../support/tool-start.ts';
+
+const pool = (d: PlanAccounts) => d.host.port('accountPool');
+const states = (d: PlanAccounts): Record<string, string> =>
+  d.store.readTx((r) =>
+    Object.fromEntries(
+      pool(d)
+        .accounts(r)
+        .map((a) => [a.label, a.status]),
+    ),
+  );
+const picked = (d: PlanAccounts, profile?: string): string => {
+  const ref = { ...main, ...(profile === undefined ? {} : { profile }) };
+  const got = d.store.readTx((r) => pool(d).pick(r, ref, d.policy));
+  return 'ref' in got ? (got.ref.profile ?? '') : got.no.why;
+};
+const resolved = async (d: PlanAccounts): Promise<JsonObject> =>
+  (await d.phone.call('GET', '/models/choice?role=talk&scope=everyone'))['resolved'] as JsonObject;
+/** A talk of its own with one message, until its run rests. */
+async function asks(d: PlanAccounts, text = 'Hello'): Promise<{ run: string; state: string; said: string }> {
+  const run = await sends(d, await d.thread(), text);
+  const state = await d.settled(run);
+  return { run, state, said: saidIn(d, run).join('\n') };
+}
+/** A paid key that no bot has been given, with the same model. */
+const KEY = {
+  ...{ id: 'K', label: 'A paid key', slug: 'keyed', wire: 'openai_compatible', model: 'main' },
+  ...{ role: 'writing' },
+} as const;
+
+test('accounts.automatic: at a limit the same message goes on with the other account, and the first one comes back at its reset', async (t) => {
+  const d = await planAccounts(t, {
+    [PERSONAL]: [limited(), answers('From Personal.')],
+    [BACKUP]: [answers('From Backup.')],
+  });
+  await switching(d, 'automatic');
+  const first = await asks(d);
+  assert.deepEqual([first.state, first.said], ['succeeded', 'From Backup.'], d.lines.slice(-12).join(''));
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP]);
+  assert.deepEqual(states(d), { 'Claude Personal': 'exhausted', 'Claude Backup': 'available' });
+  const page = await accountsPage(d);
+  const [full, next] = [page.of(PERSONAL).account, page.of(BACKUP).account];
+  assert.ok((full?.resetsAt ?? 0) > d.host.clock.now(), 'when it is full again');
+  assert.match(full?.words ?? '', /^at its limit, back in (1 h|59 min|1 h 1 min), /);
+  assert.deepEqual([full?.role, next?.role], ['backup', 'active']);
+  assert.match(page.accounts.summary, /^Claude Personal: at its limit, .+; Claude Backup: ready$/);
+
+  // While it is held it is not asked once more.
+  assert.equal((await asks(d)).said, 'From Backup.');
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP, BACKUP]);
+
+  await d.waited(HOUR + MINUTE);
+  assert.deepEqual(states(d), { 'Claude Personal': 'available', 'Claude Backup': 'available' });
+  assert.equal((await asks(d)).said, 'From Personal.');
+  assert.equal(d.asked().at(-1), PERSONAL, 'nobody had to switch back');
+});
+
+test('accounts.manual: without the word of the owner nothing moves, and with one tap it goes on', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [limited()], [BACKUP]: [answers('From Backup.')] });
+  const page = await accountsPage(d);
+  assert.equal(page.accounts.switching, 'manual', 'until the owner chooses');
+  const { run, state } = await asks(d);
+  assert.equal(state, 'needs_owner');
+  assert.deepEqual(d.asked(), [PERSONAL], 'the other account has not been asked');
+  const { outcome, why } = await resolved(d);
+  assert.equal(outcome, 'exhausted');
+  assert.match(String(why), /Claude Backup still has room: put it first under your models\.$/);
+
+  await useFirst(d, BACKUP);
+  await until('what waited has gone on', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.deepEqual(saidIn(d, run), ['From Backup.']);
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP]);
+  // It is the owner's choice from now on, and no stand-in until the other one is back.
+  await d.waited(HOUR + MINUTE);
+  assert.equal((await asks(d)).said, 'From Backup.');
+});
+
+test('accounts.manual: Automatic that is taken back moves nothing any more', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [limited()], [BACKUP]: [answers('From Backup.')] });
+  await switching(d, 'automatic');
+  await switching(d, 'manual');
+  assert.equal((await asks(d)).state, 'needs_owner');
+  assert.deepEqual(d.asked(), [PERSONAL]);
+});
+
+test('accounts.chosen: a model with its account that the owner picks later comes before the one that was put first', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')], [BACKUP]: [answers('B.')] });
+  await useFirst(d, BACKUP);
+  assert.equal((await asks(d)).said, 'B.');
+  const id = await d.thread();
+  await d.waited(MINUTE);
+  const choice = fixed({ ...main, profile: PERSONAL });
+  await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+  const run = await sends(d, id, 'Hello');
+  assert.equal(await d.settled(run), 'succeeded');
+  assert.deepEqual(saidIn(d, run), ['P.']);
+});
+
+test('accounts.most_room: of several the one with the most left takes over, and one that is nearly full comes last', async (t) => {
+  const warns = (pct: number, until: number, text: string) => () =>
+    Promise.resolve([
+      {
+        type: 'rate_limit_event' as const,
+        rate_limit_info: { status: 'allowed_warning' as const, resetsAt: until, utilization: pct },
+      },
+      say(text),
+      resultOk(),
+    ]);
+  const d = await planAccounts(
+    t,
+    {
+      [PERSONAL]: [limited()],
+      [BACKUP]: [warns(95, Date.now() + 3 * HOUR, 'B.')],
+      [SPARE]: [warns(40, Date.now() + 3 * HOUR, 'S.')],
+    },
+    { accounts: [PERSONAL, BACKUP, SPARE] },
+  );
+  // Each says once what it has left.
+  for (const account of [BACKUP, SPARE]) {
+    await useFirst(d, account);
+    await asks(d);
+  }
+  const page = await accountsPage(d);
+  assert.deepEqual(
+    [BACKUP, SPARE].map((id) => [page.of(id).account?.leftPct, page.of(id).account?.status]),
+    [
+      [5, 'near_limit'],
+      [60, 'available'],
+    ],
+  );
+  await useFirst(d, PERSONAL);
+  await switching(d, 'automatic');
+  assert.equal((await asks(d)).said, 'S.');
+  assert.equal(d.asked().at(-1), SPARE);
+});
+
+test('accounts.never: Automatic passes over what the owner has not let it use, whatever the reason', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')] }, { keys: [KEY] });
+  await switching(d, 'automatic');
+  d.fills(PERSONAL, d.host.clock.now() + HOUR);
+  const row = (sql: string) => () => d.store.tx((tx) => void tx.prepare(sql).run([BACKUP]));
+  const barriers: [string, () => void, () => void, string | undefined][] = [
+    [
+      'another space or person (R-248)',
+      () => allows(d, BACKUP, { mayUse: false }),
+      () => allows(d, BACKUP),
+      'available',
+    ],
+    [
+      'something may be paid beside the plan',
+      () => allows(d, BACKUP, { overage: true }),
+      () => allows(d, BACKUP),
+      'disabled',
+    ],
+    [
+      'paused',
+      row('UPDATE accounts SET paused = 1 WHERE id = ?'),
+      row('UPDATE accounts SET paused = 0 WHERE id = ?'),
+      'paused',
+    ],
+  ];
+  for (const [name, put, take, status] of barriers) {
+    assert.equal(picked(d), BACKUP, `before: ${name}`);
+    put();
+    assert.equal(states(d)['Claude Backup'], status, name);
+    assert.equal(picked(d), 'limit', name);
+    assert.equal(picked(d, PERSONAL), 'limit', name);
+    const { outcome, now = null } = await resolved(d);
+    assert.deepEqual([outcome, now], ['exhausted', null], name);
+    take();
+  }
+  // Nobody is signed in there any more.
+  d.store.tx((tx) => forgetAccount(tx, BACKUP));
+  assert.equal(states(d)['Claude Backup'], 'signed_out');
+  assert.equal(picked(d), 'limit');
+  assert.deepEqual(d.asked(), []);
+  assert.equal(d.script.seen.length, 0, 'the key that is paid by use was not asked either');
+});
+
+test('accounts.other_space: a run does not reach an account that its space may not use (R-248)', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [limited()] });
+  await switching(d, 'automatic');
+  allows(d, BACKUP, { mayUse: false });
+  const { run, state } = await asks(d);
+  assert.equal(state, 'needs_owner', d.lines.slice(-12).join(''));
+  assert.deepEqual(d.asked(), [PERSONAL]);
+  assert.doesNotMatch(toldIn(d, run), /Claude Backup/, 'nor is its name said there');
+});
+
+test('accounts.never_paid: with every plan at its limit no key is asked, and the owner reads which account is back first', async (t) => {
+  const d = await planAccounts(
+    t,
+    { [PERSONAL]: [limited(2 * HOUR)], [BACKUP]: [limited(HOUR), answers('From Backup.')] },
+    { keys: [KEY] },
+  );
+  await switching(d, 'automatic');
+  const { run, state } = await asks(d);
+  assert.equal(state, 'needs_owner', d.lines.slice(-12).join(''));
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP], 'each of them once');
+  assert.equal(d.script.seen.length, 0, 'nothing was paid');
+  const ALL = /All Claude accounts have hit their limit\. Claude Backup is back first, /;
+  assert.match(toldIn(d, run), ALL);
+  assert.match(String((await resolved(d))['why']), ALL);
+  const got = d.store.readTx((r) => pool(d).pick(r, main, d.policy));
+  assert.ok('no' in got);
+  assert.equal(got.no.earliest?.id, BACKUP);
+  assert.match(got.no.message, ALL);
+
+  await d.waited(HOUR + MINUTE);
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', 'it goes on by itself');
+  assert.deepEqual(saidIn(d, run), ['From Backup.']);
+});
+
+test('accounts.key_in_list: a key goes on after the plans only where the owner has put it there', async (t) => {
+  const behind = { ...KEY, model: 'second', slug: 'other', role: 'primary' as const };
+  const d = await planAccounts(
+    t,
+    { [PERSONAL]: [limited()], [BACKUP]: [limited()] },
+    { keys: [behind], native: [says('other', 'From the key.')] },
+  );
+  const id = await d.thread();
+  const choice = fixed({ ...main, profile: PERSONAL }, second);
+  await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id, choice });
+  await switching(d, 'automatic');
+  const run = await sends(d, id, 'Hello');
+  assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-12).join(''));
+  assert.deepEqual(d.asked(), [PERSONAL, BACKUP], 'the other plan stands before what is paid');
+  assert.deepEqual(saidIn(d, run), ['From the key.']);
+});
+
+test('accounts.one_login: two sign-ins with the same account are one limit, also with Automatic', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [limited()] }, { isOne: true });
+  await switching(d, 'automatic');
+  assert.equal((await asks(d)).state, 'needs_owner');
+  assert.deepEqual(d.asked(), [PERSONAL]);
+});
+
+test('accounts.acted: after a tool has run the turn is not begun again with another account', async (t) => {
+  const desk = fakeTool('desk', { write: {} });
+  const d = await planAccounts(
+    t,
+    {
+      [PERSONAL]: [callsTool('desk', 'write', { text: 'hi' }, limitFrames(Date.now() + HOUR))],
+      [BACKUP]: [answers('From Backup.')],
+    },
+    { tools: [desk] },
+  );
+  await switching(d, 'automatic');
+  const { state } = await asks(d, 'Write it down.');
+  assert.notEqual(state, 'succeeded');
+  assert.equal(desk.ran.length, 1);
+  assert.deepEqual(d.asked(), [PERSONAL], 'what has acted goes on where it is');
+});
+
+test('accounts.sent_once: what was sent outside before the limit is not sent again by the other account', async (t) => {
+  const post = posting();
+  const d = await planAccounts(
+    t,
+    {
+      [PERSONAL]: [callsTool('post', 'send', { text: 'hi' }), limited()],
+      [BACKUP]: [answers('It is sent.')],
+    },
+    { tools: [post] },
+  );
+  await switching(d, 'automatic');
+  const { run, state } = await asks(d, 'Tell them.');
+  assert.equal(state, 'needs_owner');
+  assert.equal(post.ran.length, 0, 'nothing runs before the yes');
+  await d.approve();
+  await until('the other account has gone on', () => d.asked().includes(BACKUP), 20_000);
+  await until('the run has ended', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.equal(post.ran.length, 1, 'the effect is there once');
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').map((a) => a['state']),
+    ['confirmed'],
+  );
+  const session = d.probe.sessions.find((s) => s.opts.env['CLAUDE_CONFIG_DIR'] === d.folderOf(BACKUP));
+  assert.match(JSON.stringify(session?.pushed), /post/, 'it was told what is done already');
+});
+
+test('accounts.leave: work that nobody attends takes the other account only with a leave for that one (R-637)', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')], [BACKUP]: [answers('B.')] });
+  await switching(d, 'automatic');
+  const { run } = await asks(d);
+  const row = { ...d.store.readTx((r) => readRun(r, run)), attended: false };
+  const leaves = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
+  const plan = () => d.host.port('planner').plan(row);
+  leaves.grant({ account: PERSONAL, work: 'all', turnsPerDay: 5 });
+  assert.equal(plan().planAccount, PERSONAL);
+  d.fills(PERSONAL, d.host.clock.now() + HOUR);
+  assert.notEqual(plan().planAccount, BACKUP, 'a leave for one account is none for the other');
+  leaves.grant({ account: BACKUP, work: 'all', turnsPerDay: 5 });
+  assert.equal(plan().planAccount, BACKUP);
+});
+
+test('accounts.apart: each account has a folder of its own, and taking one away leaves the other as it was', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')], [BACKUP]: [answers('B.')] });
+  for (const account of [PERSONAL, BACKUP]) {
+    await useFirst(d, account);
+    await asks(d);
+  }
+  const folders = d.probe.sessions.map((s) => s.opts.env['CLAUDE_CONFIG_DIR']);
+  assert.deepEqual(folders, [d.folderOf(PERSONAL), d.folderOf(BACKUP)]);
+  for (const account of [PERSONAL, BACKUP]) {
+    mkdirSync(d.folderOf(account), { recursive: true });
+    writeFileSync(join(d.folderOf(account), 'who'), account);
+  }
+  d.fills(BACKUP, d.host.clock.now() + HOUR);
+  await d.phone.change('DELETE', `/models/sign-ins/${BACKUP}`, {});
+  await until('its folder is gone', () => !existsSync(d.folderOf(BACKUP)), 20_000);
+  assert.ok(existsSync(join(d.folderOf(PERSONAL), 'who')), 'the other keeps its login');
+  const meta = d.rows("SELECT key FROM meta WHERE key LIKE '%' || ?", BACKUP).map((r) => r['key']);
+  assert.ok(!meta.some((key) => /account|known/.test(String(key))), meta.join(', '));
+  await until('it is gone from the list', () => Object.keys(states(d)).length === 1, 20_000);
+  assert.deepEqual(states(d), { 'Claude Personal': 'available' });
+  // What was put first and is gone stands in nobody's way.
+  assert.equal((await asks(d)).said, 'P.');
+});
+
+test('accounts.names: an account gets another name, and never one that stands for another already', async (t) => {
+  const d = await planAccounts(t, {});
+  const rename = (id: string, label: string): Promise<JsonObject> =>
+    d.phone.change('POST', `/models/sign-ins/${id}`, { act: 'rename', label });
+  await rename(BACKUP, '  Claude Work  ');
+  assert.deepEqual(Object.keys(states(d)), ['Claude Personal', 'Claude Work']);
+  const refusals = [
+    ['', 'invalid_argument'],
+    ['claude personal', 'conflict'],
+  ] as const;
+  for (const [label, code] of refusals) await assert.rejects(rename(BACKUP, label), { code });
+  assert.deepEqual(Object.keys(states(d)), ['Claude Personal', 'Claude Work']);
+  await rename(BACKUP, 'Claude Work');
+});
+
+test('accounts.first_refused: only a plan that can be used is put first, and never one of Google (R-714)', async (t) => {
+  const d = await planAccounts(t, {}, { keys: [KEY], accounts: [PERSONAL, BACKUP, SPARE] });
+  const refused = (account: string, code: ErrorBody['code']): Promise<void> =>
+    assert.rejects(useFirst(d, account), { code });
+  await refused(accountId('9'), 'invalid_argument');
+  await refused(accountId('K'), 'invalid_argument');
+  const set = (sql: string, account: string): void => d.store.tx((tx) => void tx.prepare(sql).run([account]));
+  set(
+    "UPDATE accounts SET config = json_set(config, '$.provider.runtime', 'antigravity') WHERE id = ?",
+    SPARE,
+  );
+  await refused(SPARE, 'unsupported');
+  set('UPDATE accounts SET paused = 1 WHERE id = ?', BACKUP);
+  await refused(BACKUP, 'conflict');
+  const google = (await accountsPage(d)).accounts.groups.find((g) => g.accounts.includes(SPARE));
+  assert.equal(google?.maySwitch, false);
+  assert.match(google?.not ?? '', /Google allows one plan/);
+});
+
+test('accounts.stranger: what a device that was never yours chose for the accounts is taken back', async (t) => {
+  const d = await planAccounts(t, {});
+  await d.thread();
+  const bounds = (): unknown => d.rows('SELECT switching, first_plans FROM model_bounds')[0];
+  await useFirst(d, PERSONAL);
+  const before = bounds();
+  const other = await pairAtHost(d);
+  await other.change('POST', '/models/automatic', { switching: 'automatic', firstAccount: BACKUP });
+  await other.change('POST', `/models/sign-ins/${BACKUP}`, { act: 'rename', label: 'Mine now' });
+  assert.notDeepEqual(bounds(), before);
+  await notMe(d, other);
+  assert.deepEqual(bounds(), before);
+  assert.ok(
+    told(d).some((line) => line.startsWith('It gave a sign-in at Claude another name.')),
+    told(d).join('\n'),
+  );
+});
+
+test('accounts.news: a bot is told what its accounts have left once one is near its end, and nothing before', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')], [BACKUP]: [answers('B.')] });
+  const TITLE = 'What the accounts of your models have left';
+  const handed = (): string => JSON.stringify(d.probe.sessions.at(-1)?.pushed);
+  await asks(d);
+  assert.ok(!handed().includes(TITLE));
+  await switching(d, 'automatic');
+  d.fills(PERSONAL, d.host.clock.now() + HOUR);
+  await asks(d);
+  assert.ok(handed().includes(TITLE), handed());
+  assert.match(handed(), /- Claude Personal: at its limit, back in /);
+  assert.match(handed(), /- Claude Backup: ready/);
+});
+
+test('accounts.ends: a sign-in that ends within days is said before, and one whose date moves with its use is not', async (t) => {
+  const ends = (at: number) => () =>
+    Promise.resolve([say('P.'), resultOk({ credential_expires_at: new Date(at).toISOString() })]);
+  const start = Date.now();
+  const DAY = 24 * HOUR;
+  const d = await planAccounts(t, { [PERSONAL]: [ends(start + 5 * DAY)], [BACKUP]: [answers('B.')] });
+  const soon = (): boolean =>
+    d.store.readTx((r) => pool(d).accounts(r)).some((a) => a.id === PERSONAL && a.endsSoon === true);
+  await asks(d);
+  const { account } = (await accountsPage(d)).of(PERSONAL);
+  assert.ok(Math.abs((account?.authExpiresAt ?? 0) - (start + 5 * DAY)) < MINUTE);
+  assert.equal(soon(), false, 'nobody knows yet whether it stands still');
+  await d.waited(DAY + MINUTE);
+  await asks(d);
+  assert.equal(soon(), true);
+  assert.match((await accountsPage(d)).of(PERSONAL).account?.words ?? '', /its sign-in ends /);
+  await d.waited(4 * DAY);
+  assert.deepEqual(states(d), { 'Claude Personal': 'expired', 'Claude Backup': 'available' });
+});
+
+test('accounts.used: what each account was used for this month stands beside it', async (t) => {
+  const d = await planAccounts(t, { [PERSONAL]: [answers('P.')], [BACKUP]: [answers('B.')] });
+  await asks(d);
+  await asks(d);
+  const { of } = await accountsPage(d);
+  const [mine, other] = [of(PERSONAL).account, of(BACKUP).account];
+  assert.deepEqual([mine?.requests, mine?.inputTokens, mine?.outputTokens, mine?.costMicro], [2, 20, 10, 0]);
+  assert.deepEqual([other?.requests, other?.costMicro], [0, 0]);
+});

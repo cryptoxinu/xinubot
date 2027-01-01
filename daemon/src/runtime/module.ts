@@ -276,6 +276,14 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             return ref === undefined || lane === null ? null : { ref, make: () => lane.make(ref) };
           },
           waitsForPlan: (run) => planLeaves.waitForPlan(run, plansOf(run)),
+          allHeld: (run) => {
+            const resolved = resolvedFor(run);
+            if (resolved?.outcome !== 'exhausted') return null;
+            if (new Set(resolved.skipped.map(({ ref }) => signInOf(ref))).size < 2) return null;
+            const all = store().readTx((r) => h.optional('accountPool')?.held(r, resolved.skipped) ?? null);
+            if (all === null) return null;
+            return { message: all.message, ...(all.earliest === undefined ? {} : { at: all.earliest.at }) };
+          },
           wouldWaitForPlan: (run) => planLeaves.wouldWait(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),

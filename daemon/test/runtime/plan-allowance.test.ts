@@ -103,7 +103,7 @@ async function withPlan(
   return { d, account, fire };
 }
 
-// A vendor limit cannot be passed on to another login of the same vendor (R-148).
+// A vendor limit is not passed on to another login of the same vendor before the owner chooses Automatic (R-148).
 // Have both programs signed in before the owner chooses the models for each routine.
 async function twoPlans(t: Parameters<typeof lab>[0], first: Step, spare?: typeof SECOND) {
   const d = await lab(t, {}, { claude: [first], ...(spare === undefined ? {} : { third: spare }) });

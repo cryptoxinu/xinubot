@@ -11772,6 +11772,31 @@ public struct AutomaticFamily: Codable, Sendable, Equatable {
   }
 }
 
+/// Several plans of one company, when one has reached its limit (R-148). manual: nothing moves until the owner does it; automatic: another one that may answer goes on, and the first comes back once it is full again. It never goes to a key that is paid by use.
+public enum AccountSwitching: OpenEnum {
+  case manual
+  case automatic
+  case unknown(String)
+
+  public static let known: [Self] = [.manual, .automatic]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "manual": self = .manual
+    case "automatic": self = .automatic
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .manual: "manual"
+    case .automatic: "automatic"
+    case .unknown(let value): value
+    }
+  }
+}
+
 /// Automatic and its bounds (R-563). carefulFromMicro: from this spending of the day on only small models and plans; missing without a limit of the day and without an amount of the owner's.
 public struct AutomaticState: Codable, Sendable, Equatable {
   public var isChosen: Bool
@@ -11783,8 +11808,9 @@ public struct AutomaticState: Codable, Sendable, Equatable {
   public var dayLimitMicro: Int?
   public var isCareful: Bool
   public var strongToday: Bool
+  public var switching: AccountSwitching?
 
-  public init(isChosen: Bool, words: String, families: [AutomaticFamily], askFirst: String? = nil, carefulFromMicro: Int? = nil, carefulIsPreset: Bool, dayLimitMicro: Int? = nil, isCareful: Bool, strongToday: Bool) {
+  public init(isChosen: Bool, words: String, families: [AutomaticFamily], askFirst: String? = nil, carefulFromMicro: Int? = nil, carefulIsPreset: Bool, dayLimitMicro: Int? = nil, isCareful: Bool, strongToday: Bool, switching: AccountSwitching? = nil) {
     self.isChosen = isChosen
     self.words = words
     self.families = families
@@ -11794,6 +11820,7 @@ public struct AutomaticState: Codable, Sendable, Equatable {
     self.dayLimitMicro = dayLimitMicro
     self.isCareful = isCareful
     self.strongToday = strongToday
+    self.switching = switching
   }
 }
 
@@ -11820,14 +11847,18 @@ public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   public var askFirst: Nullable<String>?
   public var carefulFromMicro: Nullable<Int>?
   public var strongToday: Bool?
+  public var switching: AccountSwitching?
+  public var firstAccount: AccountId?
 
-  public init(clientOpId: ClientOpId, on: [String]? = nil, off: [String]? = nil, askFirst: Nullable<String>? = nil, carefulFromMicro: Nullable<Int>? = nil, strongToday: Bool? = nil) {
+  public init(clientOpId: ClientOpId, on: [String]? = nil, off: [String]? = nil, askFirst: Nullable<String>? = nil, carefulFromMicro: Nullable<Int>? = nil, strongToday: Bool? = nil, switching: AccountSwitching? = nil, firstAccount: AccountId? = nil) {
     self.clientOpId = clientOpId
     self.on = on
     self.off = off
     self.askFirst = askFirst
     self.carefulFromMicro = carefulFromMicro
     self.strongToday = strongToday
+    self.switching = switching
+    self.firstAccount = firstAccount
   }
 }
 
@@ -11894,6 +11925,134 @@ public struct ModelAllowAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// available and near_limit: it answers. cooling_down: it rests for a moment, and nobody has named a time of reset. exhausted: its limit is reached. expired: its company has ended the sign-in. disabled: its program is not there, or the word is missing that nothing is paid beside it.
+public enum ModelAccountStatus: OpenEnum {
+  case available
+  case nearLimit
+  case coolingDown
+  case exhausted
+  case expired
+  case signedOut
+  case disabled
+  case paused
+  case unknown(String)
+
+  public static let known: [Self] = [.available, .nearLimit, .coolingDown, .exhausted, .expired, .signedOut, .disabled, .paused]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "available": self = .available
+    case "near_limit": self = .nearLimit
+    case "cooling_down": self = .coolingDown
+    case "exhausted": self = .exhausted
+    case "expired": self = .expired
+    case "signed_out": self = .signedOut
+    case "disabled": self = .disabled
+    case "paused": self = .paused
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .available: "available"
+    case .nearLimit: "near_limit"
+    case .coolingDown: "cooling_down"
+    case .exhausted: "exhausted"
+    case .expired: "expired"
+    case .signedOut: "signed_out"
+    case .disabled: "disabled"
+    case .paused: "paused"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What an account has left and what it was used for this month. What nobody has said is left out. leftPct: of its tightest limit. resetsAt: when that is full again. authExpiresAt: when its sign-in is expected to end. role: among several of one company, whether it is the one that is asked now.
+public struct ModelAccountUse: Codable, Sendable, Equatable {
+  public var status: ModelAccountStatus
+  public var words: String
+  public var leftPct: Int?
+  public var resetsAt: Millis?
+  public var cooldownUntil: Millis?
+  public var authExpiresAt: Millis?
+  public var requests: Int
+  public var inputTokens: Int
+  public var outputTokens: Int
+  public var costMicro: Int
+  public var role: Role?
+
+  public init(status: ModelAccountStatus, words: String, leftPct: Int? = nil, resetsAt: Millis? = nil, cooldownUntil: Millis? = nil, authExpiresAt: Millis? = nil, requests: Int, inputTokens: Int, outputTokens: Int, costMicro: Int, role: Role? = nil) {
+    self.status = status
+    self.words = words
+    self.leftPct = leftPct
+    self.resetsAt = resetsAt
+    self.cooldownUntil = cooldownUntil
+    self.authExpiresAt = authExpiresAt
+    self.requests = requests
+    self.inputTokens = inputTokens
+    self.outputTokens = outputTokens
+    self.costMicro = costMicro
+    self.role = role
+  }
+
+  public enum Role: OpenEnum {
+    case active
+    case backup
+    case unknown(String)
+
+    public static let known: [Self] = [.active, .backup]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "active": self = .active
+      case "backup": self = .backup
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .active: "active"
+      case .backup: "backup"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The accounts at one company. door: the way to another one (`POST /models/doors/{id}`). maySwitch: whether one may take over from another there; not says why it may not.
+public struct ModelAccountGroup: Codable, Sendable, Equatable {
+  public var name: String
+  public var accounts: [AccountId]
+  public var door: String?
+  public var maySwitch: Bool
+  public var not: String?
+
+  public init(name: String, accounts: [AccountId], door: String? = nil, maySwitch: Bool, not: String? = nil) {
+    self.name = name
+    self.accounts = accounts
+    self.door = door
+    self.maySwitch = maySwitch
+    self.not = not
+  }
+}
+
+/// Several accounts at one company: what the owner chose, what its terms say about automatic, the groups, and one line about all of them.
+public struct ModelAccounts: Codable, Sendable, Equatable {
+  public var switching: AccountSwitching
+  public var terms: String
+  public var groups: [ModelAccountGroup]
+  public var summary: String
+
+  public init(switching: AccountSwitching, terms: String, groups: [ModelAccountGroup], summary: String) {
+    self.switching = switching
+    self.terms = terms
+    self.groups = groups
+    self.summary = summary
+  }
+}
+
 /// One sign-in at a provider and where it stands. usedPct and fullAgainAt: what the program of a plan says of its allowance. userCode is typed at verificationUrl on any device.
 public struct ModelSignIn: Codable, Sendable, Equatable {
   public var id: AccountId
@@ -11924,8 +12083,9 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
   public var address: String?
   public var usedBy: [String]?
   public var keyName: String?
+  public var account: ModelAccountUse?
 
-  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil, payerAsk: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil) {
+  public init(id: AccountId, label: String, vendor: String, vendorName: String, paid: Paid, state: State, text: String, models: Int? = nil, monthMicro: Int? = nil, usedPct: Int? = nil, fullAgainAt: Millis? = nil, plan: String? = nil, email: String? = nil, verificationUrl: String? = nil, userCode: String? = nil, takesCode: Bool? = nil, trainingAsk: String? = nil, trainingWhere: String? = nil, extraUseAsk: String? = nil, spaces: [String]? = nil, trainsNot: Bool? = nil, onlyPublic: [String]? = nil, noExtraUse: Bool? = nil, payer: SignInPayer? = nil, payerAsk: Bool? = nil, address: String? = nil, usedBy: [String]? = nil, keyName: String? = nil, account: ModelAccountUse? = nil) {
     self.id = id
     self.label = label
     self.vendor = vendor
@@ -11954,6 +12114,7 @@ public struct ModelSignIn: Codable, Sendable, Equatable {
     self.address = address
     self.usedBy = usedBy
     self.keyName = keyName
+    self.account = account
   }
 
   public enum Paid: OpenEnum {
@@ -12164,10 +12325,12 @@ public struct ModelLeaveLessRequest: Codable, Sendable, Equatable {
 public struct ModelDoorsAnswer: Codable, Sendable, Equatable {
   public var signIns: [ModelSignIn]
   public var doors: [ModelDoor]
+  public var accounts: ModelAccounts?
 
-  public init(signIns: [ModelSignIn], doors: [ModelDoor]) {
+  public init(signIns: [ModelSignIn], doors: [ModelDoor], accounts: ModelAccounts? = nil) {
     self.signIns = signIns
     self.doors = doors
+    self.accounts = accounts
   }
 }
 
@@ -12186,16 +12349,18 @@ public struct ModelDoorRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it.
+/// start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it; rename: gives any sign-in the name in `label`.
 public struct ModelSignInRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var act: Act
   public var code: String?
+  public var label: String?
 
-  public init(clientOpId: ClientOpId, act: Act, code: String? = nil) {
+  public init(clientOpId: ClientOpId, act: Act, code: String? = nil, label: String? = nil) {
     self.clientOpId = clientOpId
     self.act = act
     self.code = code
+    self.label = label
   }
 
   public enum Act: OpenEnum {
@@ -12203,9 +12368,10 @@ public struct ModelSignInRequest: Codable, Sendable, Equatable {
     case code
     case cancel
     case signOut
+    case rename
     case unknown(String)
 
-    public static let known: [Self] = [.start, .code, .cancel, .signOut]
+    public static let known: [Self] = [.start, .code, .cancel, .signOut, .rename]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -12213,6 +12379,7 @@ public struct ModelSignInRequest: Codable, Sendable, Equatable {
       case "code": self = .code
       case "cancel": self = .cancel
       case "sign_out": self = .signOut
+      case "rename": self = .rename
       default: self = .unknown(rawValue)
       }
     }
@@ -12223,6 +12390,7 @@ public struct ModelSignInRequest: Codable, Sendable, Equatable {
       case .code: "code"
       case .cancel: "cancel"
       case .signOut: "sign_out"
+      case .rename: "rename"
       case .unknown(let value): value
       }
     }

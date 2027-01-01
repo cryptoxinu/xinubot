@@ -123,6 +123,50 @@ enum PickerWords {
 
   // MARK: The sign-ins
 
+  /// What an account has left, and until that is known how the sign-in stands.
+  static func line(_ signIn: ModelSignIn) -> String {
+    guard let account = signIn.account else { return signIn.text }
+    switch signIn.state {
+    case .works, .limit, .paused: return capital(account.words)
+    default: return signIn.text
+    }
+  }
+
+  static func role(_ account: ModelAccountUse?) -> LocalizedStringResource? {
+    switch account?.role {
+    case .active?: "Active"
+    case .backup?: "Backup"
+    default: nil
+    }
+  }
+
+  /// "This month: 42 requests, 1.2M tokens read and 80K written, $3.10."
+  static func month(_ account: ModelAccountUse) -> String {
+    guard account.requests > 0 else { return "Not used this month." }
+    let count = { (number: Int) in
+      number.formatted(.number.notation(.compactName).locale(Locale(identifier: "en_GB")))
+    }
+    let asked = account.requests == 1 ? "1 request" : "\(count(account.requests)) requests"
+    let cost = account.costMicro > 0 ? ", \(amount(account.costMicro))" : ""
+    return
+      "This month: \(asked), \(count(account.inputTokens)) tokens read and \(count(account.outputTokens)) written\(cost)."
+  }
+
+  /// When the company is expected to end the sign-in.
+  static func ends(_ account: ModelAccountUse, now: Date) -> String? {
+    guard let at = account.authExpiresAt, at > now.millis else { return nil }
+    return "Its sign-in ends \(ConnectionWords.day(Date(millis: at)))."
+  }
+
+  /// What stands on the card that leads to the sign-ins.
+  static func signIns(_ accounts: ModelAccounts?) -> String {
+    guard let accounts, accounts.groups.contains(where: { $0.maySwitch && $0.accounts.count > 1 })
+    else { return "Your plans and keys" }
+    let count = accounts.groups.reduce(0) { $0 + $1.accounts.count }
+    let how = accounts.switching == .automatic ? "automatic" : "manual"
+    return "\(count) accounts, \(how) switching"
+  }
+
   static func accessTitle(_ signIn: ModelSignIn) -> String {
     let name = signIn.paid == .plan ? "your \(signIn.label)" : signIn.label
     return "Where can bots use \(name)?"

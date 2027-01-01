@@ -8,7 +8,7 @@ import { answerHold, openNext, raiseTapped, reworded } from './go-on.ts';
 import { goesByItself } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
-import type { EngineSignals, GivenBack, ReviewEnd, TakenUp } from './types.ts';
+import { type EngineSignals, type GivenBack, PROVIDER, type ReviewEnd, type TakenUp } from './types.ts';
 import { sendNow } from './undo.ts';
 
 /** What other lanes tell the engine. What must not be lost is a row; the call only wakes the engine to read it. */
@@ -61,6 +61,13 @@ export class Signals implements EngineSignals {
 
   limitChanged(): void {
     this.#e.queue.pulse();
+  }
+
+  modelsBack(t: Tx): void {
+    const sql = `UPDATE runs SET wait_until = ?1
+      WHERE state = 'needs_owner' AND needs = 'limit' AND wait_ref = ?2 AND ifnull(wait_until, ?1 + 1) > ?1`;
+    t.prepare(sql).run([this.#e.clock.now(), PROVIDER]);
+    openOf(t).afterCommit.push(() => this.#e.queue.pulse());
   }
 
   handedBack(t: Tx, runId: string, back?: GivenBack): void {

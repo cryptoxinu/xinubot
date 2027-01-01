@@ -8292,6 +8292,9 @@ export interface AutomaticFamily {
   ref?: ModelRef;
 }
 
+/** Several plans of one company, when one has reached its limit (R-148). manual: nothing moves until the owner does it; automatic: another one that may answer goes on, and the first comes back once it is full again. It never goes to a key that is paid by use. */
+export type AccountSwitching = "manual" | "automatic";
+
 /** Automatic and its bounds (R-563). carefulFromMicro: from this spending of the day on only small models and plans; missing without a limit of the day and without an amount of the owner's. */
 export interface AutomaticState {
   isChosen: boolean;
@@ -8303,6 +8306,7 @@ export interface AutomaticState {
   dayLimitMicro?: number;
   isCareful: boolean;
   strongToday: boolean;
+  switching?: AccountSwitching;
 }
 
 /** now: the sentence of who would answer and why, or why nobody can. */
@@ -8321,6 +8325,8 @@ export interface ModelAutomaticRequest {
   askFirst?: string | null;
   carefulFromMicro?: number | null;
   strongToday?: boolean;
+  switching?: AccountSwitching;
+  firstAccount?: AccountId;
 }
 
 /** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. payer: on the computer of another person, that the account is the person's own and who pays for it (R-248); asked again after each new sign-in. */
@@ -8344,6 +8350,41 @@ export type SignInPayer = "self" | "operator";
 /** Without pendingId nothing had to change. */
 export interface ModelAllowAnswer {
   pendingId?: string;
+}
+
+/** available and near_limit: it answers. cooling_down: it rests for a moment, and nobody has named a time of reset. exhausted: its limit is reached. expired: its company has ended the sign-in. disabled: its program is not there, or the word is missing that nothing is paid beside it. */
+export type ModelAccountStatus = "available" | "near_limit" | "cooling_down" | "exhausted" | "expired" | "signed_out" | "disabled" | "paused";
+
+/** What an account has left and what it was used for this month. What nobody has said is left out. leftPct: of its tightest limit. resetsAt: when that is full again. authExpiresAt: when its sign-in is expected to end. role: among several of one company, whether it is the one that is asked now. */
+export interface ModelAccountUse {
+  status: ModelAccountStatus;
+  words: string;
+  leftPct?: number;
+  resetsAt?: Millis;
+  cooldownUntil?: Millis;
+  authExpiresAt?: Millis;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  costMicro: number;
+  role?: "active" | "backup";
+}
+
+/** The accounts at one company. door: the way to another one (`POST /models/doors/{id}`). maySwitch: whether one may take over from another there; not says why it may not. */
+export interface ModelAccountGroup {
+  name: string;
+  accounts: AccountId[];
+  door?: string;
+  maySwitch: boolean;
+  not?: string;
+}
+
+/** Several accounts at one company: what the owner chose, what its terms say about automatic, the groups, and one line about all of them. */
+export interface ModelAccounts {
+  switching: AccountSwitching;
+  terms: string;
+  groups: ModelAccountGroup[];
+  summary: string;
 }
 
 /** One sign-in at a provider and where it stands. usedPct and fullAgainAt: what the program of a plan says of its allowance. userCode is typed at verificationUrl on any device. */
@@ -8376,6 +8417,7 @@ export interface ModelSignIn {
   address?: string;
   usedBy?: string[];
   keyName?: string;
+  account?: ModelAccountUse;
 }
 
 /** A way to a new sign-in. asks: what the owner gives for it. */
@@ -8437,6 +8479,7 @@ export interface ModelLeaveLessRequest {
 export interface ModelDoorsAnswer {
   signIns: ModelSignIn[];
   doors: ModelDoor[];
+  accounts?: ModelAccounts;
 }
 
 /** Opens a door: makes the sign-in, which waits for its key or for the sign-in at the vendor. No key is ever in it. */
@@ -8447,11 +8490,12 @@ export interface ModelDoorRequest {
   withoutKey?: boolean;
 }
 
-/** start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it. */
+/** start: begins the sign-in of a plan, and puts its program in place first; code: hands on what the page of the company showed; cancel: gives up one that waits; sign_out: ends it; rename: gives any sign-in the name in `label`. */
 export interface ModelSignInRequest {
   clientOpId: ClientOpId;
-  act: "start" | "code" | "cancel" | "sign_out";
+  act: "start" | "code" | "cancel" | "sign_out" | "rename";
   code?: string;
+  label?: string;
 }
 
 export interface ModelSignInAnswer {

@@ -5,12 +5,12 @@ import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
 import { modelName } from './names.ts';
-import { EXTRA_USE_OPEN, NOT_IN_PLAN, planDoors } from './plan-door.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN, accountAt, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
 import type { EndpointProfile, PlanProfile, Profile, Profiles } from './profiles.ts';
 import { isSubscriptionToken } from './secrets.ts';
-import { switchPolicy } from './switch-policy.ts';
+import { type SwitchEnd, type SwitchMode, switchPolicy } from './switch-policy.ts';
 import {
   type Choice,
   type ContentBlock,
@@ -84,7 +84,12 @@ interface ChainOptions {
   secrets: () => SecretSource;
   /** The owner has signed that this plan costs nothing beside its price, and nothing since has shown otherwise. */
   isPlanOnly: (p: Pick<PlanProfile, 'runtime' | 'profile'>) => boolean;
+  /** What the owner chose for several plans of one company, as it is now. */
+  switching: () => SwitchMode;
 }
+/** A sign-in as the rule for switching looks at it. */
+const endOf = (p: Profile): SwitchEnd =>
+  p.kind === 'plan_login' ? { ...p, account: accountAt(p.runtime, p.profile) } : p;
 
 export class Chain {
   readonly #o: ChainOptions;
@@ -187,8 +192,10 @@ export class Chain {
   }
   /** Why this entry may not take over from those that have reached their limit (R-148). */
   barred(limited: readonly Limited[], { ref, profile }: Open<Profile>): Skipped | null {
+    if (limited.length === 0) return null;
+    const [to, mode] = [endOf(profile), this.#o.switching()];
     for (const from of limited) {
-      const { policy, reason = '' } = switchPolicy(from.profile, profile, 'limit');
+      const { policy, reason = '' } = switchPolicy(endOf(from.profile), to, 'limit', mode);
       if (policy !== 'automatic') return { ref, why: 'limit', detail: reason, until: from.until };
     }
     return null;

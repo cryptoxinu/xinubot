@@ -18,10 +18,12 @@ import { NONE } from '../tools/labels.ts';
 import { seesPictures } from '../models/control.ts';
 import { byVersion } from '../models/families.ts';
 import type { ModelFacts } from '../models/facts.ts';
+import type { AccountPool } from './account-pool.ts';
 import { decide, isDearer } from './automatic.ts';
 import { askIn, gather } from './automatic-facts.ts';
 import { because, shownName } from './automatic-words.ts';
 import { balancedOrder, roomOf } from './balanced.ts';
+import { readBounds } from './bounds.ts';
 import {
   FROM_WORDS,
   ROLE_WORDS,
@@ -34,6 +36,7 @@ import {
   timeWords,
   unique,
 } from './labels.ts';
+import { pickedAt } from './chosen-at.ts';
 import { optionsFor } from './options.ts';
 import type { Places, ReadPlace } from './places.ts';
 import { closest, names } from './words.ts';
@@ -63,6 +66,8 @@ export interface ResolverParts {
   facts: () => ModelFacts | null;
   /** Whether the owner's signed leave could let a run draw on a plan (R-637), asked through `PlanLeaves.look`. */
   leaveCovers?: (r: Reader, run: { id: string; attended: boolean }) => boolean;
+  /** The owner's several accounts at one company, and which of them may take over. */
+  pool: Pick<AccountPool, 'lined' | 'held' | 'instead'>;
 }
 /** The models of one layer, and of one that Automatic fills what it says of them. */
 interface Written {
@@ -180,11 +185,20 @@ export class Resolver {
     return [...own, ...some];
   }
 
-  /** Each with its sign-in, in the order in which they are asked. */
+  /** Each with its sign-in, in the order in which they are asked, and the accounts that stand around it. */
   #written(
+    r: Reader,
+    l: Layer,
+    o: { policy: ContextPolicy; w: Where; profiles: ProfileState[] },
+  ): ModelRef[] {
+    const own = this.#inOrder(l.choice, o.policy, o.profiles, readBounds(r).switching === 'automatic');
+    return this.#o.pool.lined(r, own, o.policy, pickedAt(r, l, o.w));
+  }
+  #inOrder(
     { refs, mode, headroomPct }: Selection,
     policy: ContextPolicy,
     profiles: ProfileState[],
+    switches: boolean,
   ): ModelRef[] {
     const control = this.#o.control();
     if (control === null) return [...refs];
@@ -214,6 +228,7 @@ export class Resolver {
         };
       }),
       headroomPct,
+      switches,
     );
   }
 
@@ -266,14 +281,14 @@ export class Resolver {
     const isAutomatic = first.choice.mode === 'automatic';
     const head: Written | null = isAutomatic
       ? this.#automatic(r, role, w)
-      : { refs: this.#written(first.choice, policy, profiles) };
+      : { refs: this.#written(r, first, { policy, w, profiles }) };
     if (head === null) return this.#noneLeft(first, what);
     const { refs: chosen, by } = head;
     // Behind Automatic nobody stands: it has looked at all that there is. Behind a choice it fills what is left to it.
     const wider = (isAutomatic ? [] : layers.slice(1)).map((l) =>
       l.choice.mode === 'automatic'
         ? (this.#automatic(r, role, w, chosen[0])?.refs ?? [])
-        : this.#written(l.choice, policy, profiles),
+        : this.#written(r, l, { policy, w, profiles }),
     );
     const chain = unique([...chosen, ...wider.flat()]);
     const choices: Choice[] = control?.choices(chain, policy) ?? chain.map((ref) => ({ ref }));
@@ -294,11 +309,16 @@ export class Resolver {
         return { ...said, outcome: 'not_allowed', why: `This space may use none of the models for ${what}.` };
       const until = Math.min(...skipped.flatMap((s) => s.until ?? []));
       const back = skipped.find((s) => s.until === until);
+      // Several accounts of one company, all of them full: that is one reason, and not as many as there are accounts.
+      const all = new Set(skipped.map((s) => s.ref.profile)).size > 1 ? this.#o.pool.held(r, skipped) : null;
+      if (all !== null) return { ...said, outcome: 'exhausted', why: all.message };
+      const other = this.#o.pool.instead(r, skipped, policy);
+      const offer = other === null ? '' : ` ${other} still has room: put it first under your models.`;
       const one = isPolicy ? unsaid : skipped[0];
       const reason = one === undefined ? '' : ` ${nameOf(one.ref, names)} ${reasonOf(one)}.`;
       return {
         ...{ ...said, outcome: 'exhausted' },
-        why: `No model can be used for ${what} now.${reason}${back === undefined ? '' : ` ${this.#backAt(r, nameOf(back.ref, names), until)}`}`,
+        why: `No model can be used for ${what} now.${reason}${back === undefined ? '' : ` ${this.#backAt(r, nameOf(back.ref, names), until)}`}${offer}`,
       };
     }
     const [wanted = now] = chosen;

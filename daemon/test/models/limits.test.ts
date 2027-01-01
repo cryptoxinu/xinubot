@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelRef } from '../../src/models/types.ts';
-import { type SwitchEnd, switchPolicy } from '../../src/models/switch-policy.ts';
+import { type SwitchEnd, switchMode, switchPolicy } from '../../src/models/switch-policy.ts';
 import { errorOf, refOf, textOf } from '../support/model-lab.ts';
+import { tempStore } from '../support/temp-store.ts';
 import { ONE, TWO, fails, says, settings, twoProviders } from '../support/two-providers.ts';
 
 const at = (ref: ModelRef, profile: string): ModelRef => ({ ...ref, profile });
 const key = (provider: string, allowance: string | null = null): SwitchEnd => ({
   ...{ provider, allowance, kind: 'endpoint' },
 });
-const plan = (provider: string, allowance: string | null = null): SwitchEnd => ({
-  ...{ provider, allowance, kind: 'plan_login', runtime: 'claude' },
-});
+const plan = (
+  provider: string,
+  allowance: string | null = null,
+  runtime: NonNullable<SwitchEnd['runtime']> = 'claude',
+): SwitchEnd => ({ ...{ provider, allowance, kind: 'plan_login', runtime } });
+const as = (end: SwitchEnd, account: string): SwitchEnd => ({ ...end, account });
 
 test('limits.table: what R-148 says of each hop, at a limit and when the vendor is out', () => {
   const rows: [string, SwitchEnd, SwitchEnd, string, string][] = [
@@ -29,7 +33,46 @@ test('limits.table: what R-148 says of each hop, at a limit and when the vendor 
   for (const [name, from, to, limit, out] of rows) {
     assert.equal(switchPolicy(from, to, 'limit').policy, limit, name);
     assert.equal(switchPolicy(from, to, 'unavailable').policy, out, name);
+    // Manual is what stands when the owner has said nothing.
+    assert.deepEqual(switchPolicy(from, to, 'limit', 'manual'), switchPolicy(from, to, 'limit'), name);
+    assert.deepEqual(switchPolicy(from, to, 'unavailable', 'manual'), switchPolicy(from, to, 'unavailable'));
   }
+});
+
+test('limits.automatic: the word of the owner opens the way between two accounts of Claude or of ChatGPT, and no other', () => {
+  const [codex, google] = [
+    (slug: string) => plan(slug, null, 'codex'),
+    (slug: string) => plan(slug, null, 'antigravity'),
+  ];
+  const rows: [string, SwitchEnd, SwitchEnd, string, string][] = [
+    ['two Claude plans', plan('a'), plan('b'), 'automatic', 'automatic'],
+    ['two ChatGPT plans', codex('a'), codex('b'), 'automatic', 'automatic'],
+    ['two of two logins', as(plan('a'), 'x'), as(plan('b'), 'y'), 'automatic', 'automatic'],
+    ['one login twice', as(plan('a'), 'x'), as(plan('b'), 'x'), 'not_allowed', 'automatic'],
+    ['one named limit', plan('a', 'mine'), plan('b', 'mine'), 'not_allowed', 'automatic'],
+    ['two Google plans (R-714)', google('a'), google('b'), 'not_allowed', 'one_tap'],
+    ['two keys, nothing said of their limits', key('one'), key('one'), 'not_allowed', 'automatic'],
+    ['two keys of one limit', key('one', 'team'), key('one', 'team'), 'not_allowed', 'automatic'],
+  ];
+  for (const [name, from, to, limit, out] of rows) {
+    assert.equal(switchPolicy(from, to, 'limit', 'automatic').policy, limit, name);
+    assert.equal(switchPolicy(from, to, 'unavailable', 'automatic').policy, out, name);
+  }
+});
+
+test('limits.setting: Manual until the owner chooses, and after an update too', (t) => {
+  const s = tempStore(t);
+  const mode = (): string => s.store.readTx(switchMode);
+  assert.equal(mode(), 'manual', 'nobody has said anything');
+  const put = (sql: string): void => s.store.tx((tx) => void tx.prepare(sql).run());
+  // As a daemon before this one has written it.
+  put(
+    "INSERT INTO model_bounds (id, families_off, changes, created_at, updated_at) VALUES (1, '[]', '[]', 0, 0)",
+  );
+  assert.equal(mode(), 'manual');
+  put("UPDATE model_bounds SET switching = 'automatic'");
+  assert.equal(mode(), 'automatic');
+  assert.throws(() => put("UPDATE model_bounds SET switching = 'always'"), /CHECK/);
 });
 
 for (const code of ['provider_quota', 'provider_capacity'] as const)
