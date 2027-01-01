@@ -94,6 +94,8 @@ public final class Client {
   @ObservationIgnored private var leftAt: Date?
   /// Rises whenever the app goes out of hand, so that a face from before that opens nothing after it.
   @ObservationIgnored private var partings = 0
+  /// Rises whenever the app closes, also while it is closed already: then it may be on its way to be open.
+  @ObservationIgnored private var closings = 0
   /// Ends when nobody touched the app for the time in `locks`.
   @ObservationIgnored private var idling: Task<Void, Never>?
   /// Something of the windows can be seen.
@@ -194,7 +196,7 @@ public final class Client {
     }
     // It was locked again while it asked, so this answer opens nothing.
     guard parting == partings else { return }
-    await unlocked()
+    await unlocked(since: parting)
   }
 
   /// Takes the cover off an app that was held during a call. It asks for what opens a locked one, and until then the sync
@@ -210,7 +212,7 @@ public final class Client {
     }
     guard parting == partings else { return }
     // The call was over meanwhile, and the app closed with it.
-    if case .locked = phase { return await unlocked() }
+    if case .locked = phase { return await unlocked(since: parting) }
     guard isHeld, case .open(let workspace) = phase else { return }
     mustAsk = false
     await workspace.resumeSync()
@@ -244,14 +246,15 @@ public final class Client {
     asking = true
     hasAsked = true
     defer { asking = false }
-    await unlocked()
-    return .open
+    await unlocked(since: parting)
+    if case .open = phase { return .open }
+    return .failed
   }
 
   private static let pinReach: Duration = .seconds(10)
 
-  private func unlocked() async {
-    do { try await openWorkspace() } catch {
+  private func unlocked(since parting: Int) async {
+    do { try await openWorkspace(since: parting) } catch {
       if case .locked = phase { phase = .broken }
     }
   }
@@ -276,27 +279,65 @@ public final class Client {
     return await platform.session.authenticateOwner(reason: "Open Xinu Bot")
   }
 
-  private func openWorkspace(former: DeviceId? = nil) async throws {
-    try await alone { try await self.openNow(former: former) }
+  /// Opening takes a moment, and the app can be locked in it. Then nothing is shown, whatever was open by then is closed
+  /// again, and whoever comes back is asked anew. `parting`: when the owner was asked, or paired this device.
+  private func openWorkspace(former: DeviceId? = nil, since parting: Int) async throws {
+    let closing = closings
+    let isLate: @MainActor () -> Bool = { parting != self.partings || closing != self.closings }
+    try await alone {
+      do { try await self.openNow(former: former, isLate: isLate) } catch {
+        guard isLate() else { throw error }
+        self.staysClosed()
+      }
+    }
   }
 
-  private func openNow(former: DeviceId?) async throws {
+  /// It was locked before anything of it was shown.
+  private func staysClosed() {
+    // One that rests behind the lock still needs it.
+    if resting == nil { platform.mirror.lock() }
+    switch phase {
+    case .removing, .notRemoved: return
+    default: break
+    }
+    guard (try? identities.identity())?.isBound == true else { return }
+    phase = .locked
+    (hasAsked, mustAsk) = (false, false)
+    listen()
+  }
+
+  private func openNow(former: DeviceId?, isLate: @escaping @MainActor () -> Bool) async throws {
+    // After each step that waited: what was true before it may not be any more.
+    func goesOn() throws { if isLate() { throw CancellationError() } }
     if let workspace = resting {
+      try goesOn()
       resting = nil
       show(workspace)
       // It may wait a while before its next try to reach the Mac.
       if !workspace.link.isLive { await workspace.retry() }
+      // Whoever locks it from here on closes it too.
+      guard isShown(workspace) else { return }
       await workspace.resumeSync()
+      guard isShown(workspace) else { return }
       await workspace.lockOpened()
+      guard isShown(workspace) else { return }
       return await workspace.touched()
     }
     let record = try identities.load()
     guard let identity = record?.identity, identity.isBound else { throw KeyVaultError.noKeys }
     let transport = way(of: identity)
     let store = try store(of: identity, record)
-    try await store.speak(as: identity.deviceId, former: former, at: now().millis)
-    await takeFromShelf(into: store, of: identity)
-    try await store.dropOldMirror(at: now().millis)
+    do {
+      try await store.speak(as: identity.deviceId, former: former, at: now().millis)
+      try goesOn()
+      await takeFromShelf(into: store, of: identity)
+      try goesOn()
+      try await store.dropOldMirror(at: now().millis)
+      try goesOn()
+    } catch {
+      try? store.close()
+      throw error
+    }
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
       transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
@@ -314,7 +355,12 @@ public final class Client {
     show(workspace)
     listen()
     await workspace.lockOpened()
+    guard isShown(workspace) else { return }
     await workspace.open()
+  }
+
+  private func isShown(_ workspace: Workspace) -> Bool {
+    if case .open(let present) = phase { present === workspace } else { false }
   }
 
   private func show(_ workspace: Workspace) {
@@ -697,6 +743,8 @@ public final class Client {
   }
 
   private func closeWorkspace() async {
+    // One that is still being opened is not shown any more.
+    closings += 1
     guard case .open(let workspace) = phase else { return }
     leaving?.cancel()
     phase = .locked
@@ -1125,6 +1173,7 @@ public final class Client {
 
   /// The identity counts already. What is left can be done again at the next start.
   private func begin(_ identity: Identity, former: DeviceId?) async {
+    let parting = partings
     (wasRevoked, isLeaving) = (false, false)
     lock.close()
     lock.heard(identity.lock)
@@ -1132,7 +1181,7 @@ public final class Client {
     try? platform.keys.destroy(allBut: identity.allKeys)
     await closeTryOut()
     if case .open(let workspace) = phase { await workspace.close() }
-    do { try await openWorkspace(former: former) } catch {
+    do { try await openWorkspace(former: former, since: parting) } catch {
       if isPresent(identity.keys) { phase = .broken }
     }
   }

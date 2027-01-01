@@ -59,8 +59,12 @@
       phone.asked.append(asked)
       guard !phone.isSlow else { return true }
       switch asked {
-      case .take: (call.live?.owner, call.live?.by) = (.called, .phone)
-      case .handBack: (call.live?.owner, call.live?.by) = (nil, nil)
+      case .take:
+        call.live?.owner = .called
+        call.live?.by = .phone
+      case .handBack:
+        call.live?.owner = nil
+        call.live?.by = nil
       default: return true
       }
       update(card.id) { [call] in $0.body = .call(call) }

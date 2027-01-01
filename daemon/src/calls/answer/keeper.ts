@@ -43,7 +43,10 @@ const NOT_MOVED =
   'You cannot find or move that appointment. Say that you will get back to them about it, and put it under "left".';
 /** It goes by what was said in this call alone, so it tells nothing of the calendar. */
 const NOT_SAID =
-  'They have not said themselves, in this call, their whole name, and in one sentence the day and the time at which that appointment is now, with morning, afternoon or evening. Ask them for what is missing and name none of it yourself, or say that you will get back to them.';
+  'They have not said themselves, in this call, their whole name, and in one sentence when that appointment is now, such as “My appointment is on”, the day and the time with morning, afternoon or evening. The time at which they want it does not count. Ask them for what is missing and name none of it yourself, or say that you will get back to them.';
+/** Two weeks can have the same weekday and hour for them, and a guess moves the wrong one. */
+const WHICH_DAY =
+  'The day that they have named can be one of two. Ask them for its date, as “January 5”, and name none yourself. They have to say it again in one sentence, with the time.';
 const NOT_MADE =
   'That time is not free any more. Offer another one from the list, or say that you will get back to them.';
 const FAILED =
@@ -242,15 +245,23 @@ export class Keeper {
     const now = this.#p.clock.now();
     if (from === null || from < now) return not(NOT_MOVED);
     const said = this.#p.store().readTx((r) => saidByThem(r, call.id));
-    if (!namesThemself(said, who) || !namesTime(said, { at: from, zone: times.zone, now }))
-      return not(NOT_SAID);
+    const others = namesThemself(said, who) ? namesTime(said, { at: from, zone: times.zone, now }) : null;
+    if (others === null) return not(NOT_SAID);
     const { calendar, account } = at;
-    const found = await calendar
-      .list(account, { start: from, end: from + 60_000 }, { whose: 'own', signal })
-      .catch(() => null);
-    const mine = (found?.events ?? []).filter((e) => e.startUtc === from && isTheirs(e, who));
+    const theirsAt = async (start: number): Promise<CalendarEvent[] | null> => {
+      const found = await calendar
+        .list(account, { start, end: start + 60_000 }, { whose: 'own', signal })
+        .catch(() => null);
+      return found?.events.filter((e) => e.startUtc === start && isTheirs(e, who)) ?? null;
+    };
+    const mine = (await theirsAt(from)) ?? [];
     const [event] = mine;
     if (event === undefined || mine.length > 1 || !isAlone(event)) return not(NOT_MOVED);
+    for (const other of others) {
+      const there = await theirsAt(other);
+      if (there === null) return not(NOT_MOVED);
+      if (there.length > 0) return not(WHICH_DAY);
+    }
     if (slot === undefined) return not(NO_SLOT);
     const own = { start: event.startUtc, end: event.endUtc };
     // It stays as long as it was, which can be longer than the time that was offered.

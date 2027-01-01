@@ -121,7 +121,7 @@ test('caller.each_set: one appointment that was moved does not let the next one 
     thought.not === undefined
       ? { say: "Your cleaning, it's moved too." }
       : { say: 'Which time would suit you for that one?' };
-  x.line.they(`And my cleaning on ${weekday(3)} at two in the afternoon?`);
+  x.line.they(`And my cleaning is on ${weekday(3)} at two in the afternoon. Can we move it too?`);
   await until('it asks', () => saidOf(/Which time would suit you/).length === 1);
   assert.ok(x.line.thoughts.slice(before).some((thought) => /Nothing is booked/.test(thought.not ?? '')));
 
@@ -163,6 +163,77 @@ test('caller.taken_back: once the owner has taken an appointment back, nobody te
   await until('it is not said any more', () => has(/I have no news of it/));
   assert.match(x.line.thoughts.at(-1)?.not ?? '', /Nothing is booked/);
   assert.equal(x.line.now().said.filter((s) => /booked/.test(s)).length, 1);
+});
+
+const VISIT = { say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 } };
+const LATER = "I'll get back to you about that.";
+for (const how of ['set', 'repeated'] as const)
+  test(`caller.undone_waiting: words that it stands wait for the line, and go nowhere once it is taken back (${how})`, async (t) => {
+    const x = await desk(t);
+    await x.answers();
+    x.line.thinks = () => ({});
+    await x.rings();
+    const [first = ''] = await x.free();
+    const has = (words: RegExp): boolean => x.line.now().said.some((s) => words.test(s));
+    const asksFor = (): void => {
+      x.line.thinks = () => VISIT;
+      x.line.they('The first one, please.');
+    };
+    if (how === 'repeated') {
+      asksFor();
+      await until('it is set', () => has(/That's set/));
+    }
+    const before = x.line.now().said.filter((s) => s.includes(first)).length;
+    x.line.isSlow = true;
+    x.line.thinks = () => ({ say: 'Parking is free.' });
+    x.line.they('Is there parking?');
+    await until('it speaks', () => has(/Parking is free/));
+    // The order to be silent hangs, so whatever comes after it has to wait.
+    let goOn = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      goOn = resolve;
+    });
+    x.line.before = (q) => (q === 'hush' ? held : undefined);
+    if (how === 'set') asksFor();
+    else {
+      x.line.thinks = () => ({ say: `You're booked for ${first}.` });
+      x.line.they('When was that again?');
+    }
+    const words = how === 'set' ? "That's set" : "You're booked for";
+    const lines = (): string[] => x.d.rows('SELECT text FROM call_lines_now').map((r) => String(r['text']));
+    await until('it waits', () => lines().some((l) => l.includes(words)));
+    await x.answer(x.card(), { kind: 'undo', promise: x.now().promises?.[0]?.id ?? '' });
+    goOn();
+    await until('they hear something else', () => has(/get back to you/));
+    assert.equal(x.line.now().said.at(-1), `${LATER} Is there anything else?`);
+    assert.equal(x.line.now().said.filter((s) => s.includes(first)).length, before);
+    assert.ok(!lines().some((l) => l.includes(words)), 'nor is it written that it was said');
+    assert.ok(promises(x).some((p) => p['kind'] === 'call_back' && p['state'] === 'open'));
+  });
+
+test('caller.undone_speaking: whoever hears just now that it is set is told otherwise, and the call ends as it was to', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  x.line.isSlow = true;
+  x.line.thinks = () => ({ ...VISIT, ends: true });
+  x.line.they('The first one, please.');
+  await until('it is being said', () => x.line.now().said.some((s) => /That's set/.test(s)));
+  const { hushed } = x.line.now();
+  await x.answer(x.card(), { kind: 'undo', promise: x.now().promises?.[0]?.id ?? '' });
+  await until('they hear something else', () => x.line.now().said.at(-1) === `${LATER} Thank you, goodbye.`);
+  assert.ok(x.line.now().hushed > hushed, 'the words before it were cut off');
+  await until('it is taken back', () => x.now().promises?.[0]?.state === 'undone');
+  x.line.spoken();
+  const body = await x.over();
+  assert.equal(x.line.now().said.filter((s) => /That's set/.test(s)).length, 1);
+  assert.deepEqual(
+    promises(x).map((p) => p['kind']),
+    ['appointment', 'call_back'],
+  );
+  assert.equal(body.promises?.[0]?.state, 'undone');
 });
 
 test('caller.two_at_once: two callers want the same time, and one of them has it', async (t) => {

@@ -8,7 +8,7 @@ import * as hears from './hears.ts';
 import { type TalkRow, findTalk, linesAfter, putLine, setTalk } from './lines.ts';
 import type { Live } from './live.ts';
 import { type Became, type Promised, type Reply, type Stands, readReply } from './reply.ts';
-import { type Signed, agreedIn, forbids, owedIn } from './says.ts';
+import { type Signed, agreedIn, claimsSet, forbids, owedIn } from './says.ts';
 import * as words from './words.ts';
 
 /** So long the other side is asked to wait for the owner (R-697). */
@@ -131,6 +131,10 @@ export class Talk {
    * for, until that one is written down too, and once the owner has taken it back.
    */
   #stands: Stands | null = null;
+  /** By the line that says it: what stood when it was put into words, and what is left of these words without it. */
+  readonly #leans = new Map<string, { on: string; rest: string; isNotes: boolean }>();
+  /** Lines that say of something that it stands, and it was taken back. None of them goes out any more. */
+  readonly #void = new Set<string>();
   /** So many appointments were to be made or moved. */
   #asksOfSet = 0;
   #keeping: Promise<void> = Promise.resolve();
@@ -247,13 +251,31 @@ export class Talk {
 
   // -- What the owner does
 
-  /** The owner has taken back the appointment at this time, so from now on nothing says that it stands. */
+  /**
+   * The owner has taken back the appointment at this time, so from now on nothing says that it stands: no words that are
+   * thought of later, none that wait for the line, and none that are being spoken.
+   */
   takenBack(when: string): void {
     if (this.#stands?.says.includes(when) === true) this.#stands = null;
     if (this.#untold?.says.includes(when) === true) this.#untold = null;
     // Words that they talk into now are not said once more either.
     for (const [key, { agreed, doubts, again }] of this.#sets)
       if (again?.includes(when) === true) this.#sets.set(key, { agreed, doubts });
+    this.#whispers = this.#whispers.filter((w) => !w.includes(when));
+    // At once, and not after what is in the queue: the line may be about to get them.
+    for (const [key, { on }] of this.#leans) if (on.includes(when)) this.#void.add(key);
+    this.#do(() => {
+      const speaking = this.#speaking;
+      if (speaking === null || !this.#void.has(speaking.key)) return;
+      const { rest, isNotes } = this.#leans.get(speaking.key) ?? { rest: '', isNotes: false };
+      this.#hush();
+      // The call may have been about to end with these words.
+      this.#isEnding = false;
+      this.#owesNotes ||= isNotes;
+      // They have asked for it, and have not heard to the end what became of it.
+      this.#owes('call_back');
+      this.#say(`${words.LATER} ${rest}`, { ends: speaking.ends });
+    });
   }
   /** For the bot alone. It widens nothing: what may be said and agreed to is held by code. */
   whisper(text: string): void {
@@ -818,9 +840,16 @@ export class Talk {
         doubts: [...(untold?.sets.doubts ?? []), ...(o.sets?.doubts ?? [])],
         ...(untold === null ? {} : { again: untold.says }),
       });
+    const ends = o.ends === true;
+    const repeated = this.#stands !== null && claimsSet(text) ? this.#stands.says : null;
+    if (untold !== null || repeated !== null)
+      this.#leans.set(key, {
+        ...{ on: [untold?.says, repeated].join(' '), isNotes },
+        rest: repeated === null ? text : ends ? words.GOODBYE : words.ANYTHING,
+      });
     this.#clear('silence');
-    this.#speaking = { key, ends: o.ends === true };
-    this.#isEnding = o.ends === true;
+    this.#speaking = { key, ends };
+    this.#isEnding = ends;
     if (o.goesOn !== true) {
       this.#heard = [];
       this.#fillers = 0;
@@ -828,7 +857,10 @@ export class Talk {
     }
     this.#write(key, 'bot', said, 'hearing');
     this.#send(
-      () => this.#phone.line.say(this.#o.serviceId, { key, text: said }),
+      async () => {
+        if (this.#void.has(key)) this.#unsaid(key);
+        else await this.#phone.line.say(this.#o.serviceId, { key, text: said });
+      },
       () =>
         this.#do(() => {
           this.#wasHeard(key, true);
@@ -838,6 +870,14 @@ export class Talk {
     );
     // The word that it was spoken can get lost. Nobody waits for that, and nobody says that it was heard.
     this.#timer('spoken', SPOKEN_MS, () => this.#speaking?.key === key && this.#spoken(key, false, false));
+  }
+
+  /** Taken back while it waited for its turn. Nobody has heard a word of it, so none stands in what was said. */
+  #unsaid(key: string): void {
+    this.#write(key, 'bot', '…', 'cut');
+    const sets = this.#sets.get(key);
+    this.#sets.delete(key);
+    this.#settle([], [], sets?.doubts ?? []);
   }
 
   // -- The owner on the line

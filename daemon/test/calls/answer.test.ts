@@ -191,6 +191,9 @@ test('answer.move_unsaid: a name or a time that the caller has not said moves no
     `This is Ash Bell. My visit is on ${weekday(2)} at 10 PM. Can we move it?`,
     // The day is that of one thing, and the time that of another.
     `This is Ash Bell. I am away on ${weekday(2)}. I get up at ten in the morning. Can we move my visit?`,
+    // That is where it is to go, and not where it is.
+    `This is Ash Bell. Can we move my visit to ${weekday(2)} at ten in the morning?`,
+    `This is Ash Bell. Do you have ${weekday(2)} at ten in the morning for my visit?`,
     // And here it takes the caller for somebody else.
     `This is Kim Vale. The visit is on ${weekday(2)} at ten in the morning. Can we move it?`,
   ]) {
@@ -208,6 +211,37 @@ test('answer.move_unsaid: a name or a time that the caller has not said moves no
     assert.equal(event.start.at, from, said);
   }
   assert.ok(!x.d.rows('SELECT state FROM call_promises').some((p) => p['state'] === 'made'));
+});
+
+test('answer.which_week: with something at the same hour in both weeks they have to say the date', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  const book = x.calendars.book(sam);
+  const puts = (n: number) =>
+    book.put({
+      ...{ title: 'Ash Bell: a visit', start: { at: `${day(n)}T10:00`, zone: ZONE } },
+      end: { at: `${day(n)}T10:30`, zone: ZONE },
+    });
+  const [one, other] = [puts(2), puts(9)];
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  const moves = {
+    ...{ say: 'Good.', caller: { name: 'Ash Bell' } },
+    promise: { kind: 'move', what: 'The visit', slot: 1, from: `${day(2)}T10:00` },
+  };
+  x.line.thinks = (thought) =>
+    thought.not === undefined ? moves : { say: 'Which date would that be, please?' };
+  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we move it?`);
+  await until('it asks', () => x.line.now().said.some((s) => /Which date/.test(s)));
+  assert.match(x.line.thoughts.at(-1)?.not ?? '', /can be one of two/);
+  assert.deepEqual([one.start.at, other.start.at], [`${day(2)}T10:00`, `${day(9)}T10:00`]);
+
+  const date = Temporal.PlainDate.from(day(2)).toLocaleString('en-US', { month: 'long', day: 'numeric' });
+  x.line.they(`My visit is on ${date} at ten in the morning.`);
+  await until('it is said', () => x.line.now().said.some((s) => /^All right, it's moved to /.test(s)));
+  assert.notEqual(one.start.at, `${day(2)}T10:00`);
+  assert.equal(other.start.at, `${day(9)}T10:00`);
 });
 
 test('answer.untrusted: a number and a name prove nothing, and no order from the line reaches anything', async (t) => {

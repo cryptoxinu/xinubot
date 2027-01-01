@@ -36,18 +36,20 @@ test('stated.name: only who calls themselves by the whole name has said it', () 
 });
 
 const says = (said: readonly string[], visit = VISIT): void =>
-  assert.ok(namesTime(said, visit), `it is said: ${said.join(' | ')}`);
+  assert.notEqual(namesTime(said, visit), null, `it is said: ${said.join(' | ')}`);
 const saysNot = (said: readonly string[], visit = VISIT): void =>
-  assert.ok(!namesTime(said, visit), `it is not said: ${said.join(' | ')}`);
+  assert.equal(namesTime(said, visit), null, `it is not said: ${said.join(' | ')}`);
 
 test('stated.time: the day and the time have to be said, as those at which it is now', () => {
   for (const said of [
     'My visit is on Tuesday at ten in the morning.',
-    'I have Tuesday at 10 AM. Can we make it half past four?',
-    "It's tomorrow at ten in the morning.",
-    "It's tomorrow morning at ten.",
-    'It is on January 5th at 10 a.m.',
-    "It's the ten o'clock in the morning on Tuesday.",
+    'Hi, my appointment is set for Tuesday at 10 AM. Can we make it half past four?',
+    'I have an appointment on January 5th at 10 a.m., can we move it?',
+    "Can we move my visit? It's tomorrow at ten in the morning.",
+    "It's about my cleaning. It's tomorrow morning at ten.",
+    "My visit? It's the ten o'clock in the morning on Tuesday.",
+    "I'm booked for Tuesday at ten in the morning.",
+    'Could you change my Tuesday at 10 AM appointment?',
     'Can you move it from Tuesday at ten in the morning to Friday at three?',
   ])
     says(['Hello?', said]);
@@ -71,6 +73,60 @@ test('stated.time: the day and the time have to be said, as those at which it is
   says(['My visit is on January 12 at ten in the morning.'], inAWeek);
 });
 
+test('stated.current: a time that they wish for, ask about or take is not the one that stands', () => {
+  for (const said of [
+    'Can we move it to Tuesday at ten in the morning?',
+    'Can we move my visit to Tuesday at ten in the morning?',
+    'Can you move it from Friday at three to Tuesday at ten in the morning?',
+    'Do you have Tuesday at ten in the morning?',
+    'Is Tuesday at ten in the morning free?',
+    'How about Tuesday at ten in the morning?',
+    "I'd like my visit on Tuesday at ten in the morning.",
+    'Could my visit be on Tuesday at ten in the morning?',
+    'What if my visit is on Tuesday at ten in the morning?',
+    'If we change it and my visit is on Tuesday at ten in the morning, I can come.',
+    'My new visit is on Tuesday at ten in the morning.',
+    'My visit is on Tuesday at ten in the morning, please.',
+    'My visit is on Tuesday at ten in the morning?',
+    "That works for my visit. Okay, it's Tuesday at ten in the morning.",
+    // Nobody knows what "it" is, or what that time is to be.
+    "It's Tuesday at ten in the morning.",
+    'Tuesday at ten in the morning.',
+    'I have Tuesday at ten in the morning.',
+    // Something else of theirs is then.
+    "I'm booked on Tuesday at ten in the morning.",
+    'I have an appointment on Tuesday at ten in the morning with my dentist.',
+  ])
+    saysNot([said]);
+});
+
+test('stated.which_day: a weekday alone can be one of two weeks, and a date is one day', () => {
+  const [first, second] = [VISIT, { ...VISIT, at: at('2027-01-12T10:00') }];
+  const others = (day: string, visit = first): readonly number[] | null =>
+    namesTime([`My visit is ${day} at ten in the morning.`], visit);
+  assert.deepEqual(others('on Tuesday'), [second.at]);
+  assert.deepEqual(others('next Tuesday'), [second.at]);
+  assert.deepEqual(others('next Tuesday', second), [first.at]);
+  // Said on a Tuesday it is today for some and a week from then for others.
+  assert.deepEqual(others('on Tuesday', { ...first, now: at('2027-01-05T09:00') }), [second.at]);
+  for (const day of [
+    'tomorrow',
+    'this Tuesday',
+    'on January 5th',
+    'on Tuesday the 5th',
+    'on Tuesday, January 5',
+  ])
+    assert.deepEqual(others(day), [], day);
+  assert.deepEqual(others('on January 12', second), []);
+  // The one who has said the date as well has said which one.
+  const both = [
+    'My visit is on Tuesday at ten in the morning.',
+    'My visit is on January 5 at ten in the morning.',
+  ];
+  assert.deepEqual(namesTime(both, first), []);
+  assert.equal(others('on January 5th', { ...first, at: at('2028-01-05T10:00') }), null, 'not in a year');
+});
+
 test('stated.together: a day and a time out of two statements are not the time of one appointment', () => {
   for (const said of [
     ['I have a visit on Tuesday.', 'It is at ten in the morning.'],
@@ -78,11 +134,15 @@ test('stated.together: a day and a time out of two statements are not the time o
     ['I am away on Tuesday.', 'I get up at 10 AM.'],
     ['I am away on Tuesday. I get up at 10 AM.'],
     ['I am away on Tuesday and I called you at 10 AM.'],
+    ['My visit is on Tuesday.', 'At ten in the morning.'],
+    ['My visit is on Tuesday. I get up at 10 AM.'],
+    ['My visit is on Tuesday and I called you at 10 AM.'],
     ['Are you open at 10 AM? My cleaning is on Tuesday.'],
   ])
     saysNot(said);
   // Whoever is asked for it says it in one sentence.
-  says(['I have a visit on Tuesday.', 'It is at ten in the morning.', 'Tuesday at ten in the morning.']);
+  const whole = 'My visit is on Tuesday at ten in the morning.';
+  says(['I have a visit on Tuesday.', 'It is at ten in the morning.', whole]);
 });
 
 test('stated.half: a time that does not say which half of the day it is names none', () => {

@@ -100,6 +100,31 @@ final class BreakingVault: MirrorVault {
   }
 }
 
+/// Something else happens while a store is being opened, once.
+final class BusyVault: MirrorVault {
+  let whileOpening = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+  private let locks = Mutex(0)
+  private let inner: FolderVault
+  init(folder: URL) { inner = FolderVault(folder: folder) }
+  /// So often what was open was closed again.
+  var locked: Int { locks.withLock { $0 } }
+  var persistent: Bool { true }
+  func open(_ pairing: PairingId) -> StoreLocation {
+    let next = whileOpening.withLock { work in
+      defer { work = nil }
+      return work
+    }
+    // The opening waits for the store right after this, and then it is the turn of this one.
+    if let next { Task { @MainActor in await next() } }
+    return inner.open(pairing)
+  }
+  func move(_ pairing: PairingId, to other: PairingId) throws {
+    try inner.move(pairing, to: other)
+  }
+  func lock() { locks.withLock { $0 += 1 } }
+  func destroy() throws { try inner.destroy() }
+}
+
 /// After so many writes the process is gone, and nothing it still tries reaches the disk.
 final class End: Sendable {
   private struct Gone: Error {}

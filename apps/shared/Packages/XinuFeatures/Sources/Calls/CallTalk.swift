@@ -3,6 +3,7 @@ import Observation
 import XinuCards
 import XinuProtocol
 import XinuSpeech
+import XinuStore
 import XinuSync
 
 /// One call in front of the owner: what is said in it, and their own place on the line. It lives as long as the app is

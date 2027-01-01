@@ -36,6 +36,22 @@ private func newClient(
     return (client, try #require(client.pairing))
   }
 
+  /// The pairing counts, and its first opening is too late.
+  @Test func aPhoneThatIsLockedAtTheEndOfItsPairingStaysLocked() async throws {
+    let mirror = BusyVault(folder: Opened.folder())
+    let client = newClient(daemon, vault: vault, identities: identities, mirror: mirror)
+    await client.start()
+    client.beginPairing(.first)
+    let pairing = try #require(client.pairing)
+    await pairing.scanned(daemon.qr, deviceName: "Test phone")
+    mirror.whileOpening.withLock { $0 = { await client.take(.locked) } }
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+    #expect(client.isLocked)
+    await client.unlock()
+    try await opened(client).close()
+  }
+
   @Test func noKeyCountsBeforeBothAnswers() async throws {
     await daemon.turn { $0.macSaysYes = nil }
     let (client, pairing) = try await pairing()

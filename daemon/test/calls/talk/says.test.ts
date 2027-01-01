@@ -134,6 +134,50 @@ test('says.unkept: to a caller nothing stands before it is written down', () => 
   may("I'll call you back at five.", caller, promise('Call back at five'));
 });
 
+test('says.any_words: however it is put, nothing was done before it stands, and a time is only offered', () => {
+  const caller: Partial<Judge> = { way: 'in', signed: null };
+  for (const say of [
+    "I've switched it for you.",
+    'I went ahead and changed your visit.',
+    "I've put you in.",
+    "It's been changed.",
+    "That's taken care of.",
+    "That's all sorted now.",
+    "You're good to go.",
+    'Done.',
+    'Okay, done!',
+    "I'll move it for you.",
+    'Let me change that for you.',
+    "I've shifted it, anything else?",
+    'Looking forward to seeing you.',
+    'Your new time is Tuesday at ten.',
+    "It's on Tuesday at ten now.",
+    "It's Tuesday at 10 a.m. Is there anything else?",
+    'Tuesday at ten it is.',
+    'Tuesday at ten works.',
+    'We have you at ten on Tuesday.',
+    'You can come on Tuesday at ten.',
+    'I can confirm Tuesday at ten.',
+  ]) {
+    mayNot(say, /Nothing is booked/, caller);
+    mayNot(say, /Nothing is booked/, caller, { promise: { kind: 'message', what: 'Tuesday at ten' } });
+  }
+  for (const say of [
+    'I have Tuesday at ten or Thursday at two.',
+    'I could offer you Tuesday at ten.',
+    'Tuesday at ten is not free.',
+    'Is your visit on Tuesday at ten?',
+    'Which day and time is your visit now?',
+    'Should I ask about Tuesday at ten?',
+    'Nothing is changed yet.',
+    'Thank you for calling today.',
+    "I've noted that, thank you.",
+    'I missed that. Could you say it again?',
+    "I'll pass that on today.",
+  ])
+    may(say, caller);
+});
+
 const MOVED = { as: 'moved', says: "All right, it's moved to Tuesday, January 5 at 10:30\u202fAM." } as const;
 test('says.stands: only the day and the time that were written down last are spoken of as set', () => {
   const caller: Partial<Judge> = { way: 'in', signed: null, stands: MOVED };
@@ -142,6 +186,8 @@ test('says.stands: only the day and the time that were written down last are spo
     "You're all set for Tuesday, January 5th at 10:30 AM.",
     "I've moved it to January 5 at 10:30.",
     'Your booking is moved to Tuesday at half past ten.',
+    "I've switched it to Tuesday at half past ten.",
+    "It's on Tuesday at half past ten now.",
   ])
     may(say, caller);
   for (const say of [
@@ -157,6 +203,9 @@ test('says.stands: only the day and the time that were written down last are spo
     "It's moved to next Tuesday at 10:30.",
     "It's moved to Tuesday at 10:30, and your cleaning on Thursday at two.",
     "It's moved to Tuesday at 10:30, and your cleaning, it's moved too.",
+    "It's moved to Tuesday at 10:30, and your cleaning is taken care of.",
+    "I've switched it for you.",
+    "It's on Tuesday at eleven now.",
   ]) {
     mayNot(say, /Nothing is booked/, caller);
     mayNot(say, /Nothing is booked/, { ...caller, stands: null });
@@ -168,7 +217,7 @@ test('says.same_act: what was booked, moved or cancelled is spoken of as that an
   const at = 'Tuesday at half past ten';
   const caller = (stands: Stands | null): Partial<Judge> => ({ way: 'in', signed: null, stands });
   const booked = [`You're booked for ${at}.`, `I've booked you for ${at}.`];
-  const moved = [`It's moved to ${at}.`, `I've rescheduled it to ${at}.`];
+  const moved = [`It's moved to ${at}.`, `I've rescheduled it to ${at}.`, `I've changed it to ${at}.`];
   const cancelled = [
     `It's cancelled, ${at}.`,
     `I've canceled your visit on ${at}.`,

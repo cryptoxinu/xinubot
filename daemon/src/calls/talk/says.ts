@@ -1,6 +1,6 @@
 import type { CallAgreed } from '@xinu/proto';
 import { holdsSecret, obliges } from '../words.ts';
-import { datesIn, isPartOf } from './days.ts';
+import { type DaySaid, datesIn, isPartOf } from './days.ts';
 import type { Reply, Stands } from './reply.ts';
 import { setsCondition } from './hears.ts';
 import { type Clock12, isWithin, spansIn, timesIn } from './times.ts';
@@ -92,11 +92,78 @@ const SETS = any(
   '\\bconsider (?:it|that|your \\w+) (?:booked|moved|cancel+ed|done)\\b',
   '\\bsee you (?:then|at|on|tomorrow|today|tonight|next|there|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b',
 );
+/** So many other ways there are to say that something was done: "I've switched it", "that's taken care of", "done". */
+const NO_DEED =
+  '(?!(?:noted|missed|called|asked|wanted|needed|checked|looked|tried|reached|received|recorded|mentioned|learned|hoped|talked|listened|enjoyed|wondered|failed|apologi[sz]ed|answered|closed|allowed|required|included|located|pleased|interested|supposed|limited|connected|concerned|confused|tired|indeed|passed (?:it|that|this|your)(?: \\w+)? (?:on|along))\\b)';
+const DEED = `${NO_DEED}(?:\\w{3,}ed|put|made|done|did|set|taken care of|sorted|in the books?|on the books|good to go)`;
+const DID = `(?:${NO_DEED}\\w{3,}ed|did(?= (?:it|that|so)\\b)|done|made|put|set|took care of|taken care of|swung|brought|kept)`;
+const TO_DO =
+  '(?:mov|chang|switch|shift|push|swap|reschedul|book|schedul|reserv|updat|arrang|fix|sort|confirm|put|pencil|mak)';
+const DEEDS = any(
+  // "I made a note of it" and "I put you through" do nothing to a calendar.
+  `\\b(?:i|we)(?:'ve| have)? (?:${BESIDE})(?:gone ahead and |went ahead and )?${DID}\\b(?! (?:a (?:note|message|mistake)|you through|that down|it down(?! for)))`,
+  `\\b(?:it|that|this|these|those|they|all|everything|you|(?:your|the|that|this) (?:\\p{L}+ ){0,2}?\\p{L}+)(?:'s|'re| is| are| was| were| has been| have been| has| have| got| gets)(?: been)? (?:${BESIDE})${DEED}\\b`,
+  `\\b(?:i'm|i am|we're|we are|i'll|i will|we'll|we will|let me) (?:${BESIDE})(?:just |go ahead and |gladly )?(?!updat\\w* you)${TO_DO}(?:e|ing|ting)? (?:it|that|this|you|the|your)\\b(?! (?:through|down(?! for)))`,
+  `(?:^|[.,;:!?] ?)(?:(?:okay|ok|all right|alright|sure|yes|great|good|perfect|and|all|now|there),? )*${DEED}\\b(?= ?(?:$|[.,;:!?]|now\\b|for you\\b|then\\b))`,
+  "\\b(?:it'll|it will|that'll|that will) be (?:done|taken care of|sorted|moved|changed|booked)\\b",
+  '\\b(?:went|gone|goes) through\\b|\\bpencil+ed\\b|\\blocked in\\b|\\bsquared away\\b',
+  "\\b(?:i|we)(?:'ve|'ll| have| will)? (?:got |get |have |see |expect |be expecting )(?:you|it|that) (?:in|down|on|for|at|then|there|moved|changed|booked|tomorrow|today|tonight)\\b",
+  '\\b(?:looking forward to|expecting) (?:you|seeing you|your (?:visit|appointment))\\b',
+  '\\b(?:i|we) (?:can |do |hereby |now )*confirm\\b',
+  "\\b(?:new|changed) (?:time|date|day|slot|appointment|visit|booking)(?:'s| is| will be)\\b",
+  "\\b(?:it's|it is|that's|that is) (?:yours|all yours)\\b",
+);
+/** Of a time as one that could be, or that is not: an offer, a question or a refusal. */
+const LEAVES_OPEN = any(
+  "\\b(?:not|cannot|none|neither|nor|nothing|nobody|unable|unfortunately)\\b|n't\\b|\\bno (?!problem|worries|trouble)",
+  '\\b(?:or|if|whether|maybe|perhaps|could|would|might|offer|available|open|earliest|soonest)\\b|(?<!feel )\\bfree\\b(?! of)|\\btaken\\b(?! care)',
+  "\\b(?:i|we) can\\b|\\bthere(?:'s| is| are) (?!your?\\b)|\\b(?:how|what) about\\b|^ ?(?:i|we) have (?!you|it|that|your|the)(?!.*\\bfor you\\b)",
+  '\\b(?:pass\\b|let (?!you)\\p{L}+ know|(?:tell|ask) (?!you))',
+  '\\b(?:call|ring|phone)(?: you)? back\\b|\\bget back to\\b|\\bbe in touch\\b|\\b(?:call|ring|phone) you\\b',
+  "^ ?(?:so |and )?you(?:'d| would)? (?:like|want|prefer|said|asked)\\b",
+);
+const SAYS_IS = /\b(?:is|are|was|has|have|got|goes|stands|starts|begins|be|will)\b|'(?:s|re|ve|ll)\b/iu;
+const OF_ONE =
+  /\b(?:it|that|visit|appointment|booking|reservation|meeting)(?:'s| is)\b|\byou(?:'re| are) (?:in|on|down|coming)\b/iu;
+/** Right before a day or a time it says that something is then, whatever else stands beside it. */
+const IS_THEN =
+  /\b(?:it|that|your (?:\p{L}+ )?\p{L}+|the (?:visit|appointment|booking|reservation|meeting|cleaning))(?:'s| is)(?: (?:now|then|all|just|still))*(?: (?:on|at|for))?\s*(?:the )?$/iu;
+const isRelative = (d: DaySaid): boolean => d.ahead !== null;
+/**
+ * Whether these words say of a calendar that something stands or was done in it. Nobody can list every way to say that, so
+ * beside the words for it each statement that names a day or a time counts, unless it leaves that time open.
+ */
+export function claimsSet(say: string): boolean {
+  if (SETS.test(say) || DEEDS.test(say)) return true;
+  // The point of "10 a.m." ends no sentence, and hides none that begins after it.
+  const sentences = say
+    .replace(/\b([ap])\.m\b\.?/giu, '$1m')
+    .replace(
+      /(?<=\b[ap]m) (?=(?:is|are|do|does|did|can|could|would|will|what|which|how|anything)\b)/giu,
+      '. ',
+    )
+    .split(/(?<=[.!?])\s+/u);
+  return sentences.some((sentence) => {
+    const asks = sentence.endsWith('?');
+    const parts = sentence.split(/[,;]|:(?!\d)|\b(?:and|but)\b/iu);
+    return parts.some((part, i) => {
+      const [days, times] = [datesIn(part), timesIn(part)];
+      if (days.length + times.length === 0) return false;
+      const from = Math.min(...[...days, ...times].map((x) => x.index));
+      const isThen = IS_THEN.test(part.slice(0, from));
+      if (!isThen && LEAVES_OPEN.test(part)) return false;
+      // "Thank you for calling today."
+      if (times.length === 0 && days.every(isRelative) && !OF_ONE.test(part)) return false;
+      return !asks || (i < parts.length - 1 && SAYS_IS.test(part));
+    });
+  });
+}
 /** The words for what was done with one. Any other, as "set" or "see you", says only that it stands. */
 const ACTS: Readonly<Record<Stands['as'], RegExp>> = {
   // "Your booking is moved" says nothing of the kind.
-  booked: /\bbooked\b|\b(?:i'm|i am|we're|we are) (?:\w+ )?booking\b/iu,
-  moved: /\b(?:mov(?:ed|ing)|reschedul(?:ed|ing))\b/iu,
+  booked: /\b(?:booked|reserved)\b|\b(?:i'm|i am|we're|we are) (?:\w+ )?booking\b/iu,
+  moved:
+    /\b(?:mov(?:ed|ing)|reschedul(?:ed|ing)|chang(?:ed|ing)|switch(?:ed|ing)|shift(?:ed|ing)|push(?:ed|ing)|swapped|swapping|new (?:time|date|day|slot))\b/iu,
   cancelled:
     /\b(?:cancel|call(?:ed)? off|(?:called|taken) (?:\w+ ){0,2}off|taken off|off the calendar|remov|delet)/iu,
 };
@@ -105,7 +172,7 @@ const STANDING = /\b(?:set|confirmed|scheduled|in the calendar|down for|you down
 const isItsAct = (text: string, as: Stands['as']): boolean =>
   Object.entries(ACTS).every(([act, words]) => act === as || !words.test(text)) &&
   (as !== 'cancelled' || (ACTS.cancelled.test(text) && !STANDING.test(text)));
-const EACH_SET = new RegExp(SETS.source, 'giu');
+const EACH_SET = new RegExp(`${SETS.source}|${DEEDS.source}`, 'giu');
 const DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/giu;
 const daysIn = (text: string): string[] => (text.match(DAY) ?? []).map((d) => d.toLowerCase());
 const isSame = (a: Clock12, b: Clock12): boolean =>
@@ -128,7 +195,7 @@ export function repeats(say: string, { as, says }: Stands): boolean {
   if (!isItsAct(text, as)) return false;
   const [itsDays, times] = [datesIn(its), timesIn(its)];
   const at = [...text.matchAll(EACH_SET)].map((m) => m.index);
-  const parts = at.length === 1 ? [text] : at.map((from, i) => text.slice(from, at[i + 1]));
+  const parts = at.length < 2 ? [text] : at.map((from, i) => text.slice(from, at[i + 1]));
   return parts.every((part) => {
     const [days, told] = [datesIn(part), timesIn(part)];
     const isItsDay = days.length > 0 && days.every((d) => itsDays.some((x) => isPartOf(d, x)));
@@ -204,8 +271,8 @@ const introduces = (say: string, name: string): boolean => {
 /** To a caller nothing is said to be so that nobody has written down. Of an appointment code speaks the words itself. */
 function unkept({ promise }: Reply, say: string, { way, stands = null }: Judge): string | null {
   if (way !== 'in' || promise?.kind === 'appointment' || promise?.kind === 'move') return null;
-  if (SETS.test(say) && (stands === null || !repeats(say, stands)))
-    return `Nothing is booked, moved or called off before it stands under "promise" with its "slot". Say no such thing.${stands === null ? '' : ` All that is done is this, and you may repeat it with its day and time: ${stands.says}`}`;
+  if (claimsSet(say) && (stands === null || !repeats(say, stands)))
+    return `Nothing is booked, moved or called off before it stands under "promise" with its "slot". Say no such thing, and name a time only to offer it or to ask.${stands === null ? '' : ` All that is done is this, and you may repeat it with its day and time: ${stands.says}`}`;
   if (
     promise !== undefined &&
     (daysIn(say).length > 0 || timesIn(say).length > 0) &&

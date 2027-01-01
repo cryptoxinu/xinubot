@@ -30,11 +30,13 @@ export interface DaySaid {
   ahead: number | null;
   /** "Next Tuesday", which is this one for some and the one after it for others. */
   isNext: boolean;
+  /** "This Tuesday", which is the nearest one for everybody. */
+  isThis: boolean;
   /** Where it stands. */
   index: number;
   end: number;
 }
-type Found = Partial<Pick<DaySaid, 'weekday' | 'month' | 'day' | 'ahead' | 'isNext'>>;
+type Found = Partial<Pick<DaySaid, 'weekday' | 'month' | 'day' | 'ahead' | 'isNext' | 'isThis'>>;
 
 const dayOf = (word: string): number => {
   const n = Number.parseInt(word, 10);
@@ -57,10 +59,11 @@ const WAYS: readonly (readonly [RegExp, (m: readonly string[]) => Found])[] = [
     ([, day = '']) => ({ day: dayOf(day) }),
   ],
   [
-    new RegExp(`\\b(next )?(${WEEKDAYS.join('|')})\\b( (?:of )?next week\\b)?`, 'giu'),
-    ([, before, name = '', after]) => ({
+    new RegExp(`\\b(next |this (?:coming )?)?(${WEEKDAYS.join('|')})\\b( (?:of )?next week\\b)?`, 'giu'),
+    ([, before = '', name = '', after]) => ({
       weekday: WEEKDAYS.indexOf(name.toLowerCase()) + 1,
-      isNext: Boolean(before) || Boolean(after),
+      isNext: /^next/iu.test(before) || Boolean(after),
+      isThis: /^this/iu.test(before) && !after,
     }),
   ],
   [/\b(?:today|tonight|this (?:morning|afternoon|evening))\b/giu, () => ({ ahead: 0 })],
@@ -75,7 +78,7 @@ export function datesIn(text: string): DaySaid[] {
       const [index, end] = [m.index, m.index + m[0].length];
       if (all.some((x) => index < x.end && x.index < end)) continue;
       all.push({
-        ...{ weekday: null, month: null, day: null, ahead: null, isNext: false, index, end },
+        ...{ weekday: null, month: null, day: null, ahead: null, isNext: false, isThis: false, index, end },
         ...read([...m]),
       });
     }
@@ -94,17 +97,38 @@ export function datesIn(text: string): DaySaid[] {
 }
 
 const MONTH_DAYS = 31;
+const YEAR_DAYS = 365;
+const daysTo = (day: Temporal.PlainDate, today: Temporal.PlainDate): number =>
+  today.until(day, { largestUnit: 'days' }).days;
 /**
  * Whether they can have meant this day, said on that one. A name or a number alone is the next day of it, and not one of a
- * later week or month.
+ * later week, month or year.
  */
 export function isOn(d: DaySaid, day: Temporal.PlainDate, today: Temporal.PlainDate): boolean {
-  const ahead = today.until(day, { largestUnit: 'days' }).days;
+  const ahead = daysTo(day, today);
   if (d.ahead !== null) return ahead === d.ahead;
   if (d.weekday !== null && d.weekday !== day.dayOfWeek) return false;
   if (d.day !== null)
-    return d.day === day.day && (d.month === null ? ahead >= 0 && ahead < MONTH_DAYS : d.month === day.month);
+    return (
+      d.day === day.day &&
+      (d.month === null || d.month === day.month) &&
+      ahead >= 0 &&
+      ahead < (d.month === null ? MONTH_DAYS : YEAR_DAYS)
+    );
   return d.isNext ? ahead > 0 && ahead < 14 : ahead >= 0 && ahead < 7;
+}
+/**
+ * The other days that the same words can mean as well. "Tuesday" is the next one for most and the one after it for some, and
+ * so is "next Tuesday". A date, "tomorrow" and "this Tuesday" are one day.
+ */
+export function alsoOn(d: DaySaid, day: Temporal.PlainDate, today: Temporal.PlainDate): Temporal.PlainDate[] {
+  if (d.ahead !== null || d.day !== null || d.isThis) return [];
+  return [-7, 7]
+    .map((days) => day.add({ days }))
+    .filter((other) => {
+      const ahead = daysTo(other, today);
+      return ahead >= (d.isNext ? 1 : 0) && ahead < 14;
+    });
 }
 
 /** Whether the one says nothing but what the other says too. */
