@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { hitsIn } from './hits.ts';
+import { hitsIn, withoutTemp } from './hits.ts';
 
 test('kept.hits: a hit is shown with what stands around it and where it lies now', () => {
   // In two pieces, so that this file has none itself.
@@ -21,5 +21,20 @@ test('kept.hits: a hit is shown with what stands around it and where it lies now
     },
     { rule: 'account-id', file: 'data/xinu.db-wal', around: `was ${other}`, columns: [] },
   ]);
+  db.close();
+});
+
+test('kept.hits: the temporary folder of this run names nobody, and the one of another account is a hit', () => {
+  // Put together here, so that this file has none itself.
+  const folder = (id: string): string => ['', 'var', 'folders', 'x1', id].join('/');
+  const [here, other] = [folder('a1'.repeat(15)), folder('b2'.repeat(15))];
+  const temp = `/private${here}/T/xt-1`;
+  const db = new DatabaseSync(':memory:');
+  const rulesIn = (text: string): string[] =>
+    hitsIn([{ path: 'data/xinu.db', text: withoutTemp(text, temp) }], db).map((h) => h.rule);
+  assert.deepEqual(rulesIn(`{"path":"${temp}/papers"}`), []);
+  assert.deepEqual(rulesIn(`cut off: /private${here.slice(0, -5)}`), [], 'the end of a page');
+  assert.deepEqual(rulesIn(`{"path":"/private${other}/T/papers"}`), ['home-path']);
+  assert.deepEqual(rulesIn(`{"path":"${temp}"} {"path":"${other}/T"}`), ['home-path']);
   db.close();
 });
