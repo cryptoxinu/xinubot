@@ -453,12 +453,13 @@ async function allAutomatic(t: TestContext) {
     await d.settled(run);
     return saidIn(d, run).join('\n');
   };
+  // Without that the first account would be no candidate at all, and nothing below would say anything.
+  assert.deepEqual([found().now, listed()], [PERSONAL, PERSONAL], 'the first account answers while it can');
   return { d, found, listed, answerTo };
 }
 
 test('accounts.left_to_automatic: with the model left to Automatic too, an account that may be the same one is in no chain', async (t) => {
   const { d, found, listed } = await allAutomatic(t);
-  assert.equal(found().now, PERSONAL);
   const nobody = (when: string): void => {
     const { now, chain } = found();
     assert.equal(now, null, when);

@@ -128,6 +128,8 @@ export async function planAccounts(
   const d = await wholeDaemon(t, native, {
     signIns: [...more.map((account) => asKey(account === BACKUP ? 'B' : 'C', id)), ...keys],
     ...(tools === undefined ? {} : { tools }),
+    // The first account is a key until its row says otherwise, and the list that was read with that key still counts.
+    ...(id === 'main' ? {} : { alsoLists: id }),
     swap: (m, root) => {
       if (m.name !== 'claude-plan') return m;
       logins = join(root, 'claude', 'logins');
