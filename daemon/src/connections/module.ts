@@ -167,6 +167,7 @@ export function connectionsModule(o: {
       made.removals.stop();
       const { clock } = made;
       await Promise.all([made.flow.attempts.stop(), made.calls.leave(clock, deadline - clock.now())]);
+      made.access.stop();
     },
   };
 }

@@ -35,7 +35,7 @@ export interface HubPart {
   mayAsk(s: Server): boolean;
   prove(s: Server, c: Credentials): Promise<Tried>;
   health(s: Server, c: Credentials): Promise<ConnectionReason | null>;
-  catchUp(s: Server): Promise<void>;
+  catchUp(s: Server, signal: AbortSignal): Promise<void>;
   stop(server: string, reason: string): Promise<void>;
   forget(server: string): Promise<void>;
   waits(r: Reader, s: Server): string | null;
@@ -83,7 +83,7 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
       return Promise.resolve({ service, ...who });
     },
     health: (a, c) => of(a, (s) => hub.health(s, c), 'not_supported'),
-    catchUp: (a) => of(a, (s) => hub.catchUp(s), undefined),
+    catchUp: (a, signal) => of(a, (s) => hub.catchUp(s, signal), undefined),
     stop: (a, reason) => of(a, (s) => hub.stop(s.server, reason), undefined),
     forget: (a) => of(a, (s) => hub.forget(s.server), undefined),
     waits(r, a) {

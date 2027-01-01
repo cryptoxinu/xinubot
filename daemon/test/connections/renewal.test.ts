@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { connectionFaults } from '../../src/connections/faults.ts';
+import { TokenAddress } from '../../src/connections/oauth.ts';
+import type { Parts } from '../../src/connections/parts.ts';
 import { descriptorNamed } from '../../src/connections/registry.ts';
+import { Access } from '../../src/connections/renewal.ts';
+import type { AskService, Bundle } from '../../src/connections/types.ts';
+import { XinuError } from '../../src/errors.ts';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
@@ -13,6 +18,70 @@ const tokensOf = (x: ConnectionsTest, id: string) =>
 const openCards = (x: ConnectionsTest) => x.cards('sign_in').filter((c) => c.state === 'open');
 const notices = (x: ConnectionsTest) => x.cards('notice').filter((c) => c.state === 'open');
 const renewDue = (x: ConnectionsTest): Promise<void> => x.job('connections.renew');
+
+/** The renewals of one account beside those of the daemon. Its requests for a token are held until their signal ends. */
+async function renewing(t: TestContext) {
+  const x = await connectionsStart(t);
+  const { id } = await x.connect('google', x.auth.google, sam);
+  const bundle = x.keychain.bundle(id) ?? assert.fail('nothing was kept');
+  const signals: (AbortSignal | undefined)[] = [];
+  const ask: AskService = (q) => {
+    if (q.form === undefined) return x.port('connections').ask(q);
+    signals.push(q.signal);
+    return new Promise((_, reject) => {
+      const end = (): void => reject(new XinuError('tool_failed', 'it was stopped'));
+      if (q.signal?.aborted === true) end();
+      else q.signal?.addEventListener('abort', end, { once: true });
+    });
+  };
+  const bundles = { read: (): Promise<Bundle> => Promise.resolve(bundle) };
+  const noted: string[] = [];
+  const access = new Access({
+    ...{ clock: x.clock, store: () => x.f.store, ask, bundles },
+    tokens: new TokenAddress({ ask, clock: x.clock }),
+    log: () => ({ info: () => undefined, error: (event: string) => void noted.push(event) }),
+  } as unknown as Parts);
+  access.onFailed = (_, reason) => void noted.push(reason);
+  return { x, id, bundle, bundles, signals, noted, access };
+}
+
+test('renew.stop: a stop of the daemon ends the request of a renewal, and no other one begins', async (t) => {
+  const { id, signals, noted, access } = await renewing(t);
+  const underWay = access.renew(id);
+  const isEnded = assert.rejects(underWay);
+  await until('the token is asked for', () => signals.length === 1);
+  assert.equal(signals[0]?.aborted, false);
+  access.stop();
+  await isEnded;
+  assert.equal(signals[0]?.aborted, true);
+  await assert.rejects(access.renew(id), { code: 'paused' });
+  assert.equal(signals.length, 1);
+  assert.deepEqual(noted, []);
+});
+
+test('renew.stop: a renewal that still reads the Keychain when the daemon stops sends nothing', async (t) => {
+  const { id, bundle, bundles, signals, noted, access } = await renewing(t);
+  const held = Promise.withResolvers<Bundle>();
+  let isRead = false;
+  bundles.read = () => {
+    isRead = true;
+    return held.promise;
+  };
+  const isEnded = assert.rejects(access.renew(id));
+  await until('the Keychain is asked', () => isRead);
+  access.stop();
+  held.resolve(bundle);
+  await isEnded;
+  assert.equal(signals.length, 0);
+  assert.deepEqual(noted, []);
+});
+
+test('renew.stop: the stop of the module is that of its renewals', async (t) => {
+  const x = await connectionsStart(t);
+  const stop = t.mock.method(Access.prototype, 'stop');
+  await x.restart();
+  assert.equal(stop.mock.callCount(), 1);
+});
 
 test('view.revisions: each change of a row raises its number and is told once', async (t) => {
   const x = await connectionsStart(t);

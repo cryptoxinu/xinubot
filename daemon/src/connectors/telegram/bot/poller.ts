@@ -93,9 +93,9 @@ export class Poller {
       else this.#p.connections().reportFailure(a.id, 'key_rejected');
     }
   }
-  async start(a: Pick<Account, 'id' | 'space'>): Promise<void> {
-    const token = await this.#p.connections().use(a.id, a.space, (c) => Promise.resolve(tokenOf(c)));
-    this.begin(a.id, token);
+  async start(a: Pick<Account, 'id' | 'space'>, signal?: AbortSignal): Promise<void> {
+    const token = await this.#p.connections().use(a.id, a.space, (c) => Promise.resolve(tokenOf(c)), signal);
+    if (signal?.aborted !== true) this.begin(a.id, token);
   }
   /** With the token of the sign-in that is in force. Nothing happens when that is asked with already. */
   begin(id: string, token: string): void {

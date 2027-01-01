@@ -4,6 +4,13 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Credentials } from './types.ts';
 
+/** What ran for an account was ended by a pause, a removal or a stop of the daemon. It says nothing of the service. */
+export class Ended extends XinuError {
+  constructor() {
+    super('paused', 'what used this account was ended');
+  }
+}
+
 interface Call {
   end: AbortController;
   over: Promise<unknown>;
@@ -24,10 +31,10 @@ export class Calls {
     this.#log = log;
   }
 
-  /** `ids`: the account and its suite. */
+  /** `ids`: the account and its suite. After `end` it refuses, and `fn` is never called. */
   run<T>(ids: readonly string[], fn: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (this.#isOver) return Promise.reject(new Ended());
     const end = new AbortController();
-    if (this.#isOver) end.abort();
     const all = signal === undefined ? end.signal : AbortSignal.any([end.signal, signal]);
     const work = Promise.try(() => fn(all));
     const call: Call = { end, over: work.catch(() => undefined) };
@@ -44,8 +51,8 @@ export class Calls {
   }
 
   /**
-   * At a stop of the daemon: ends everything of every account, and what begins later is ended already. Else a read whose line
-   * is cut by the stop would ask again on a new one. Nobody waits for the end here: what hangs must not hold up the stop.
+   * At a stop of the daemon: ends everything of every account, and nothing begins any more. Else a read whose line is cut
+   * by the stop would ask again on a new one. Nobody waits for the end here: what hangs must not hold up the stop.
    */
   end(): void {
     this.#isOver = true;
@@ -103,17 +110,25 @@ export const during = (signal: AbortSignal, c: Credentials, check: () => void = 
     return token;
   },
   entry(name) {
-    if (signal.aborted) throw ended();
+    if (signal.aborted) throw new Ended();
     check();
     return c.entry(name);
   },
 });
-const ended = (): XinuError => new XinuError('paused', 'what used this account was ended');
+/** The credentials for one call, as `during` has them. They are not read for a call that was ended, nor waited for. */
+export async function credentialsFor(
+  signal: AbortSignal,
+  read: () => Promise<Credentials>,
+  check?: () => void,
+): Promise<Credentials> {
+  if (signal.aborted) throw new Ended();
+  return during(signal, await unlessEnded(signal, read()), check);
+}
 
 /** A renewal goes on after a pause and keeps what it got, but nobody who was ended waits for it. */
 function unlessEnded<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    const end = (): void => reject(ended());
+    const end = (): void => reject(new Ended());
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
     if (signal.aborted) end();
     else signal.addEventListener('abort', end);

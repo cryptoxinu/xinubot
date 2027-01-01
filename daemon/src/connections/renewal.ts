@@ -2,6 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { isPaused } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { Ended } from './calls.ts';
 import { claimsOf } from './identity.ts';
 import { type Client, ConnectionError, discover, reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
@@ -83,6 +84,11 @@ export class Access {
   readonly #renewals = new Map<string, Promise<Renewed>>();
   readonly #unsaved = new Map<string, Unsaved>();
   readonly #addresses = new Map<string, { authorize: string; token: string; register?: string }>();
+  /**
+   * Ends with the daemon, and with nothing else: a request that a pause cut could have spent the refresh token, and the new
+   * one would be lost.
+   */
+  readonly #end = new AbortController();
   /** Told of a renewal that failed, and of which slot it was, if it came so far. */
   onFailed: (rootId: string, reason: ConnectionReason, slot: number | undefined) => void = () => undefined;
 
@@ -90,12 +96,17 @@ export class Access {
     this.#p = p;
   }
 
+  /** At a stop of the daemon: no renewal begins any more, and the request of one that is under way is ended. */
+  stop(): void {
+    this.#end.abort();
+  }
+
   async endpointsOf(q: OAuthRequest): Promise<{ authorize: string; token: string; register?: string }> {
     if (q.endpoints !== undefined) return q.endpoints;
     if (q.issuer === undefined) throw new ConnectionError('not_supported');
     const known = this.#addresses.get(q.issuer);
     if (known !== undefined) return known;
-    const found = await discover(this.#p.ask, q.issuer);
+    const found = await discover((x) => this.#p.ask({ ...x, signal: this.#end.signal }), q.issuer);
     this.#addresses.set(q.issuer, found);
     return found;
   }
@@ -194,13 +205,15 @@ export class Access {
 
   /** One at a time for each bundle, whoever asks. */
   renew(rootId: string): Promise<Renewed> {
+    if (this.#end.signal.aborted) return Promise.reject(new Ended());
     const known = this.#renewals.get(rootId);
     if (known !== undefined) return known;
     let slot: number | undefined;
     const run = this.#renew(rootId, (n) => (slot = n)).finally(() => this.#renewals.delete(rootId));
     this.#renewals.set(rootId, run);
     run.catch((e: unknown) => {
-      if (e instanceof CalledOff) return;
+      // What the stop has cut says nothing of the service.
+      if (e instanceof CalledOff || this.#end.signal.aborted) return;
       const reason = reasonOf(e);
       if (reason === null) this.#p.log().error('connections.renewal', e, { account: rootId });
       this.onFailed(rootId, reason ?? 'server_unreachable', slot);
@@ -223,7 +236,7 @@ export class Access {
     // Another service may have taken long before it was the turn of this one, and nothing goes out for it now (rule 18).
     this.#stillWanted(rootId, inForce);
     const began = p.clock.elapsed();
-    const tokens = await p.tokens.renew(client, q, last);
+    const tokens = await p.tokens.renew(client, q, last, this.#end.signal);
     FAULT: fault('token_renewed');
     this.#unsaved.set(rootId, { slot: inForce, tokens, lasts, isNew: tokens.refresh !== last.refresh });
     let kept: boolean;
@@ -241,6 +254,7 @@ export class Access {
   }
 
   #stillWanted(rootId: string, slot: number): void {
+    if (this.#end.signal.aborted) throw new Ended();
     const now = this.#p.store().readTx((r) => findRow(r, rootId));
     if (now === null || now.state === 'removing')
       throw new CalledOff('not_found', 'there is no such account');
@@ -294,6 +308,7 @@ export class Access {
     // While Xinu Bot as a whole is paused nothing goes out, and the first use after it renews.
     const rows = this.#p.store().readTx((r) => (isPaused(r) ? [] : allRows(r)));
     for (const a of rows) {
+      if (this.#end.signal.aborted) return;
       if (!isRoot(a) || a.connection === null || a.state !== 'ok' || a.paused) continue;
       try {
         const { until, slots } = await this.#read(a);

@@ -89,8 +89,8 @@ export function commonOf(
     },
     health: (_a, c) => healthOf(() => backend.count(c)),
     /** Whose book it is: their own card in it is nobody else. */
-    async catchUp(a) {
-      const shown = await p.contacts.at(a, (b, c) => b.me(c));
+    async catchUp(a, signal) {
+      const shown = await p.contacts.at(a, (b, c) => b.me(c), { signal });
       const address = parseHandle('email', shown)?.value ?? shown;
       p.store().tx((t) => {
         const now = findRow(t, a.id);

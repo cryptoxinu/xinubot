@@ -1,7 +1,7 @@
 import { putNotice } from '../engine/health.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { type Calls, during } from './calls.ts';
+import { type Calls, Ended, credentialsFor, during } from './calls.ts';
 import { settleCards } from './cards.ts';
 import { plain } from './identity.ts';
 import { reasonOf } from './oauth.ts';
@@ -17,6 +17,7 @@ import {
   partRows,
   rootOf,
   rowOf,
+  type Stamp,
   stampOf,
   stateOf,
   stillHolds,
@@ -75,6 +76,7 @@ export class Health {
    * one in force: the service is asked.
    */
   report(accountId: string, reason: ConnectionReason, slot?: number): void {
+    if (this.#stopped) return;
     const row = this.#p.store().readTx((r) => {
       const a = findRow(r, accountId);
       return a === null ? null : { a, root: rootOf(r, a) };
@@ -90,7 +92,9 @@ export class Health {
     );
   }
   async #refused(id: string, reason: ConnectionReason, slot: number | undefined): Promise<void> {
-    if (!(await this.#access.isRenewable(id))) {
+    const isRenewable = await this.#access.isRenewable(id);
+    if (this.#stopped) return;
+    if (!isRenewable) {
       if (slot === undefined || this.#isOld(id, slot)) return this.#lookOnce(id);
       return this.#met(id, reason);
     }
@@ -109,8 +113,13 @@ export class Health {
     if (this.#stopped || this.#looking.has(id)) return;
     this.#looking.add(id);
     this.look(id)
-      .catch((e: unknown) => this.#p.log().error('connections.look', e, { account: id }))
+      .catch((e: unknown) => this.#lookFailed(id, e))
       .finally(() => this.#looking.delete(id));
+  }
+
+  /** A look that was ended has found out nothing, and is no fault. */
+  #lookFailed(id: string, e: unknown): void {
+    if (!(e instanceof Ended)) this.#p.log().error('connections.look', e, { account: id });
   }
 
   #met(id: string, reason: ConnectionReason): void {
@@ -158,40 +167,65 @@ export class Health {
   #plan(id: string, n: number): void {
     const ms = AGAIN_MS[Math.min(n, AGAIN_MS.length - 1)] ?? MINUTE;
     const timer = this.#p.clock.setTimer(ms, () => {
-      this.look(id).then(
-        (reason) => {
-          // Whatever it was, it is known now; `look` has written it.
+      this.#look(id).then(
+        ({ reason, stamp }) => {
+          if (this.#stopped) return;
+          // Whatever it was, it is known now; `#look` has written it.
           if (reason === null || !mayPass(reason)) return void this.#tries.delete(id);
-          if (n + 1 === TRIES) this.#p.store().tx((t) => this.lost(t, id, reason));
-          if (!this.#stopped) this.#plan(id, n + 1);
+          const isStill = this.#p.store().tx((t) => {
+            if (!this.#isStill(t, id, stamp)) return false;
+            if (n + 1 === TRIES) this.lost(t, id, reason);
+            return true;
+          });
+          if (isStill) this.#plan(id, n + 1);
+          // Since a new sign-in there can be tries of its own.
+          else if (this.#tries.get(id)?.timer === timer) this.#tries.delete(id);
         },
         (e: unknown) => {
           this.#tries.delete(id);
-          this.#p.log().error('connections.look', e, { account: id });
+          this.#lookFailed(id, e);
         },
       );
     });
     this.#tries.set(id, { n, timer });
   }
+  /** Whether what was asked with this stamp is still of the account as it is: not paused, going or signed in again. */
+  #isStill(t: Tx, id: string, stamp: Stamp): boolean {
+    const a = findRow(t, id);
+    if (a === null) return false;
+    const isOff = [a, rootOf(t, a)].some((x) => x.paused || x.state === 'removing');
+    return !isOff && stillHolds(t, stamp);
+  }
 
   /**
    * Asks the service how one account is, and writes what it says. The answer is null when all is well. A pause, a
-   * removal or a new sign-in meanwhile makes the answer count for nothing.
+   * removal or a new sign-in meanwhile makes the answer count for nothing. Throws `Ended` when the question itself was
+   * ended, also by a stop of the daemon: then nothing is written, as the service has not failed to answer.
    */
   async look(id: string): Promise<ConnectionReason | null> {
+    return (await this.#look(id)).reason;
+  }
+  /** `stamp`: of the rows that the answer is about. */
+  async #look(id: string): Promise<{ reason: ConnectionReason | null; stamp: Stamp }> {
     const p = this.#p;
     const [a, root] = p.store().readTx((r) => {
       const row = rowOf(r, id);
       return [row, rootOf(r, row)] as const;
     });
-    if (a.paused || root.paused || a.state === 'removing' || root.state === 'removing') return null;
     const stamp = stampOf(a.id === root.id ? [a] : [a, root]);
-    const met = await this.#calls.run([a.id, root.id], (s) => this.#ask(a, root, s));
+    if (a.paused || root.paused || a.state === 'removing' || root.state === 'removing')
+      return { reason: null, stamp };
+    const met = await this.#calls.run([a.id, root.id], async (s) => {
+      const said = await this.#ask(a, root, s);
+      if (s.aborted) throw new Ended();
+      return said;
+    });
+    if (this.#stopped) throw new Ended();
     if (met.reason !== null) {
       const holds = p.store().readTx((r) => stillHolds(r, stamp));
       if (holds && mayPass(met.reason)) this.#again(id);
       else if (holds) p.store().tx((t) => this.lost(t, id, met.reason ?? 'expired'));
-      return met.reason;
+      return { reason: met.reason, stamp };
     }
     const back = p.store().tx((t) => {
       if (!stillHolds(t, stamp)) return [];
@@ -207,7 +241,7 @@ export class Health {
       return this.working(t, root.id);
     });
     this.catchUp(back);
-    return null;
+    return { reason: null, stamp };
   }
 
   async #ask(
@@ -215,14 +249,18 @@ export class Health {
     root: Account,
     signal: AbortSignal,
   ): Promise<{ reason: ConnectionReason | null; shown?: string }> {
-    const credentials = async (): Promise<Credentials> =>
-      during(signal, await this.#access.credentials(a.id, true));
+    const credentials = (): Promise<Credentials> =>
+      credentialsFor(signal, () => this.#access.credentials(a.id, true));
+    const isRenewable = async (): Promise<boolean> =>
+      !signal.aborted && (await this.#access.isRenewable(root.id));
     try {
       const d = suiteOf(stateOf(a).service) === undefined ? await descriptorOf(a) : null;
       const asks = d === null ? null : beginning(d, a);
       const c = await credentials();
       let reason = await this.#healthOf(a, root, { c, asks }, signal);
-      if (reason === 'expired' && (await this.#access.isRenewable(root.id))) {
+      if (reason === 'expired' && (await isRenewable())) {
+        // The stop can have come while the Keychain was asked.
+        if (signal.aborted) throw new Ended();
         await this.#access.renew(root.id);
         reason = await this.#healthOf(a, root, { c: await credentials(), asks }, signal);
       }
@@ -317,16 +355,17 @@ export class Health {
       if (a.paused || root.paused || a.state !== 'ok') return;
       slot = stateOf(root).inForce;
       const d = await descriptorOf(a);
-      if (d?.catchUp === undefined || this.#catching.has(id)) return;
+      if (this.#stopped || d?.catchUp === undefined || this.#catching.has(id)) return;
       this.#catching.add(id);
       this.#touch(id);
       try {
-        await this.#calls.run([a.id, root.id], () => d.catchUp?.(a) ?? Promise.resolve());
+        await this.#calls.run([a.id, root.id], (s) => d.catchUp?.(a, s) ?? Promise.resolve());
       } finally {
         this.#catching.delete(id);
         this.#touch(id);
       }
     } catch (e) {
+      if (this.#stopped || e instanceof Ended) return;
       const reason = reasonOf(e);
       if (reason === null) p.log().error('connections.catch_up', e, { account: id });
       else this.report(id, reason, slot);
@@ -334,6 +373,7 @@ export class Health {
   }
   /** What memory alone holds has changed, and the apps read the row again. */
   #touch(id: string): void {
+    if (this.#stopped) return;
     this.#p.store().tx((t) => {
       if (findRow(t, id) !== null) changeRow(t, this.#p.clock, id, {});
     });
@@ -348,7 +388,9 @@ export class Health {
       if (now - Math.max(c.lastSync ?? 0, c.lastCheck ?? 0) < QUIET_MS || this.#tries.has(a.id)) continue;
       if (this.#stopped) return;
       if (descriptorNamed(c.service)?.deferQuiet?.(a.id)) continue;
-      await this.look(a.id);
+      await this.look(a.id).catch((e: unknown) => {
+        if (!(e instanceof Ended)) throw e;
+      });
     }
   }
 }

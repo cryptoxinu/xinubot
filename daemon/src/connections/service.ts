@@ -12,7 +12,7 @@ import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
-import { type Calls, during } from './calls.ts';
+import { type Calls, Ended, credentialsFor } from './calls.ts';
 import { isOpen, mayPush, settleCards } from './cards.ts';
 import { type Guides, openGuide } from './guides.ts';
 import type { Health } from './health.ts';
@@ -165,8 +165,11 @@ export class Connections {
       });
     const ids = look();
     const work = async (s: AbortSignal): Promise<T> => {
-      const c = await this.#o.access.credentials(accountId);
-      return fn(during(s, c, whose === undefined ? undefined : look), s);
+      const read = (): Promise<Credentials> => this.#o.access.credentials(accountId);
+      const c = await credentialsFor(s, read, whose === undefined ? undefined : look);
+      // The stop can have come with the credentials.
+      if (s.aborted) throw new Ended();
+      return fn(c, s);
     };
     return this.#o.calls.run(ids, work, signal);
   }
@@ -539,7 +542,7 @@ export class Connections {
     const { access, calls, flow } = this.#o;
     const work = async (s: AbortSignal): Promise<Proof> => {
       const asks = beginning(d, of);
-      return flow.proofOf(asks, of, during(s, await access.credentials(of.id)));
+      return flow.proofOf(asks, of, await credentialsFor(s, () => access.credentials(of.id)));
     };
     return { proof: await calls.run([of.id, a.id], work) };
   }

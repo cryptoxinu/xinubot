@@ -197,8 +197,6 @@ export function inContent(value: Json, visitor: Visitor, whole: Whole = null): J
     const ours = 'args' in v ? ['name'] : 'output' in v ? ['reason', 'aside'] : [];
     const out = Object.fromEntries(
       Object.entries(v).map(([key, inner]): [string, Json] => {
-        // Beside the words of a call it names those that its tool forgets. Elsewhere it is what a call left to settle.
-        if (key === 'left' && whole === null && 'args' in v) return [key, inner];
         if (typeof inner === 'string' && (NAMES_A_KIND.has(key) || ours.includes(key))) return [key, inner];
         // On a find, lines are notes for a meeting. Elsewhere they can be a count or a signed preview.
         const meetingNotes = key === 'lines' && 'findId' in v;
