@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { inspect } from 'node:util';
 import type { JsonObject, ModelPickerAnswer } from '@xinu/proto';
-import type { ScriptError, Turn } from '../support/scripted-provider/script.ts';
+import { type ScriptError, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { accountId } from '../support/sign-in.ts';
 import { letIn, notMe } from '../support/strangers.ts';
 import { ITS_ID, picker, threeModels } from '../support/three-models.ts';
@@ -22,13 +21,16 @@ const keep = (d: WholeDaemon, bot: string, more: JsonObject): Promise<JsonObject
 const asked = (d: WholeDaemon): string[] => d.script.seen.map((s) => s.model);
 const lastWords = (d: WholeDaemon): string =>
   String(d.rows('SELECT blocks FROM messages ORDER BY n DESC, rowid DESC LIMIT 1')[0]?.['blocks']);
-/** What a run that should have ended well says of itself: what the script missed, the run, and the end of the log. */
+/** What a run that should have ended well says of itself: what the script missed, who was asked, and the last words. */
 const why = (d: WholeDaemon): string =>
-  [
-    ...[...d.script.faults, `asked: ${asked(d).join()}`, lastWords(d)],
-    inspect(d.rows('SELECT * FROM runs ORDER BY id DESC LIMIT 2')),
-    ...d.lines.slice(-25),
-  ].join('\n');
+  [...d.script.faults, `asked: ${asked(d).join()}`, lastWords(d)].join('\n');
+/**
+ * Words that a refused run has left are read for the memory before the next answer, once after a start. That is a request of
+ * its own and takes no turn from the answer.
+ */
+const readsWhatWasLeft = (d: WholeDaemon): void => {
+  d.script.script.answer = nothingToKeep;
+};
 /** The owner says this, and the bot answers it. */
 const answered = async (d: WholeDaemon, thread: string, words: string): Promise<void> => {
   const state = await d.ask(thread, words);
@@ -78,6 +80,7 @@ for (const [name, breaks, because] of [
     assert.match(lastWords(d), /Nobody else was asked/);
     assert.match((await ofBot(d)).now, because);
     // The owner lets it go, and it works as before.
+    readsWhatWasLeft(d);
     await keep(d, 'primary', { only: null });
     await answered(d, id, 'Where should we eat in Rome?');
     d.script.check();
@@ -168,6 +171,7 @@ test('named.closed: an agent that is named and not connected is told, and no oth
   }
   assert.deepEqual(asked(d), [], 'nothing was asked, and so nothing was paid');
   // Words that name no model are words like any other.
+  readsWhatWasLeft(d);
   await answered(d, await d.thread(), 'Use butter for this: a cake for six.');
   d.script.check();
 });
@@ -189,9 +193,10 @@ test('kept.undo: it is one change of the bot, which can be taken back to the let
     (await d.phone.call('GET', '/home/file?path=bots%2Fada%2FBOT.yaml'))['text'];
   const before = await file();
   const { changeId } = await keep(d, 'ada', { only: PLAIN, efficient: true });
+  assert.ok(typeof changeId === 'string', 'the change has a name');
   assert.match(String(await file()), /only: other\/plain-1#acc_/);
   assert.equal((await keep(d, 'ada', { only: PLAIN, efficient: true }))['changeId'], undefined);
-  await d.phone.change('POST', '/models/everyone/undo', { id: String(changeId) });
+  await d.phone.change('POST', '/models/everyone/undo', { id: changeId });
   assert.deepEqual((await ofBot(d, 'ada')).agent?.only, undefined);
   assert.doesNotMatch(String(await file()), /only:|efficient:/);
   assert.equal(String(await file()).startsWith(String(before).trimEnd()), true);

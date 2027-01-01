@@ -122,7 +122,7 @@ function bench(t: TestContext, set: Set) {
   const where: Where = { space: 'work', bot: 'main', threadId, runId };
   return {
     s,
-    where,
+    threadId,
     /** What the work of the run itself is asked of. */
     own: (role: Role = 'talk'): Resolved =>
       s.store.readTx((r) => resolver.resolve(r, role, { ...where, itself: true })),
@@ -202,7 +202,7 @@ test('efficient.pictures: with a picture only one that sees takes it', async (t)
   // The owner sends it while the run has not begun, so it is a part of what the run is asked.
   x.s.store.tx((tx) =>
     tx.acceptOwnerMessage({
-      ...{ deviceId: DEVICE, clientOpId: 'two', threadId: x.where.threadId },
+      ...{ deviceId: DEVICE, clientOpId: 'two', threadId: x.threadId },
       proof: 'session:ses_of_the_phone',
       blocks: [
         {

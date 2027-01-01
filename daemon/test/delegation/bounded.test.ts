@@ -68,8 +68,9 @@ test('bounded.tools: a part for which no tools are named can look things up and 
   await x.quiet();
   const [child] = x.runs("link = 'spawn'");
   assert.ok(child);
-  assert.ok(child.linkTools?.includes('memory.search'), child.linkTools?.join());
-  for (const name of child.linkTools) assert.doesNotMatch(name, /save|write|forget|send|^vault|^board/);
+  const tools = child.linkTools ?? [];
+  assert.ok(tools.includes('memory.search'), tools.join());
+  for (const name of tools) assert.doesNotMatch(name, /save|write|forget|send|^vault|^board/);
   const [found, ...others] = await x.results(child.id);
   assert.equal(found?.error, false);
   assert.equal(others.length, 3);
