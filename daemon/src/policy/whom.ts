@@ -112,10 +112,14 @@ export class Whom {
     return this.#own.has(who);
   }
 
-  /** Everybody for whom these words of the owner can stand. One: it is they. More: only the owner knows. */
-  meantBy(words: string): Meant[] {
-    const named = this.#named(words);
-    return onceEach(named.length > 0 ? named : this.#related(words));
+  /**
+   * Everybody for whom these words of the owner can stand. One: it is they. More: only the owner knows. `text`: all that they
+   * said, as a reader can quote "Reed" out of "Mrs. Reed".
+   */
+  meantBy(words: string, text = ''): Meant[] {
+    const said = withTitle(words, text);
+    const named = this.#named(said);
+    return onceEach(named.length > 0 ? named : this.#related(said));
   }
   /** Where nobody has the last name that they gave: whoever has the first name. The owner has not named them. */
   nearTo(words: string): Meant[] {
@@ -128,6 +132,7 @@ export class Whom {
     const wanted = plain(words);
     const bare = withoutArticle(wanted);
     const group = groupIn(bare);
+    const title = titleOf(words);
     const untitled = plain(words.trim().replace(TITLE, ''));
     const around = withoutOwned(words);
     const has = (e: Known, fits: (name: string) => boolean): boolean => e.names.some(fits);
@@ -136,8 +141,8 @@ export class Whom {
       (e: Known) => has(e, (n) => plain(n) === wanted),
       (e: Known) => has(e, (n) => holds(n, wanted)),
       (e: Known) => e.isRenamed === true && has(e, (n) => holds(n, group)),
-      // "Mr. Reed" can be every Reed whom they know.
-      (e: Known) => e.isPerson && untitled !== wanted && has(e, (n) => holds(n, untitled)),
+      // "Ms. Reed" is the card "Ms. Dana Reed". Without her title on it a card can be of somebody else of that name.
+      (e: Known) => title !== '' && has(e, (n) => titleOf(n) === title && holds(n, untitled)),
       (e: Known) => has(e, (n) => holds(around, n)) && hasLastName(e, around),
       (e: Known) => isFirstNameIn(e, around) && hasLastName(e, around),
     ]) {
@@ -171,7 +176,9 @@ export class Whom {
       const [subject, key, value] = [String(f['subject']), String(f['predicate']), String(f['value'])];
       if (subject.toLowerCase() === 'owner') return isCalled(key, said) ? [value] : [];
       const tells = ['relation', 'role'].includes(predicateOf(key)?.slug ?? '');
-      return tells && holds(value, said) && !OVER.test(value.toLowerCase()) ? [subject] : [];
+      // "Husband of Mrs. Reed" is not Mrs. Reed.
+      const isTitled = titleOf(withTitle(words, value)) !== '';
+      return tells && holds(value, said) && !isTitled && !OVER.test(value.toLowerCase()) ? [subject] : [];
     });
     return [...new Set(names.flatMap((n) => this.#named(n)))];
   }
@@ -198,12 +205,22 @@ const withoutArticle = (said: string): string => said.replace(/^(?:my|our|the) /
 /** "The choir group" can be called "Lakeside choir". Empty where they did not say that it is a group, or not which. */
 const groupIn = (said: string): string =>
   /^(?!group chat$)(.+?) (?:group chat|group|chat)$/.exec(said)?.[1] ?? '';
+/** "mrs" of "Mrs. Reed". Empty where there is none. */
+const titleOf = (name: string): string => plain(TITLE.exec(name.trim())?.[0] ?? '');
+const isTitle = (word: string): boolean => titleOf(`${word} x`) !== '';
+/** The words with the title that stands before them anywhere in the text. "I miss Anna" has none. */
+function withTitle(words: string, text: string): string {
+  const all = plain(text.replaceAll(/\bmiss\b/g, '|')).split(' ');
+  const part = plain(words).split(' ');
+  const title = all.find((w, i) => isTitle(w) && part.every((x, k) => all[i + 1 + k] === x));
+  return title === undefined ? words : `${title} ${words.trim()}`;
+}
 const firstOf = (name: string): string => plain(name.replace(TITLE, '')).split(' ')[0] ?? '';
 const isFirstNameIn = (e: Known, around: string): boolean =>
   e.isPerson && e.names.some((n) => holds(around, firstOf(n)));
 /**
  * Whether a last name that the owner gave is one of this person: as it stands on a card, by its first letter, or in an
- * address. Without one the first name is enough.
+ * address. Without one the first name is enough, but not behind a title: "Mrs. Reed" is neither Reed Lane nor Dr. Reed.
  */
 function hasLastName(e: Known, around: string): boolean {
   if (!e.isPerson) return true;
@@ -212,6 +229,8 @@ function hasLastName(e: Known, around: string): boolean {
     const at = said.indexOf(firstOf(n));
     if (at === -1) return false;
     const after = said.slice(at + 1);
+    const before = said[at - 1] ?? '';
+    if (isTitle(before) && titleOf(n) !== before) return isOf(e, after[0] ?? '');
     return after.length === 0 || [after[0] ?? '', after.at(-1) ?? ''].some((last) => isOf(e, last));
   });
 }

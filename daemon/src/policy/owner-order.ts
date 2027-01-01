@@ -355,7 +355,7 @@ export function answerOf(c: Case): OrderAnswer {
   const whom = new Whom(c);
   const textReceivers = own.receivers.map((name) => {
     if (!holds(order, name)) return [];
-    const [one, second] = whom.meantBy(name);
+    const [one, second] = whom.meantBy(name, order);
     if (second) return [];
     return one?.handles ?? (stands(order, name) ? [name] : []);
   });
@@ -404,7 +404,7 @@ function whichOf(c: Case, own: OwnOrder, words: string, named: string): Which | 
   const meant = own.receivers
     .filter((said) => holds(named, said))
     .map((said) => {
-      const found = whom.meantBy(said);
+      const found = whom.meantBy(said, named);
       return { said, people: found, near: found.length === 0 ? whom.nearTo(said) : [] };
     });
   if (group !== null) {
