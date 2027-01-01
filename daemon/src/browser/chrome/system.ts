@@ -271,11 +271,10 @@ export function identifiable(p: Proc): boolean {
 }
 
 /**
- * Soon after its start Chrome gives its own program a second name, a hard link in a folder of the Mac, and from then on the
- * kernel can call it by that one. So the first process, seen before that, is the same one under another name of that file.
+ * Soon after its start Chrome gives its own program a second name, a hard link in a folder of the Mac. From then on the
+ * kernel can call it by either of them, and go back to the first one: it says the name by which the file was looked up last.
+ * So where the file itself is known, that is compared and not its name.
  */
-const mayBeRenamed = (a: Proc): boolean => a.pin !== undefined && a.executable === a.pin.path;
-
 export function sameProcess(a: Proc, b: Proc): boolean {
   return (
     identifiable(a) &&
@@ -283,8 +282,7 @@ export function sameProcess(a: Proc, b: Proc): boolean {
     a.uid === b.uid &&
     a.startedAt === b.startedAt &&
     a.startedMicros === b.startedMicros &&
-    (a.executable === b.executable || mayBeRenamed(a)) &&
-    (a.pin === undefined || matchesExecutable(a.pin, b.executable))
+    (a.pin === undefined ? a.executable === b.executable : matchesExecutable(a.pin, b.executable))
   );
 }
 
