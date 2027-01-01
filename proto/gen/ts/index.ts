@@ -6206,9 +6206,8 @@ export interface BotShareAnswer {
   leftOut: string[];
 }
 
-/** text: a link, a message with one link in it, or what a .xinubot file holds. */
+/** text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept. */
 export interface SharedBotPreviewRequest {
-  clientOpId: ClientOpId;
   text: string;
 }
 
@@ -11959,7 +11958,7 @@ export const ROUTES = {
   "POST /bot-pictures": {"method":"POST","path":"/bot-pictures","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots": {"method":"POST","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /bots/{slug}/share": {"method":"GET","path":"/bots/{slug}/share","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
-  "POST /shared-bots/preview": {"method":"POST","path":"/shared-bots/preview","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /shared-bots/preview": {"method":"POST","path":"/shared-bots/preview","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /shared-bots": {"method":"POST","path":"/shared-bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/files": {"method":"POST","path":"/bots/{slug}/files","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/archive": {"method":"POST","path":"/bots/{slug}/archive","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

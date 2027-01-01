@@ -37,7 +37,7 @@ const plainly = (lines: readonly string[]): string => plain(lines.join('\n'));
 const textOr = (link: string | undefined): Promise<string> =>
   link === undefined ? inputText() : Promise.resolve(link);
 const look = (client: Client, text: string): Promise<SharedBotPreviewAnswer> =>
-  client.change<SharedBotPreviewAnswer>('/shared-bots/preview', { text });
+  client.post<SharedBotPreviewAnswer>('/shared-bots/preview', { text });
 const shown = ({ bot, warnings }: SharedBotPreviewAnswer): string =>
   [wordsOf(bot), ...list('Know this:', warnings)].join('\n');
 

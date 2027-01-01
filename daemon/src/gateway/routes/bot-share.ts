@@ -31,6 +31,7 @@ export function mountBotShare(o: InParts & { redactor: () => Redactor }): void {
       };
     },
   });
+  // No change to the gateway, which would keep the answer: nothing of a stranger's text stays before the owner wants it.
   mount<RouteInput<SharedBotPreviewRequest>, SharedBotPreviewAnswer>('POST /shared-bots/preview', {
     handle: (_, { body }) => ({ status: 200, response: previewShared(body.text, o) }),
   });

@@ -5043,9 +5043,8 @@ export interface BotShareAnswer {
   leftOut: string[];
 }
 
-/** text: a link, a message with one link in it, or what a .xinubot file holds. */
+/** text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept. */
 export interface SharedBotPreviewRequest {
-  clientOpId: ClientOpId;
   text: string;
 }
 

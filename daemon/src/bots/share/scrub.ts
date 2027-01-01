@@ -19,14 +19,29 @@ export const hasGap = (text: string): boolean => text.includes(LEFT_OUT) || text
 export const isOnlyGaps = (text: string): boolean =>
   wordsOnly(text.replaceAll(LEFT_OUT, '').replace(PLACEHOLDERS, '')) === '';
 
-const ROOTS = 'Users|home|Volumes|private|var|tmp|opt|etc|root|mnt|media|srv|Library|Applications|System';
+/** Folders that are of a disk wherever they stand, in the address of a page too. */
+const ROOTS =
+  'Users|home|Volumes|private|var|tmp|opt|etc|root|run|usr|mnt|media|srv|Library|Applications|System';
 /** More words of a path with blanks in it: up to its next slash, or up to a name with an ending. */
 const MORE = String.raw`(?: (?:[^\n"'\x60<>|/\\.,;:]{0,40}[/\\][^\s"'\x60<>|,;)\]}]*|(?:[^\s/"'\x60.,;:]{1,40} ){0,4}[^\s/"'\x60.,;:]{1,40}\.[A-Za-z0-9]{1,5}\b))*`;
+/** The rest of a path behind its first folder. */
+const REST = String.raw`(?:\\ |[^\s"'\x60<>|,;)\]}])*${MORE}`;
 /** The places on a Mac, a Linux and a Windows that name somebody or their disk, with what follows. */
 const PATH = new RegExp(
-  String.raw`(?:file:\/\/|(?<![\p{L}\p{N}_/~])(?:\/(?:${ROOTS})(?=\/)|~[\w.-]{0,40}(?=\/)|\$\{?HOME\}?(?=\/)|%\w{1,40}%(?=\\)|[A-Za-z]:(?=\\)|\\\\(?=[\w.-]{1,80}\\)))(?:\\ |[^\s"'\x60<>|,;)\]}])*${MORE}`,
+  String.raw`(?:(?:file|smb|afp|nfs|cifs):\/\/|(?<![\p{L}\p{N}_/~])(?:\/(?:${ROOTS})(?=\/)|~[\w.-]{0,40}(?=\/)|\$\{?HOME\}?(?=\/)|%\w{1,40}%(?=\\)|[A-Za-z]:(?=\\|\/[^\s/])|\\\\(?=[\w.-]{1,80}\\)))${REST}`,
   'gu',
 );
+/** One name of a folder or a file. */
+const NAME = String.raw`[^\s/"'\x60<>|,;)\]}]`;
+/**
+ * Any other path from the root of a disk, as no list knows each of them: two names, each behind a slash, with no word before
+ * them. The address of a page holds such names too, so it is found first, and stays.
+ */
+const ANY_PATH = new RegExp(
+  String.raw`https?:\/\/(?:\([^\s()"'\x60<>]*\)|\[[^\s[\]"'\x60<>]*\]|[^\s"'\x60<>|,;()[\]])+|(?<![\p{L}\p{N}_/~])(?:\/|(?<!:)\/{2,})${NAME}{1,255}(?=\/${NAME})${REST}`,
+  'giu',
+);
+const PAGE = /^https?:/i;
 /** Places where whoever has the address has the file, the calendar or the chat. */
 const PRIVATE_LINK =
   /\bhttps?:\/\/(?:[^\s/"'<>)\]]{0,200}\.)?(?:(?:docs|drive|sheets|calendar|photos|meet)\.google\.com|(?:dropbox|icloud|sharepoint|notion|airtable|trello)\.com|notion\.so|1drv\.ms|onedrive\.live\.com|hooks\.slack\.com|discord(?:app)?\.com\/api\/(?:v\d{1,2}\/)?webhooks|zoom\.us)[^\s"'<>)\]]*/giu;
@@ -43,6 +58,7 @@ const KINDS: readonly [Private, RegExp][] = [
   ['vault', STAND_INS],
   ['private_link', PRIVATE_LINK],
   ['path', PATH],
+  ['path', ANY_PATH],
   ['id', ID],
   ['address', AT_HOME],
   ['address', REACHES],
@@ -86,6 +102,7 @@ export class Scrub {
     text = out + text.slice(at);
     for (const [kind, form] of KINDS)
       text = text.replace(form, (found) => {
+        if (kind === 'path' && PAGE.test(found)) return found;
         this.#note(kind);
         return kind === 'secret' ? found : kind === 'vault' ? MARK : LEFT_OUT;
       });

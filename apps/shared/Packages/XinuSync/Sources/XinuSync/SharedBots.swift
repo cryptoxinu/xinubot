@@ -110,11 +110,13 @@ public enum SharedBotFile {
 }
 
 extension Workspace {
-  /// What a link or a file holds, and what to know before it is added. It changes nothing.
+  /// What a link or a file holds, and what to know before it is added. It changes nothing, and the Mac keeps nothing of it.
   public func preview(sharedBot text: String) async throws -> SharedBotPreviewAnswer {
-    try await now(
-      Mutation(kind: .other, route: "POST /shared-bots/preview", body: ["text": .string(text)]),
-      reading: SharedBotPreviewAnswer.self)
+    let data = try await engine.once("POST /shared-bots/preview", ["text": .string(text)])
+    guard let answer = try? JSONDecoder().decode(SharedBotPreviewAnswer.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    return answer
   }
 
   /// The Mac writes its folder, and it is there when the owner has signed that. `name`: only one that the owner chose, so

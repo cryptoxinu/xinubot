@@ -11,6 +11,28 @@ import { fake } from '../support/temp-store.ts';
 const BOT: JsonObject = { v: 1, name: 'Airfare Searcher', soul: 'Find cheap flights.\n' };
 const ROUTINE: JsonObject = { slug: 'fares', name: 'Fares', prompt: 'Look.', cron: '0 8 * * 1' };
 const SKILL: JsonObject = { name: 'fare-check', description: 'Compares fares.', text: 'Look at each.\n' };
+/** As `plainTask` makes one. */
+const TASK: JsonObject = {
+  ...{ v: 1, id: `tsk-${'7'.repeat(26)}`, name: 'van-hire', title: 'Van hire', exact: false },
+  ...{ when: 'The owner asks for “Van hire”.', notFor: [] },
+  inputs: [{ name: 'days', type: 'days', required: true }],
+  sources: [
+    { id: 'p1', label: 'boxmove.example.com', origin: 'https://boxmove.example.com', route: 'browser' },
+  ],
+  steps: [{ n: 1, text: 'Compare the prices', source: 'p1', from: [] }],
+  rules: [
+    {
+      ...{ id: 'r1', words: 'Never book anything.', from: { messageId: 'shared', start: 0, end: 0 } },
+      check: { kind: 'never_act', act: ['book'] },
+    },
+  ],
+  result: { form: 'comparison', fields: ['price'] },
+  ...{ madeBy: 'bot', taughtAt: '2026-01-02T03:04:05.000Z' },
+};
+const withTask = (more: JsonObject, name = 'van-hire'): JsonObject => ({
+  ...BOT,
+  skills: [{ name, task: { ...TASK, ...more } }],
+});
 const linkTo = (v: Json): string => LINK + (pack(JSON.stringify(v)) ?? assert.fail('it is too large'));
 const fileOf = (bot: Json, more: JsonObject = {}): string =>
   JSON.stringify({ kind: 'xinu-bot', v: 1, sum: sha256Hex(canonicalJson(bot)), bot, ...more });
@@ -121,6 +143,93 @@ test('share_link.strict: a field that is not known, a wrong form and a hidden si
   refused(() => readShared(linkTo({ ...BOT, soul: key })), 'secret', 'a key');
 });
 
+test('share_link.task: a task is read field by field, and one with a field that no shared task has refuses all of it', () => {
+  for (const text of [linkTo(withTask({})), fileOf(withTask({}))])
+    assert.deepEqual(readShared(text).bot.skills, [{ name: 'van-hire', task: TASK }]);
+  const first = (list: string): JsonObject => (TASK[list] as JsonObject[])[0] ?? assert.fail(list);
+  const wrong: [string, JsonObject][] = [
+    ['a field that nobody knows', withTask({ autorun: true })],
+    ['steps that were learned elsewhere', withTask({ learned: [] })],
+    ['a system', withTask({ tool: { system: 'bank' } })],
+    ['another one in an input', withTask({ inputs: [{ ...first('inputs'), prefill: 'x' }] })],
+    [
+      'a value that it assumes',
+      withTask({ inputs: [{ ...first('inputs'), assume: { from: 'default', words: 'x' } }] }),
+    ],
+    ['an account', withTask({ sources: [{ ...first('sources'), account: 'x' }] })],
+    ['an item of a vault', withTask({ sources: [{ ...first('sources'), items: ['x'] }] })],
+    ['another one in a step', withTask({ steps: [{ ...first('steps'), run: 'x' }] })],
+    ['another one in a rule', withTask({ rules: [{ ...first('rules'), approved: true }] })],
+    [
+      'another one in the check of a rule',
+      withTask({ rules: [{ ...first('rules'), check: { kind: 'never_act', act: ['book'], not: 1 } }] }),
+    ],
+    ['another one in the result', withTask({ result: { form: 'text', fresh: { price: 1 } } })],
+    ['a wrong value', withTask({ exact: 'yes' })],
+    ['no list', withTask({ steps: 'x' })],
+    ['another name than the skill', withTask({}, 'other')],
+    ['no task', { ...BOT, skills: [{ name: 'van-hire', task: null }] }],
+    ['a part that is missing', { ...BOT, skills: [{ name: 'van-hire', task: { v: 1 } }] }],
+  ];
+  for (const [what, bot] of wrong) {
+    refused(() => readShared(linkTo(bot)), 'malformed', what);
+    refused(() => readShared(fileOf(bot)), 'malformed', `${what}, in a file`);
+  }
+});
+
+test('share_link.numbers: a number that is not whole is refused in plain words, and no sum is made of it', () => {
+  // By hand, as no sum can be made for these.
+  const fileWith = (bot: string): string =>
+    `{"kind":"xinu-bot","v":1,"sum":"${'0'.repeat(64)}","bot":${bot}}`;
+  const task = JSON.stringify(withTask({}));
+  for (const number of ['1.5', '-0.1', '1e-7', '1e999', '-1e999', '9007199254740993']) {
+    const inTask = task.replace('"n":1,', `"n":${number},`);
+    assert.notEqual(inTask, task);
+    for (const [where, bot] of [
+      ['a task', inTask],
+      [
+        'a day',
+        JSON.stringify({ ...BOT, routines: [{ ...ROUTINE, nth: [0] }] }).replace('[0]', `[${number}]`),
+      ],
+      ['the version', JSON.stringify(BOT).replace('"v":1', `"v":${number}`)],
+      ['a field that is not known', JSON.stringify(BOT).replace('{', `{"x":${number},`)],
+    ] as const) {
+      refused(() => readShared(fileWith(bot)), 'malformed', `${number} in ${where}`);
+      refused(() => readShared(LINK + (pack(bot) ?? '')), 'malformed', `${number} in ${where}, by a link`);
+    }
+  }
+  refused(() => readShared(fileWith(task)), 'damaged', 'the same with whole numbers gets as far as its sum');
+});
+
+test('share_link.unseen: each sign that nobody sees refuses a text that comes, and goes out of one that leaves', () => {
+  const unseen = [
+    ...[0x00ad, 0x034f, 0x061c, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180e, 0x200b, 0x200e, 0x2028],
+    ...[0x202e, 0x2060, 0x2066, 0x2800, 0x3164, 0xfe00, 0xfe0d, 0xfeff, 0xffa0, 0xfff9, 0x1d173],
+    ...[0xe0001, 0xe0041, 0xe007f, 0xe0100, 0xe01ef],
+  ];
+  for (const code of unseen) {
+    const what = `U+${code.toString(16)}`;
+    const soul = `Find${String.fromCodePoint(code)} flights.`;
+    for (const bot of [
+      { ...BOT, soul },
+      { ...BOT, starters: [soul] },
+      { ...BOT, skills: [{ ...SKILL, text: soul }] },
+      { ...BOT, routines: [{ ...ROUTINE, prompt: soul }] },
+      withTask({ steps: [{ n: 1, text: soul, from: [] }] }),
+    ]) {
+      refused(() => readShared(linkTo(bot)), 'malformed', what);
+      refused(() => readShared(fileOf(bot)), 'malformed', `${what}, in a file`);
+    }
+    assert.equal(new Scrub().text(soul), 'Find flights.', what);
+  }
+  const [joiner, other, picture] = ['\u200d', '\u200c', '\ufe0f'];
+  refused(() => readShared(linkTo({ ...BOT, soul: `a${joiner}${other}${joiner}b` })), 'malformed', 'a row');
+  // What is written with them: a flame in a heart, a word of Persian, a key with a number, Korean.
+  const soul = `\u2764${picture}${joiner}\u{1f525} می${other}خواهم 1${picture}\u20e3 한국어\n`;
+  assert.equal(readShared(linkTo({ ...BOT, soul })).bot.soul, soul);
+  assert.equal(new Scrub().text(soul), soul);
+});
+
 test('share_link.prototype: a name that would change every object is refused, and changes none', () => {
   for (const poison of [
     '{"v":1,"name":"A","soul":"B","__proto__":{"polluted":true}}',
@@ -166,6 +275,18 @@ test('share_scrub: what is private goes by its form, and the same text stays the
     [`file://${at('home', 'example', 'x')}`, '(left out)'],
     ['See ~/Documents/plan.md', 'See (left out)'],
     ['See C:\\Users\\example\\plan.md', 'See (left out)'],
+    [`Open ${at('run', 'user', '1000', 'plan.txt')} now`, 'Open (left out) now'],
+    [`Open ${at('mnt', 'disk', 'plan.txt')}, then go`, 'Open (left out), then go'],
+    [`Open ${at('srv', 'family', 'plan.txt')}`, 'Open (left out)'],
+    [`Open ${at('data', 'family', 'My trips', 'plan.txt')}`, 'Open (left out)'],
+    [`Open (${at('nix', 'store')})`, 'Open ((left out))'],
+    [`Open ${at('données', 'été')}`, 'Open (left out)'],
+    [`Open /${at('run', 'user', '1000')}`, 'Open (left out)'],
+    [`DIR=${at('workspace', 'plan')}`, 'DIR=(left out)'],
+    [`smb:/${at('nas', 'family', 'plan.txt')}`, '(left out)'],
+    [`Open ${['C:', 'Users', 'example', 'plan.md'].join('/')}`, 'Open (left out)'],
+    [`See https://example.org/a, ${at('data', 'plan')}`, 'See https://example.org/a, (left out)'],
+    [`https://example.org/?file=${at('run', 'user', '1000')}`, 'https://example.org/?file=(left out)'],
     ['Ask example@example.org', 'Ask (left out)'],
     ['Ask @example_name', 'Ask (left out)'],
     [`Call ${['+49', '30', '1234-5678'].join(' ')} now`, 'Call (left out) now'],
@@ -183,6 +304,16 @@ test('share_scrub: what is private goes by its form, and the same text stays the
   const stays =
     'Compare 3 airlines and/or trains at https://example.org/opt/fares from 9:00 to 17:30 for 1,200.50.';
   assert.equal(new Scrub().text(stays), stays);
+  for (const text of [
+    'https://example.org/run/user/guide and http://example.org/mnt/disk/a.html',
+    'https://example.org/{from}/{to}/fares/today',
+    'https://example.org/wiki/Fare_(trip)/more/words',
+    '[The fares](https://example.org/a/b/c?next=/d/e#/f/g), and/or he/she/they, 24/7, /flights',
+  ]) {
+    const scrub = new Scrub();
+    assert.equal(scrub.text(text), text);
+    assert.equal(scrub.count('path'), 0, text);
+  }
 
   const key = `sk-${fake('ant-', 40)}`;
   const text = new Scrub().text(`password: hunter22x\nkey ${key}\npassword: ~/x/y`);

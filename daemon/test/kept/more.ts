@@ -201,7 +201,7 @@ async function doesMore(w: World): Promise<void> {
         link?: string;
       };
       assert.ok(typeof link === 'string');
-      await phone.change('POST', '/shared-bots/preview', { text: link });
+      await phone.call('POST', '/shared-bots/preview', { text: link });
       const copy = { text: link, name: 'Larder', spaces: ['personal'] };
       const added = (await phone.change('POST', '/shared-bots', copy)) as unknown as NewBotAnswer;
       await phone.change('POST', `/proposals/${added.proposal.id}/resolve`, { decision: 'reject' });

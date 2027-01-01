@@ -72,6 +72,7 @@ test('put_back.unused: the first thing that is kept takes the mark away for good
     ['POST /secrets/{name}', { name: 'provider.anthropic' }],
     ['PUT /state/{key}', { key: 'read:thr_1' }],
     ['POST /push/register', {}],
+    ['POST /shared-bots/preview', {}],
   ] as const)
     assert.ok(!uses(s, route, params), route);
   // Each route that writes is either named as one that keeps nothing or counts, and those are few.

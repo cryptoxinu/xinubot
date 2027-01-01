@@ -1124,6 +1124,8 @@
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "bots", 2): return try botPage(words[1])
       case ("GET", "bots", 3) where words[2] == "share": return try share(words[1])
+      case ("POST", "shared-bots", 2) where words[1] == "preview":
+        return try preview(shared: read(SharedBotPreviewRequest.self, body))
       case ("GET", "wishes", 1): return try json(WishesAnswer(wishes: wishes))
       case ("GET", "meetings", _): return try readMeetings(words, before: asked("before"))
       case ("POST", "meetings", 2) where words[1] == "answers": return try meetingSaid(body)
@@ -1410,8 +1412,6 @@
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
       case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
-      case ("shared-bots", "preview"):
-        return try preview(shared: read(SharedBotPreviewRequest.self, body))
       case ("shared-bots", "shared-bots"):
         return try add(shared: read(SharedBotAddRequest.self, body))
       case ("proposals", "resolve") where newBots.waiting?.id == words[1]:

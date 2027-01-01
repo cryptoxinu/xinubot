@@ -34,11 +34,14 @@ test('cli.share: a link goes out with one command and comes in with another, and
 
   const open = (): number =>
     d.rows("SELECT id FROM proposals WHERE kind = 'recipe' AND state = 'open'").length;
+  const ops = () => d.rows('SELECT * FROM client_ops ORDER BY rowid');
+  const before = ops();
   const seen = await xinu.run(['import', 'preview'], shared.out);
   assert.equal(seen.exit, 0, seen.err);
   assert.match(seen.out, /^Airfare: Find cheap flights\./);
   assert.match(seen.out, /Somebody else wrote this bot\./);
   assert.equal(open(), 0, 'a look asks for nothing');
+  assert.deepEqual(ops(), before, 'and nothing of it is kept');
 
   const link = shared.out.trim();
   const added = await xinu.run(['import', link, '--name', 'Flights', '--op', 'one']);
@@ -47,8 +50,8 @@ test('cli.share: a link goes out with one command and comes in with another, and
   assert.equal(open(), 1);
   await xinu.run(['import', link, '--name', 'Flights', '--op', 'one']);
   assert.equal(open(), 1, 'the same id asks once');
-  const before = (await d.phone.call('GET', '/bots')) as unknown as { bots: { slug: string }[] };
-  assert.ok(!before.bots.some((b) => b.slug === 'flights'), 'nothing is there without a signature');
+  const now = (await d.phone.call('GET', '/bots')) as unknown as { bots: { slug: string }[] };
+  assert.ok(!now.bots.some((b) => b.slug === 'flights'), 'nothing is there without a signature');
 
   const fromFile = await xinu.run(['import', '--json'], String(all?.['file']));
   assert.equal(fromFile.exit, 0, fromFile.err);

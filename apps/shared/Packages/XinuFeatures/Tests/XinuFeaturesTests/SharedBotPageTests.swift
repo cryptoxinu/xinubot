@@ -56,6 +56,9 @@ import XinuSync
     #expect(model.offer?.bot == FakeBots.airfare && model.name == "Airfare Searcher")
     #expect(model.offer?.warnings.isEmpty == false)
     #expect(await demo.daemon.newBots.waiting == nil, "a look asks for nothing")
+    let look = try #require(await demo.daemon.seen.last { $0.path == "/shared-bots/preview" })
+    let asked = try JSONDecoder().decode(JSONObject.self, from: look.body)
+    #expect(asked.keys.sorted() == ["text"], "with an id the Mac would keep its answer")
 
     let body = try #require(await model.ask())
     #expect(await demo.daemon.bots.count == before, "nothing is there without a signature")

@@ -4442,13 +4442,11 @@ public struct BotShareAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// text: a link, a message with one link in it, or what a .xinubot file holds.
+/// text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept.
 public struct SharedBotPreviewRequest: Codable, Sendable, Equatable {
-  public var clientOpId: ClientOpId
   public var text: String
 
-  public init(clientOpId: ClientOpId, text: String) {
-    self.clientOpId = clientOpId
+  public init(text: String) {
     self.text = text
   }
 }
@@ -15138,7 +15136,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/bot-pictures", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/bots/{slug}/share", auth: .device, approvalKey: nil, mutation: false, transient: false),
-    Route(method: "POST", path: "/shared-bots/preview", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/shared-bots/preview", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/shared-bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/files", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/archive", auth: .device, approvalKey: nil, mutation: true, transient: false),

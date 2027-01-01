@@ -8,8 +8,7 @@ import { bodyOf, frontOf } from '../front-matter.ts';
 import type { HomeView } from '../home-repo.ts';
 import { originsOf } from '../home-log.ts';
 import { lookOf } from '../look.ts';
-import { recipeOf } from '../recipe-export.ts';
-import { openingOf } from '../recipe.ts';
+import { recipeOf, whyNoteStays } from '../recipe-export.ts';
 import type { Bot } from '../roster.ts';
 import {
   ASKS_ALL,
@@ -23,6 +22,7 @@ import {
   mayAsk,
   mayUse,
   readBlueprint,
+  sharedTask,
 } from './blueprint.ts';
 import { type Private, Scrub, factsOf, hasGap, isOnlyGaps } from './scrub.ts';
 
@@ -89,7 +89,7 @@ export function shareOf(r: Reader, o: ShareParts): Out {
     if (made === null) leave('routine');
     return made === null ? [] : [made];
   });
-  const starters = startersOf(r, o, scrub);
+  const starters = startersOf(r, o, space, scrub);
   // What of its first note goes is no note that stays.
   if (starters.length > 0 && (left.get('note') ?? 0) > 0) leave('note', -1);
   const made: Blueprint = {
@@ -118,11 +118,17 @@ export function shareOf(r: Reader, o: ShareParts): Out {
 const WHY_A_TASK_STAYS: ReadonlySet<string> = new Set(['memory', 'address', 'value']);
 
 const STARTERS_NOTE = 'getting-started';
-/** The lines of a list in the note with which a bot begins: what somebody could ask first. */
-function startersOf(r: Reader, { bot, view, mayHear }: ShareParts, scrub: Scrub): string[] {
+/**
+ * The lines of a list in the note with which a bot begins: what somebody could ask first. It is read past `recipeOf`, which
+ * was told to leave every note, so what keeps any other note here keeps this one too: that it is sensitive, of the other
+ * space, from outside or nothing that this device may know of.
+ */
+function startersOf(r: Reader, { bot, view, mayHear }: ShareParts, space: string, scrub: Scrub): string[] {
   const path = `bots/${bot.slug}/notes/${STARTERS_NOTE}.md`;
   if (!mayHear(path) || originsOf(r, path).includes('untrusted')) return [];
-  return (openingOf(view, bot.slug) ?? '')
+  const note = view.read(path);
+  if (note === null || whyNoteStays(note, space) !== null) return [];
+  return bodyOf(note)
     .split('\n')
     .flatMap((line) => /^\s*[-*] +(\S.*)$/.exec(line)?.[1] ?? [])
     .map((line) => cut(scrub.line(line), LIMITS.starter))
@@ -141,11 +147,13 @@ function skillFrom(name: string, text: string, task: string | undefined, scrub: 
   if (task !== undefined) {
     const json = JSON.parse(task) as Json;
     if (!isObject(json)) return null;
+    // What was learned on the sites is proved on one installation alone, and no other one takes it.
+    const plain = Object.fromEntries(Object.entries(json).filter(([field]) => field !== 'learned'));
     // Code made its id and its day, and they hold as many figures as an account has.
-    const { id, taughtAt, ...said } = json;
+    const { id, taughtAt, ...said } = plain;
     void [id, taughtAt];
     const words = JSON.stringify(said);
-    return scrub.text(words) === words ? { name, task: json } : null;
+    return scrub.text(words) === words ? { name, task: sharedTask(plain, name, 'a skill') } : null;
   }
   let front: Record<string, unknown>;
   try {

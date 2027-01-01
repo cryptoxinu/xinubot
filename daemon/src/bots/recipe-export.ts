@@ -157,8 +157,8 @@ export function recipeOf(
 }
 export const recipeText = (r: BotRecipe): string => jobText(r as unknown as Json);
 
-/** A note that says nothing of its space may be of either. */
-function whyNoteStays(text: string, space: string): string | null {
+/** Why a note may not leave, or null. One that says nothing of its space may be of either. */
+export function whyNoteStays(text: string, space: string): string | null {
   try {
     const front = frontOf(text);
     if (front['space'] !== space) return 'other_space';

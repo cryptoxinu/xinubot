@@ -2659,12 +2659,11 @@
       }
     },
     "SharedBotPreviewRequest": {
-      "description": "text: a link, a message with one link in it, or what a .xinubot file holds.",
+      "description": "text: a link, a message with one link in it, or what a .xinubot file holds. Nothing of it is kept.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "text"],
+      "required": ["text"],
       "properties": {
-        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "text": { "type": "string", "maxLength": 400000 }
       }
     },
@@ -8658,7 +8657,7 @@
     },
     "POST /shared-bots/preview": {
       "auth": "device",
-      "mutation": true,
+      "mutation": false,
       "request": { "$ref": "#/$defs/SharedBotPreviewRequest" },
       "response": { "$ref": "#/$defs/SharedBotPreviewAnswer" }
     },

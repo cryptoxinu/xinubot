@@ -6,6 +6,7 @@ import { MAX_NAME, isLine, isToolName } from '../bot-file.ts';
 import { type SaidLook, colourIn, shapeIn } from '../look.ts';
 import { isSlug } from '../names.ts';
 import { isSkillName } from '../../skills/folder.ts';
+import { readTask } from '../../tasks/schema/check.ts';
 import { STAND_INS } from '../../vault/file-text.ts';
 
 /** A skill in words, or a task that the owner taught, without what is of its owner alone (`tasks/share/`). */
@@ -73,9 +74,11 @@ export const ASKS_ALL = [...ASKS];
 
 /**
  * Signs that nobody sees: they could turn a line around, or hide words in a text that the owner reads before they sign.
- * The two joiners stay, as Persian and many emoji are written with them.
+ * The two joiners and the two selectors of a picture stay, as Persian and many emoji are written with them. No more than two
+ * of them ever stand together, and a longer row could spell something.
  */
-const UNSEEN = /[[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\u{e0100}-\u{e01ef}]--[\n\t\u200c\u200d]]/gv;
+const UNSEEN =
+  /[[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]--[\ufe0e-\ufe0f\u200c-\u200d\n\t]]|[\ufe0e-\ufe0f\u200c-\u200d]{3,}/gv;
 export const withoutUnseen = (text: string): string => text.replace(/\r\n?/g, '\n').replace(UNSEEN, '');
 const hasUnseen = (text: string): boolean => text.search(UNSEEN) >= 0;
 
@@ -93,6 +96,9 @@ function textsIn(given: unknown): string[] {
       // It would name an item in the vault of whoever adds the bot.
       if (v.search(STAND_INS) >= 0) malformed('a text', 'names an item of a vault');
       texts.push(v);
+    } else if (typeof v === 'number') {
+      // Nothing in a shared bot is counted in parts, and the sum of a file is made of whole numbers alone.
+      if (!Number.isSafeInteger(v)) malformed('a number', 'is not whole');
     } else if (Array.isArray(v)) for (const x of v) walk(x, deep + 1);
     else if (typeof v === 'object' && v !== null)
       for (const [key, x] of Object.entries(v)) {
@@ -149,13 +155,40 @@ export const isModelName = (v: unknown): v is string => typeof v === 'string' &&
 
 const skillName = (v: Json | undefined, at: string): string =>
   typeof v === 'string' && isSkillName(v) ? v : malformed(at, 'has no short name');
+/** What stands in the lists of a task that travels: the fields that each entry has, and those that it may have. */
+const TASK_PARTS: Readonly<Record<string, readonly [must: readonly string[], may?: readonly string[]]>> = {
+  inputs: [['name', 'type', 'required']],
+  sources: [['id', 'label', 'route'], ['origin']],
+  steps: [['n', 'text', 'from'], ['source']],
+  rules: [['id', 'words', 'from', 'check']],
+};
+const TASK = [
+  ...['v', 'id', 'name', 'title', 'when', 'notFor', 'inputs', 'sources', 'steps', 'exact', 'rules'],
+  ...['result', 'madeBy', 'taughtAt'],
+];
+/**
+ * A task as `plainTask` makes one to travel, and no other. A task of this installation knows more fields, such as an account,
+ * an item of the vault or a value that it assumes: `takenTask` would drop them, and here they refuse all of it.
+ */
+export function sharedTask(v: Json | undefined, name: string, at: string): JsonObject {
+  const task = fields(v, at, TASK);
+  for (const [part, [must, may]] of Object.entries(TASK_PARTS))
+    list(task[part], `${at}, its ${part},`, MOST_PARTS, (x, where) => fields(x, where, must, may));
+  fields(task['result'], `${at}, its result,`, ['form'], ['fields']);
+  try {
+    if (readTask(JSON.stringify(task)).name === name) return task;
+  } catch (e) {
+    // It names the field that is wrong, which are words of whoever sent it.
+    if (!(e instanceof XinuError)) throw e;
+  }
+  return malformed(at, 'is no task that can be read');
+}
 function skillIn(v: Json, at: string): SharedSkill {
   const isTask = typeof v === 'object' && v !== null && !Array.isArray(v) && Object.hasOwn(v, 'task');
   if (isTask) {
-    const { name, task } = fields(v, at, ['name', 'task']);
-    // What is in it is read by `takenTask`, which takes its own list of fields and makes its text anew.
-    if (typeof task !== 'object' || task === null || Array.isArray(task)) return malformed(at, 'is no task');
-    return { name: skillName(name, at), task };
+    const s = fields(v, at, ['name', 'task']);
+    const name = skillName(s['name'], at);
+    return { name, task: sharedTask(s['task'], name, at) };
   }
   const s = fields(v, at, ['name', 'description', 'text']);
   return {

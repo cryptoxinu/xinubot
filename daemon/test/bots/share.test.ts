@@ -10,8 +10,11 @@ import type {
 import { readBlueprint } from '../../src/bots/share/blueprint.ts';
 import { LINK, WEB_LINKS, readShared, shared, unpack } from '../../src/bots/share/link.ts';
 import { shareOf, shownOf } from '../../src/bots/share/out.ts';
+import type { TaskJson } from '../../src/tasks/schema/types.ts';
+import { filesOf } from '../../src/tasks/teach/files.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { codeIs, fake } from '../support/temp-store.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const SOUL =
   'Find the cheapest flights for the dates that I name.\nCompare three airlines, and say what a bag costs.\n';
@@ -55,7 +58,7 @@ const told = (soul: string): Partial<BotRecipe> => ({
 const share = (b: BotsTest, slug = 'airfare'): Promise<BotShareAnswer> =>
   b.route('GET /bots/{slug}/share', { params: { slug } });
 const preview = (b: BotsTest, text: string): Promise<SharedBotPreviewAnswer> =>
-  b.route('POST /shared-bots/preview', { body: { clientOpId: 'look', text } });
+  b.route('POST /shared-bots/preview', { body: { text } });
 let wishes = 0;
 const add = (b: BotsTest, text: string, more: JsonObject = {}): Promise<NewBotAnswer> =>
   b.route('POST /shared-bots', {
@@ -67,6 +70,23 @@ const allOf = (s: BotShareAnswer): string => {
   void leftOut;
   return `${JSON.stringify(out)}\n${unpack((s.link ?? '').slice(LINK.length))}`;
 };
+/** The same when these files of its folder say something else, as if they had come in before `home/` refused it. */
+const shareWith = (b: BotsTest, files: Readonly<Record<string, string>>): BotShareAnswer =>
+  b.read((r) => {
+    const view = b.port('homeRepo').view(r) ?? assert.fail('there is no home');
+    const { bot, leftOut } = shareOf(r, {
+      bot: b.port('roster').find(r, 'airfare') ?? assert.fail('there is no bot'),
+      view: {
+        commit: view.commit,
+        read: (path) => files[path] ?? view.read(path),
+        list: (folder) => view.list(folder),
+        files: (folder) => view.files(folder),
+      },
+      ...{ now: b.clock.now(), redactor: b.port('redactor'), mayHear: () => true },
+    });
+    const skills = bot.skills.map((x) => ({ name: x.name, text: JSON.stringify(x) }));
+    return { bot: shownOf(bot, skills), ...shared(bot), leftOut };
+  });
 const count = (b: BotsTest, sql: string): unknown => b.read((r) => r.prepare(sql).get([]))?.['n'];
 const reasonIs = (reason: string) => (e: unknown) => {
   assert.equal((e as { details?: JsonObject }).details?.['reason'], reason);
@@ -94,11 +114,13 @@ test('share.journey: a bot is made, shared, looked at, added by its link and sig
 
   const b = await botsStart(t);
   const grants = count(b, 'SELECT count(*) AS n FROM grants');
-  const before = [
+  const state = (): unknown[] => [
     b.commits(),
     count(b, 'SELECT count(*) AS n FROM proposals'),
     count(b, 'SELECT count(*) AS n FROM events'),
+    count(b, 'SELECT count(*) AS n FROM client_ops'),
   ];
+  const before = state();
   const seen = await preview(b, `Look at this one!\n${link}\nIt is good.`);
   assert.deepEqual(seen.bot, out.bot, 'what was shown to the one is shown to the other');
   assert.deepEqual(seen.warnings, [
@@ -108,15 +130,7 @@ test('share.journey: a bot is made, shared, looked at, added by its link and sig
     'It asks you each time before it does something outside.',
   ]);
   assert.deepEqual(await preview(b, out.file), seen, 'the file says the same');
-  assert.deepEqual(
-    [
-      b.commits(),
-      count(b, 'SELECT count(*) AS n FROM proposals'),
-      count(b, 'SELECT count(*) AS n FROM events'),
-    ],
-    before,
-    'a look changes nothing',
-  );
+  assert.deepEqual(state(), before, 'a look changes nothing');
 
   const { slug, proposal } = await add(b, link);
   assert.deepEqual(
@@ -182,6 +196,7 @@ test('share.private: nothing of the owner goes out, wherever it stands', async (
   const b = await botsStart(t);
   const KEY = `sk-${fake('ant-', 40)}`;
   const HOME = ['', 'Users', 'example', 'Trips', 'plan.pdf'].join('/');
+  const RUNTIME = ['', 'run', 'user', '1000', 'plan.pdf'].join('/');
   const ACCOUNT = b.newId('acc');
   // In parts, so that no address and no number stands in this file.
   const PHONE = ['+49', '30', '1234', '5678'].join(' ');
@@ -190,6 +205,7 @@ test('share.private: nothing of the owner goes out, wherever it stands', async (
   const MINE = [
     `The key of the airline is ${KEY}.`,
     `Read ${HOME} first.`,
+    `Look into ${RUNTIME}, then go on.`,
     'Pay with [vault: Visa ending 1111].',
     `Send it with ${ACCOUNT}.`,
     `Write to example@example.org or call ${PHONE}.`,
@@ -197,6 +213,7 @@ test('share.private: nothing of the owner goes out, wherever it stands', async (
     `The printer is at http://${PRINTER}:8080/status and at ${DISK}.`,
   ];
   const secrets = [
+    ...['run/user', 'plan.pdf'],
     ...[KEY, HOME, 'Trips', 'Visa', '1111', ACCOUNT, 'example@', '1234 5678', 'docs.google', '192.168', DISK],
     ...[
       'CANARY-CORE',
@@ -224,31 +241,9 @@ test('share.private: nothing of the owner goes out, wherever it stands', async (
   await b.right('airfare.mode', 'run_everything');
 
   // `home/` takes no key from anybody, so here one stands in the files as if it had come in before that was so.
-  const out = b.read((r): BotShareAnswer => {
-    const view = b.port('homeRepo').view(r) ?? assert.fail('there is no home');
-    const more: Record<string, string> = {
-      'bots/airfare/SOUL.md': `${MINE.join('\n')}\nI live in Ljubljana.\n`,
-      'bots/airfare/skills/fare-check/SKILL.md': `${MINE.join('\n')}\n`,
-    };
-    const { bot, leftOut } = shareOf(r, {
-      bot: b.port('roster').find(r, 'airfare') ?? assert.fail('there is no bot'),
-      view: {
-        commit: view.commit,
-        read: (path) =>
-          more[path] === undefined ? view.read(path) : `${view.read(path) ?? ''}${more[path]}`,
-        list: (folder) => view.list(folder),
-        files: (folder) => view.files(folder),
-      },
-      ...{ now: b.clock.now(), redactor: b.port('redactor'), mayHear: () => true },
-    });
-    return {
-      bot: shownOf(
-        bot,
-        bot.skills.map((x) => ({ name: x.name, text: JSON.stringify(x) })),
-      ),
-      ...shared(bot),
-      leftOut,
-    };
+  const out = shareWith(b, {
+    'bots/airfare/SOUL.md': `${SOUL}${MINE.join('\n')}\nI live in Ljubljana.\n`,
+    'bots/airfare/skills/fare-check/SKILL.md': `${SKILL}${MINE.join('\n')}\n`,
   });
   const all = allOf(out);
   for (const secret of secrets) assert.ok(!all.includes(secret), secret);
@@ -264,6 +259,93 @@ test('share.private: nothing of the owner goes out, wherever it stands', async (
     '1 line about you',
   ])
     assert.ok(out.leftOut.includes(said), `${said}: ${out.leftOut.join(', ')}`);
+});
+
+test('share.starters: what to ask first stays when its note is private, of the other space or cannot be read', async (t) => {
+  const b = await botsStart(t);
+  await airfare(b);
+  const withNote = (front: string): BotShareAnswer =>
+    shareWith(b, { 'bots/airfare/notes/getting-started.md': `${front}Ask me:\n\n- CANARY-STARTER\n` });
+  for (const front of ['---\nspace: personal\n---\n', '---\nspace: personal\nsensitive: false\n---\n']) {
+    const out = withNote(front);
+    assert.deepEqual(out.bot.starters, ['CANARY-STARTER'], front);
+    assert.ok(unpack((out.link ?? '').slice(LINK.length)).includes('CANARY'), 'it would be found');
+    assert.ok(out.file.includes('CANARY'), 'and in the file');
+  }
+  for (const [front, said] of [
+    ['---\nspace: personal\nsensitive: true\n---\n', '1 private note'],
+    ['---\nspace: personal\nsensitive: health\n---\n', '1 private note'],
+    ['---\nspace: work\n---\n', '1 part from your other space'],
+    ['---\nsensitive: false\n---\n', '1 part from your other space'],
+    ['', '1 part from your other space'],
+    ['---\nspace: [personal\n---\n', null],
+  ] as const) {
+    const out = withNote(front);
+    assert.deepEqual(out.bot.starters, [], front);
+    assert.ok(!allOf(out).includes('CANARY'), front);
+    if (said !== null) assert.ok(out.leftOut.includes(said), `${front}: ${out.leftOut.join(', ')}`);
+  }
+});
+
+test('share.task: what the owner taught goes without what was learned, and comes in as it was shown', async (t) => {
+  const b = await botsStart(t);
+  await airfare(b);
+  const from = { messageId: 'msg_canary', start: 0, end: 9 };
+  const task: TaskJson = {
+    ...{ v: 1, id: `tsk-${'7'.repeat(26)}`, name: 'van-hire', title: 'Van hire', exact: false },
+    ...{ when: 'Whenever I ask for a van', notFor: [] },
+    inputs: [{ name: 'days', type: 'days', required: true }],
+    sources: [{ id: 'vans', label: 'The vans', origin: 'https://boxmove.example.com', route: 'browser' }],
+    steps: [{ n: 1, text: 'Compare the prices', source: 'vans', from: [from] }],
+    rules: [{ id: 'r1', words: 'Never book anything', from, check: { kind: 'never_act', act: ['book'] } }],
+    result: { form: 'comparison', fields: ['price'] },
+    ...{ madeBy: 'owner', taughtAt: '2026-01-02T03:04:05.000Z' },
+    learned: [
+      {
+        ...{ host: 'boxmove.example.com', version: 1, proved: false },
+        steps: [{ do: 'open', path: '/canary/vans' }],
+      },
+    ],
+  };
+  b.tx((x) =>
+    b.port('homeRepo').commitIn(x, {
+      ...{ verb: 'create', origin: 'owner', files: filesOf('airfare', task, 'personal') },
+      actor: { kind: 'system', job: 'test' },
+    }),
+  );
+  const out = await share(b);
+  assert.deepEqual(out.bot.skills.map((s) => s.name).sort(), ['fare-check', 'van-hire']);
+  assert.doesNotMatch(allOf(out), /canary|learned/i);
+  for (const text of [out.link ?? '', out.file]) assert.deepEqual((await preview(b, text)).bot, out.bot);
+});
+
+test('share.look_keeps_nothing: the daemon keeps nothing of a bot that somebody only looks at', async (t) => {
+  const d = await wholeDaemon(t, []);
+  assert.equal(await d.host.need('bots'), 'ready', d.lines.slice(-8).join(''));
+  const { bot } = readBlueprint({ v: 1, name: 'Airfare', soul: 'CANARY-LOOK: find cheap flights.\n' });
+  const { link = '', file } = shared(bot);
+  const ops = () => d.rows('SELECT * FROM client_ops ORDER BY rowid');
+  /** The tables with a word of it, in any column. */
+  const keptIn = (): string[] =>
+    d
+      .rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE TABLE%'")
+      .map(({ name }) => String(name))
+      .filter((name) => JSON.stringify(d.rows(`SELECT * FROM "${name}"`)).includes('CANARY-LOOK'));
+  const before = ops();
+  for (const text of [link, file]) {
+    const seen = await d.phone.call('POST', '/shared-bots/preview', { text });
+    assert.equal((seen as unknown as SharedBotPreviewAnswer).bot.instructions, bot.soul);
+  }
+  await assert.rejects(
+    d.phone.call('POST', '/shared-bots/preview', { text: 'CANARY-LOOK' }),
+    /invalid_argument/,
+  );
+  assert.deepEqual(ops(), before, 'no answer and no digest of what was asked');
+  assert.deepEqual(keptIn(), []);
+
+  // The wish for it is kept, so the search above would have found it.
+  await d.phone.change('POST', '/shared-bots', { text: link, spaces: SPACES });
+  assert.ok(keptIn().includes('client_ops'));
 });
 
 test('share.nothing: a bot that is told only what is private is not shared', async (t) => {
