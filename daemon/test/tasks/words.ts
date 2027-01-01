@@ -1,4 +1,5 @@
 import type { MessageBlock } from '@xinu/proto';
+import type { Span } from '../../src/tasks/schema/types.ts';
 import { draftOf } from '../../src/tasks/teach/draft.ts';
 import { type Made, type Places, type Proposal, madeOf } from '../../src/tasks/teach/proposal.ts';
 import { type Said, saidIn } from '../../src/tasks/teach/said.ts';
@@ -31,5 +32,14 @@ export const TRAVEL_WRITTEN: Proposal = {
   rules: [{ words: 'Never book anything.' }],
   result: { form: 'comparison', fields: [] },
 };
-export const made = (said: readonly Said[], p: Proposal | null = null, places = NO_PLACES): Made =>
-  madeOf(p ?? draftOf(said, []), said, { id: TASK_ID, places, at: 0, taken: new Set(), madeBy: 'owner' });
+/** `whole`: where the statement stands. What nothing was made of there is kept as it was said. */
+export const made = (
+  said: readonly Said[],
+  p: Proposal | null = null,
+  places = NO_PLACES,
+  whole?: readonly Span[],
+): Made =>
+  madeOf(p ?? draftOf(said, []), said, {
+    ...{ id: TASK_ID, places, at: 0, taken: new Set<string>(), madeBy: 'owner' },
+    ...(whole === undefined ? {} : { whole }),
+  });

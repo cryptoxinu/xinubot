@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -16,7 +17,9 @@ import XinuStore
   private let id = UUID()
 
   /// A phone that knows one bot with one talk.
-  private func phone() async throws -> Device {
+  private func phone(
+    now: @escaping @Sendable () -> Date = { Date() }
+  ) async throws -> Device {
     await daemon.turn {
       $0.bots = [
         BotRecord(
@@ -26,7 +29,7 @@ import XinuStore
     }
     await daemon.add(thread: plainThread())
     let phone = try await Device(
-      daemon, id: "dev_1", mirror: vault, clock: StoppedClock(), shelf: shelf)
+      daemon, id: "dev_1", mirror: vault, clock: StoppedClock(), shelf: shelf, now: now)
     return phone
   }
 
@@ -38,8 +41,10 @@ import XinuStore
   }
 
   /// The app was open once, and the phone is locked now.
-  private func pocketed() async throws -> Device {
-    let before = try await phone()
+  private func pocketed(
+    now: @escaping @Sendable () -> Date = { Date() }
+  ) async throws -> Device {
+    let before = try await phone(now: now)
     try await read(try await before.open())
     await before.client.take(.locked)
     let after = before.relaunched()
@@ -142,6 +147,55 @@ import XinuStore
     #expect(await daemon.messages.isEmpty)
     #expect(shelf.state.withLock { $0.kept }.isEmpty)
     await later.close()
+  }
+
+  // MARK: When they were said
+
+  /// Every look at the clock finds it later than the one before, as two looks at a real one may.
+  private func movingClock() -> @Sendable () -> Date {
+    let looks = Looks()
+    return { Date() + Double(looks.next()) / 1000 }
+  }
+  private final class Looks: Sendable {
+    private let count = Mutex(0)
+    func next() -> Int {
+      count.withLock {
+        $0 += 1
+        return $0
+      }
+    }
+  }
+  private func snooze() -> Mutation {
+    let notice = FiringNotice(bot: "sage", slug: "r-cat", firing: "one")
+    return Mutation(kind: .other, route: notice.route, body: ["state": .string("snooze")])
+  }
+
+  /// "In an hour" counts from the tap: for the Mac by what stands in the answer, for this device by the row that keeps it.
+  @Test func anAnswerIsAsOldAsItsRow() async throws {
+    let phone = try await phone(now: movingClock())
+    let workspace = try await phone.open()
+    await daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("no connection") { !workspace.link.isLive }
+    _ = try await phone.client.carry(snooze(), id: id)
+    let row = try #require(try await workspace.store.outbox().first)
+    #expect(row.mutation.body["said"] == .integer(Int64(row.createdAt)))
+    await workspace.close()
+  }
+
+  @Test func anAnswerOnTheShelfIsAsOldAsItsPlaceThere() async throws {
+    struct Kept: Decodable {
+      let at: Millis
+      let mutation: Mutation
+    }
+    let phone = try await pocketed(now: movingClock())
+    await daemon.turn { $0.unreachable = .hostSilent }
+    #expect(try await !phone.client.carry(snooze(), id: id))
+    let words = try #require(shelf.state.withLock { $0.kept.values.first })
+    let kept = try JSONDecoder().decode(Kept.self, from: words)
+    #expect(kept.mutation.body["said"] == .integer(Int64(kept.at)))
   }
 
   // MARK: By which way they came

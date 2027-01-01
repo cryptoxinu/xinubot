@@ -2,6 +2,7 @@ import { cpSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
+import { inspect } from 'node:util';
 import { openKeep, packFolder } from '../../../tools/src/released/xkeep.ts';
 import { until } from '../support/model-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -76,8 +77,9 @@ export async function makeInstallation(
         faults.push(new Error(`the part ${part.name} cannot be put`, { cause: e }));
       }
     }
-    // All of them are named, also those behind the first.
-    if (faults.length > 0) throw new AggregateError(faults);
+    // All of them are named, also those behind the first. A report of a test run may print the message alone.
+    if (faults.length > 0)
+      throw new AggregateError(faults, faults.map((f) => `${f.message}: ${inspect(f.cause)}`).join('\n'));
     // In one step, so that nothing is written between two files: what is there is what a cut of the power leaves.
     cpSync(d.root, join(keep, 'data'), {
       recursive: true,

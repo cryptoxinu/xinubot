@@ -10,6 +10,7 @@ import { type TaskRun, taskRunsOf } from '../pick/runs.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { checksOf } from '../rules/held.ts';
 import type { RuleCheck, TaskJson, TaskSource } from '../schema/types.ts';
+import { actsNamed } from '../teach/bans.ts';
 import { taskOf } from '../teach/files.ts';
 import type { SiteSteps } from './book.ts';
 
@@ -50,9 +51,32 @@ export function saysOnly(
   return said.length > 0 && said.every((w) => known.has(withoutOrdinal(w)) || BESIDE.has(w));
 }
 
+/** How every lookup begins, whatever the task is called. */
+const LOOKS = new Set('search look check find compare'.split(' '));
+/** "The way I do" says that the other steps are how. */
+const AS_TAUGHT = / (?:the way|as|like) i do(?: it)?$/u;
+/** Every comparison ends with its one pick. */
+const ONE_PICK = /^(?:(?:and|then) )*one pick$/u;
+/**
+ * "When I give you a place and dates, search the trip the way I do. ... Then one pick.": what the owner says of the whole of
+ * it is kept as a step too. It asks for nothing beside the places and their comparison when it is the title and no more.
+ */
+function isOfTheWhole(text: string, title: string): boolean {
+  const plain = spokenPlainly(text);
+  if (ONE_PICK.test(plain)) return true;
+  const said = tokens(plain.replace(AS_TAUGHT, ''));
+  const called = tokens(title);
+  return (
+    LOOKS.has(said[0] ?? '') &&
+    actsNamed(plain).length === 0 &&
+    called.every((w) => said.includes(w)) &&
+    said.every((w, i) => i === 0 || called.includes(w) || BESIDE.has(w))
+  );
+}
+
 const isSite = (s: TaskSource): s is SiteSource => s.origin !== undefined;
 /** Whether every line of the task is one that code carries out: a look at one of its places, or a rule that it holds. */
-export function isForCode({ sources, steps, rules, exact, result, tool }: TaskJson): boolean {
+export function isForCode({ title, sources, steps, rules, exact, result, tool }: TaskJson): boolean {
   const isAtPlace = ({ source, text }: TaskJson['steps'][number]): boolean =>
     source !== undefined || sources.some((s) => text.toLowerCase().includes(s.label.toLowerCase()));
   const isHeld = (rule: TaskJson['rules'][number]): boolean => {
@@ -65,7 +89,7 @@ export function isForCode({ sources, steps, rules, exact, result, tool }: TaskJs
     result.form === 'comparison' &&
     sources.length > 0 &&
     sources.every(isSite) &&
-    steps.every(isAtPlace) &&
+    steps.every((s) => isAtPlace(s) || isOfTheWhole(s.text, title)) &&
     rules.every(isHeld)
   );
 }

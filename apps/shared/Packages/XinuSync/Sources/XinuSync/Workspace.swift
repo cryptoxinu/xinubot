@@ -959,10 +959,10 @@ public final class Workspace {
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }
 
-  /// What the owner said outside the app. The same id twice is one thing.
-  func keep(_ mutation: Mutation, as id: UUID) async throws {
+  /// What the owner said outside the app, and when. The same id twice is one thing.
+  func keep(_ mutation: Mutation, as id: UUID, at time: Date) async throws {
     guard try await !store.knows(op: id) else { return }
-    try await store.enqueue(mutation, id: id, at: now().millis)
+    try await store.enqueue(mutation, id: id, at: time.millis)
     Task { await engine.flush() }
   }
 

@@ -73,7 +73,8 @@ test(
     const thread = await d.thread();
     const next = await d.asks(thread, 'Trip search, Porto, 2 to 5 April.');
     assert.equal(next.state, 'succeeded', d.lines.slice(-8).join(''));
-    assert.equal(d.heard.length, heard);
+    const why = `${d.lines.slice(-8).join('')}\n${d.heard.at(-1)?.slice(-3000) ?? ''}`;
+    assert.equal(d.heard.length, heard, why);
     assert.equal(d.chats().length, asked, 'no model was asked');
     for (const host of [LARKWING, FAREFINCH] as const)
       assert.equal(results(d, host).at(-1), '/results?place=Porto&from=2026-04-02&to=2026-04-05');

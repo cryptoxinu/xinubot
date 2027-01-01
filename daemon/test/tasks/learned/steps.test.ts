@@ -13,6 +13,9 @@ import {
   siteOfFile,
 } from '../../../src/tasks/learned/types.ts';
 import type { TaskJson } from '../../../src/tasks/schema/types.ts';
+import { proposalIn } from '../../../src/tasks/teach/writer.ts';
+import { TEACHES, TRAVEL_LIST, TRIP } from '../../support/travel-day.ts';
+import { made, typed } from '../words.ts';
 
 // Learned steps are a list of data (L89f): what code makes of a run, what it takes from a file, and when it goes alone.
 
@@ -178,4 +181,33 @@ test('learned.alone: a task with anything that code does not carry out is for a 
     ['a place without an address', { sources: [{ id: 'x', label: 'My notes', route: 'tool' }] }],
   ];
   for (const [why, more] of NOT) assert.ok(!isForCode({ ...TASK, ...more }), why);
+});
+
+test('learned.alone: the trip search is for code in the words in which its owner teaches it', () => {
+  const siteOf = (name: string): { origin: string } | null => {
+    const found = TRAVEL_LIST.find((s) => s.names.includes(name));
+    return found === undefined ? null : { origin: found.origin };
+  };
+  const said = [typed(TEACHES)];
+  const whole = [{ messageId: 'msg_1', start: 0, end: TEACHES.length }];
+  const { task } = made(said, proposalIn(JSON.stringify(TRIP)), { siteOf }, whole);
+  // What the writer has left out is kept as the owner said it, and no place stands in it.
+  const texts = task.steps.map((s) => s.text);
+  assert.deepEqual([texts[0], texts.at(-1)], ['search the trip the way I do', 'one pick']);
+  assert.ok(isForCode(task), JSON.stringify(task));
+});
+
+test('learned.alone: a step without a place is for code only where it is the task itself', () => {
+  const withStep = (text: string, title = TASK.title): TaskJson => ({
+    ...{ ...TASK, title },
+    steps: [{ n: 1, text, from: [] }, ...TASK.steps],
+  });
+  for (const text of ['search the trip the way I do', 'Search my trip', 'then one pick'])
+    assert.ok(isForCode(withStep(text)), text);
+  for (const text of [
+    ...['search the trip for two people', 'search', 'the trip search', 'search and book the trip'],
+    ...['one pick for Ana', 'search the trip the way I do and write to Ana'],
+  ])
+    assert.ok(!isForCode(withStep(text)), text);
+  assert.ok(!isForCode(withStep('search and book the trip', 'Book trip search')), 'an act of its own name');
 });
