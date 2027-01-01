@@ -20,6 +20,7 @@ import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
+import { packagesOf } from '../tools/shell/runtime.ts';
 import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, LIMITS, PARSER_LIMITS } from './limits.ts';
 import type { EntryDraft } from './entries.ts';
 import type { Ask, Entries, Parsed } from './parse.ts';
@@ -98,13 +99,16 @@ export interface Program {
 }
 function ours(): Program {
   if (existsSync(BUNDLED)) return { bundle: BUNDLED, start: './parser.mjs', files: [], folders: [] };
-  const root = realpathSync.native(join(import.meta.dirname, '..', '..', '..'));
-  const [source, modules] = [join(root, 'daemon', 'src'), 'node_modules'];
+  return fromSource(realpathSync.native(join(import.meta.dirname, '..', '..', '..')));
+}
+/** The program of a checkout that nobody has built. */
+export function fromSource(root: string): Program {
+  const source = join(root, 'daemon', 'src');
   return {
     bundle: null,
     start: join(source, 'documents', 'parser.ts'),
     files: [join(root, 'package.json'), join(root, 'daemon', 'package.json')],
-    folders: [source, join(root, 'daemon', modules), join(root, modules)],
+    folders: [source, join(root, 'daemon', 'node_modules'), packagesOf(root)],
   };
 }
 /** The maps of the letters are many files, and only a PDF needs them and the readers of scans. */

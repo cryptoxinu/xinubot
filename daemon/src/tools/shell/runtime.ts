@@ -1,4 +1,5 @@
-import { dirname } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 /** The program that runs the daemon. A job gets it too, to read and to start, under the name `node`. */
 export interface Runtime {
@@ -24,6 +25,12 @@ export function ownRuntime(): Runtime {
     report.excludeNetwork = before;
   }
 }
+
+/**
+ * Where the packages of a checkout lie. A copy of one can have them behind a link, and a sandbox judges real paths only: what
+ * it opens under the name of the link stays shut.
+ */
+export const packagesOf = (checkout: string): string => realpathSync.native(join(checkout, 'node_modules'));
 
 /** What must be open for one library: its folder, and with Homebrew the links to it and the settings of OpenSSL. */
 function readBy(library: string): string[] {
