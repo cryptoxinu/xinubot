@@ -1508,7 +1508,8 @@ the owner turns it on. Nobody hops to a profile that shares the same allowance, 
   account. That holds at a limit and for a plan that cannot be reached alike. What is not known is taken for the same.
   The plan that was asked before stays in the comparison when it is paused or signed out. It is the same rule where the
   model is left to Automatic too: one that may not take over is in no chain, also when nobody else is left, and the owner
-  reads why. Only the plan that they put first themselves is compared with none.
+  reads why. A plan is compared only with those that are asked before it, so the first one is compared with none. When all
+  of them are at their limits it stays, and the run waits for its time of reset.
 - **What neither setting lifts:** the next plan must be allowed by signature for that space, which on the computer of
   another person means the person's own (R-248). It must carry the signed word that nothing is paid beside it. It is never a
   key that is paid by use: that stands in the owner's list or is not asked. It is signed in, not paused, and its program is

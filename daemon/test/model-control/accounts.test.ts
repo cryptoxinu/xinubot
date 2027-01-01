@@ -545,6 +545,44 @@ test('accounts.left_outage: when the first account cannot be reached a message g
   }
 });
 
+test('accounts.left_all_full: with Manual and nobody put first, two accounts at their limits leave the reset of the first to wait for', async (t) => {
+  const steps = { [PERSONAL]: [answers('From Personal.')], [BACKUP]: [answers('From Backup.')] };
+  const d = await planAccounts(t, steps, { model: SONNET });
+  // Both were allowed in the same moment. The owner allowed this one later.
+  d.store.tx((tx) =>
+    tx
+      .prepare('UPDATE policy_items SET created_at = created_at + 1 WHERE key = ?')
+      .run([`personal/${slugOf(BACKUP)}`]),
+  );
+  const threadId = await leftToAutomatic(d, null);
+  const found = () => d.host.port('modelChoice').resolve('talk', { space: 'personal', threadId });
+  assert.equal(found().now?.profile, PERSONAL);
+  const back = d.host.clock.now() + 2 * HOUR;
+  d.fills(PERSONAL, back);
+  // The other one is back sooner, and with Manual that is still no reason to go there.
+  d.fills(BACKUP, d.host.clock.now() + HOUR);
+  const { outcome, chain, skipped } = found();
+  assert.equal(outcome, 'exhausted');
+  assert.deepEqual(
+    chain.map((ref) => ref.profile),
+    [PERSONAL],
+  );
+  assert.deepEqual(
+    skipped.map((s) => [s.ref.profile, s.until]),
+    [[PERSONAL, back]],
+  );
+
+  const run = await sends(d, threadId, 'Hello');
+  assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-12).join(''));
+  assert.ok(waitsForLimit(d, run));
+  await d.waited(HOUR + MINUTE);
+  assert.ok(!d.asked().includes(BACKUP));
+  await d.waited(HOUR);
+  await until('the first account has gone on', () => stateOf(d, run) === 'succeeded', 20_000);
+  assert.deepEqual(saidIn(d, run), ['From Personal.']);
+  assert.ok(!d.asked().includes(BACKUP));
+});
+
 test('accounts.leave: work that nobody attends takes the other account only with a leave for that one (R-637)', async (t) => {
   const d = await planAccounts(t, { [PERSONAL]: [answers('P.')], [BACKUP]: [answers('B.')] });
   await switching(d, 'automatic');
