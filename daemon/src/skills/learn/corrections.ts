@@ -83,7 +83,6 @@ export function correctionsOf(
          JOIN threads h ON h.id = m.thread_id JOIN devices d ON d.id = m.device_id
        WHERE h.bot = ?1 AND h.space = ?2 AND h.private_to IS NULL AND m.created_at >= ?3
          AND ${THEIR_MESSAGE} AND NOT ${FOR_ONE_ELSE}
-         AND EXISTS (SELECT 1 FROM messages b WHERE b.thread_id = m.thread_id AND b.role = 'bot' AND b.n < m.n)
          AND NOT EXISTS (SELECT 1 FROM home_changes c WHERE c.run_id = m.run_id AND c.actor LIKE 'owner%')
          ${words === null ? '' : 'AND m.n IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?4)'}
        ORDER BY m.n`,
@@ -93,7 +92,8 @@ export function correctionsOf(
     "SELECT from_at, to_at FROM taught WHERE message_id = ? AND state IN ('open', 'asked', 'done')",
   );
   // A common word can match the whole history. Look for the bot only in conversations with a correction,
-  // once per conversation, even when the bot has never spoken there.
+  // once per conversation, even when the bot has never spoken there. In the search above it would be looked for with every
+  // message, through the whole conversation each time.
   const first = r.prepare("SELECT min(n) AS n FROM messages WHERE thread_id = ? AND role = 'bot'");
   const firstByThread = new Map<string, number>();
   return rows.flatMap((m) => {

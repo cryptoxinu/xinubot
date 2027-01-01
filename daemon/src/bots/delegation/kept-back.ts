@@ -2,7 +2,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Clock } from '../../ports.ts';
 import { HEAD, type Reader } from '../../engine/rows.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
-import { folded, phrasesIn } from '../../memory/pass/phrases.ts';
+import { phrasesIn } from '../../memory/pass/phrases.ts';
 import type { EventRow, Store, Tx } from '../../store/index.ts';
 
 /** A bot by the names that the owner has for it. */
@@ -160,12 +160,9 @@ export function spokenIn(
 ): Pick<Kept, 'bot' | 'threadId'>[] {
   // The words by which memory hears that a thing is for one bot alone.
   const isForNobody = phrasesIn(words, { answersBot: false }).some((p) => p.class === 'only_you');
-  const held = folded(words);
   const named = bots.flatMap(({ slug, names }) => {
-    // A pattern for each name of each bot would be compiled with every message, so only for those that stand in it.
-    const there = names.filter((n) => held.includes(folded(n)));
     const has = (flags: string): boolean =>
-      there.some((n) =>
+      names.some((n) =>
         new RegExp(`(?<![\\p{L}\\p{N}_@-]|@\\[)${RegExp.escape(n)}(?![\\p{L}\\p{N}_-])`, flags).test(words),
       );
     return [...(has('u') ? [threadId] : []), ...(has('iu') ? [SPOKEN] : [])].map((at) => ({

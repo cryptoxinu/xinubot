@@ -25,26 +25,7 @@ export interface Place {
 
 export const plainQuotes = (s: string): string => s.replace(/[’‘]/g, "'");
 const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-/** So that two texts are the same here wherever a pattern takes them for the same without regard to capitals. */
-export const folded = (s: string): string => s.toLowerCase().toUpperCase();
-interface Pattern {
-  is: RegExp;
-  /** What a text holds in which it can be found, folded. */
-  needs: readonly string[];
-}
-/**
- * A pattern is compiled when it is first asked, and again for the first text with a sign beyond Latin-1, or without one.
- * For all of them at once that takes half a second in which the daemon does nothing else, so a text is looked at only by
- * those whose words it holds.
- */
-const pattern = (phrase: string, start = false): Pattern => ({
-  is: regexpOf(phrase, start),
-  needs: plainQuotes(phrase)
-    .split(/[ *]+/)
-    .filter((w) => w !== '')
-    .map(folded),
-});
-const regexpOf = (phrase: string, start: boolean): RegExp => {
+const pattern = (phrase: string, start = false): RegExp => {
   const words = plainQuotes(phrase)
     .split(' ')
     // `n'*` is the rest of one word.
@@ -90,7 +71,6 @@ export function phrasesIn(words: string, o: { answersBot: boolean }): Phrase[] {
   const sentences = sentencesOf(words);
   return sentences.flatMap((sentence, n) => {
     const text = plainQuotes(sentence.text);
-    const held = folded(text);
     const clauses = clausesOf(text);
     /** Of a phrase at a place of the sentence: what it is said of. */
     const aboutOf = (at: number, hit: RegExp): readonly Place[] => {
@@ -103,9 +83,8 @@ export function phrasesIn(words: string, o: { answersBot: boolean }): Phrase[] {
       const beside = sentences[n - 1] ?? sentences[n + 1];
       return beside === undefined ? [whole] : [whole, { start: beside.start, end: beside.end }];
     };
-    const found = (patterns: readonly Pattern[], name: PhraseClass): Phrase[] => {
-      for (const { is: p, needs } of patterns) {
-        if (!needs.every((w) => held.includes(w))) continue;
+    const found = (patterns: readonly RegExp[], name: PhraseClass): Phrase[] => {
+      for (const p of patterns) {
         const at = text.search(p);
         if (at < 0) continue;
         const clause = clauses.find((c) => at >= c.start && at < c.end);

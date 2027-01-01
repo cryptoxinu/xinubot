@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spokenIn } from '../../src/bots/delegation/kept-back.ts';
 import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type DelegationTest, consult, handoff, slowly } from '../support/delegation-lab.ts';
 import { says } from '../support/loop-lab.ts';
@@ -267,15 +266,4 @@ test('kept_back.no_judge: to speak of a bot ends an earlier yes, whatever is sai
     await saysTo(x, x.chat(), said);
     assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), answer, said);
   }
-});
-
-test('kept_back.cheap: no pattern is made for a bot whose name is not in the message', (t) => {
-  const made = t.mock.method(RegExp, 'escape');
-  const bots = ['Research', 'Post'].map((name) => ({ slug: name.toLowerCase(), names: [name] }));
-  const spoken = (words: string) => spokenIn(words, 'thr_1', bots).map((k) => `${k.bot}/${k.threadId}`);
-  assert.deepEqual(spoken('my shed password is [vault: Shed]'), []);
-  assert.equal(made.mock.callCount(), 0, 'it would be compiled with every message');
-  assert.deepEqual(spoken('I asked Research.'), ['research/thr_1', 'research/spoken']);
-  assert.deepEqual(spoken('the RE\u017FEARCH of today'), ['research/spoken']);
-  assert.deepEqual(spoken('the researcher called'), []);
 });

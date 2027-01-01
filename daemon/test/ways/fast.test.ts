@@ -152,3 +152,32 @@ test('ways.fast: no search before a run walks all acts, drafts, cards or message
     assert.deepEqual(walks, [], sql);
   }
 });
+
+test('ways.fast: the search for what was put right looks through no conversation for each message that it finds', (t) => {
+  const s = waysLab(t);
+  const asked: string[] = [];
+  s.store.readTx((r) => {
+    const seen = { prepare: (sql: string) => (asked.push(sql), r.prepare(sql)) };
+    s.givenIn(seen, 'When does the train on tuesday leave?');
+  });
+  const searches = asked.filter((sql) => sql.includes('messages_fts MATCH'));
+  assert.equal(searches.length, 1);
+  for (const sql of searches) {
+    const plan = s.store.readTx((r) =>
+      r
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all()
+        .map((p) => String(p['detail'])),
+    );
+    // `m` are the messages that it finds. Every other look at messages is done once for each of them.
+    const others = [...sql.matchAll(/\bFROM messages (\w+)/g)].flatMap(([, x]) =>
+      x && x !== 'm' ? [x] : [],
+    );
+    const looks = plan.filter((x) => others.includes(/^(?:SCAN|SEARCH) (\w+)/.exec(x)?.[1] ?? ''));
+    assert.deepEqual(
+      looks.filter((x) => !x.includes('(run_id=?')),
+      [],
+      plan.join('\n'),
+    );
+  }
+});
