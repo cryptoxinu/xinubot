@@ -141,6 +141,15 @@ const DIGEST = /^ {2}"integrity": "sha512-[A-Za-z\d+/]{86}==",?$/gm;
 const inPinned = (text: string): Found[] =>
   PINNED_FORM.test(text) ? byLine(text.replace(DIGEST, (m) => ' '.repeat(m.length))) : recognise(text);
 
+/**
+ * A bot says which sign-in a model of it is asked through: "other/plain-1#acc_…". The id of a row of ours opens nothing, but
+ * behind a name it reads like a password. Only the id in this very form is left out; the name before it is read, and so
+ * is all the rest of the file.
+ */
+const BOT = /^bots\/[^/]+\/BOT\.yaml$/;
+const SIGN_IN = /(?<=[a-z0-9][a-z0-9-]*\/[^\s#"']{1,200})#acc_[0-9A-HJKMNP-TV-Z]{26}(?![\w-])/g;
+const withoutSignIns = (text: string): string => text.replace(SIGN_IN, (m) => ' '.repeat(m.length));
+
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
   before: string | null,
@@ -170,6 +179,7 @@ export const readingOf =
     if (CONNECTOR.test(path)) return inConnector(text);
     if (SYSTEM.test(path)) return inSystem(text);
     if (PINNED.test(path)) return inPinned(text);
+    if (BOT.test(path)) return wordValues(withoutSignIns(text)).map((f) => ({ ...f }));
     if (WORDS.test(path)) return wordValues(text).map((f) => ({ ...f }));
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;

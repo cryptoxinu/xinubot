@@ -115,7 +115,9 @@ function agentOf(t: Tx, o: OwnBotParts, { only, elsewhere, efficient, spaces }: 
 const withAgent = (bot: NewBot, routing: Routing): NewBot => ({
   ...bot,
   files: bot.files.map((f) =>
-    f.path === `bots/${bot.slug}/BOT.yaml` ? { ...f, text: withRouting(f.text, routing) } : f,
+    f.path === `bots/${bot.slug}/BOT.yaml` && f.text !== null
+      ? { ...f, text: withRouting(f.text, routing) }
+      : f,
   ),
 });
 

@@ -52,7 +52,7 @@ export class Guests {
       labels: labelsOfCaller(r, { id: m.runId, space: m.space }),
     }));
     if (called.length === 0) return 'pass';
-    const coming = await Promise.all(called.map((c) => this.#checked(c, m.space, labels)));
+    const coming = await Promise.all(called.map((c) => this.#checked(c, m, labels)));
     return {
       handled: (t) => {
         this.#begin(t, m, coming);
@@ -127,12 +127,12 @@ export class Guests {
     m.hasFile === true ? filesLent(this.#p, r, { messageId: m.id, bot, talk: readRun(r, m.runId) }) : [];
 
   /** No model of that bot may read what the talk holds: better said now than by a run that fails. */
-  async #checked(c: Called, space: string, labels: Labels): Promise<Called> {
+  async #checked(c: Called, m: FirstMessage, labels: Labels): Promise<Called> {
     if ('why' in c) return c;
     try {
       const all = c.getsFile ? unionLabels(labels, FILE) : labels;
       await requireModel(this.#p, {
-        ...{ role: 'talk', bot: c.bot.slug, space, labels: all, from: m },
+        ...{ role: 'talk', bot: c.bot.slug, space: m.space, labels: all, from: m },
       });
       return c;
     } catch (e) {

@@ -15,7 +15,11 @@ import {
   withPartBack,
   withRouting,
 } from '../../src/bots/model-part.ts';
+import type { Rights } from '../../src/bots/rights.ts';
 
+const RIGHTS: Rights = {
+  ...{ spaces: ['work'], primary: false, mode: 'ask', allow: [], pinned: [], peers: [] },
+};
 const choice = (model: string, balanced: number | null = null): OwnChoice => ({
   ...{ refs: [{ provider: 'cloud', model }], balanced },
 });
@@ -120,7 +124,7 @@ test('model_part: the agent of a bot is written beside its models, read back, an
       assert.deepEqual([model.primary, model.fallback], [before.primary, before.fallback]);
       assert.equal(withRouting(after, way), after, 'the same once more is no change');
       assert.deepEqual(routingOf(readBot(withRouting(after, {})).file.model), {});
-      assert.deepEqual(routingOf(readBot(writeBot(readBot(after).file)).file.model), way);
+      assert.deepEqual(routingOf(readBot(writeBot(readBot(after).file, RIGHTS)).file.model), way);
     }
 });
 

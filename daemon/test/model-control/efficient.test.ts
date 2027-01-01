@@ -190,16 +190,27 @@ test('efficient.vault: a talk that holds a value of the vault goes to nobody tha
   assert.ok(!names(found).some((m) => m.startsWith('blind')), names(found).join());
 });
 
-test('efficient.pictures: with a picture only one that sees takes it', (t) => {
+test('efficient.pictures: with a picture only one that sees takes it', async (t) => {
   const known = [kind('plan', 'small', { capabilities: [] }), kind('plan', 'strong')];
   const x = bench(t, { known, chosen: kind('plan', 'strong') });
   assert.equal(names(x.own())[0], 'plan-small');
-  const picture = {
-    ...{ type: 'attachment', blob: 'a'.repeat(64), name: 'boat.jpg', mediaType: 'image/jpeg', size: 9 },
+  const pixels = async function* (): AsyncGenerator<Uint8Array> {
+    yield await Promise.resolve(new TextEncoder().encode('the pixels'));
   };
-  x.change(
-    'UPDATE messages SET blocks = ? WHERE thread_id = (SELECT thread_id FROM runs WHERE id = ?)',
-    JSON.stringify([...typed(SUMMARY), picture]),
+  const about = { mediaType: 'image/jpeg', origin: 'owner', labels: NO_LABELS, maxBytes: 100 } as const;
+  const { sha256: blob } = await x.s.blobs.put(pixels(), about);
+  // The owner sends it while the run has not begun, so it is a part of what the run is asked.
+  x.s.store.tx((tx) =>
+    tx.acceptOwnerMessage({
+      ...{ deviceId: DEVICE, clientOpId: 'two', threadId: x.where.threadId },
+      proof: 'session:ses_of_the_phone',
+      blocks: [
+        {
+          ...{ type: 'attachment', blob, name: 'boat.jpg', mediaType: 'image/jpeg', size: 10 },
+          inputKind: 'attached',
+        },
+      ],
+    }),
   );
   assert.equal(names(x.own())[0], 'plan-strong');
 });

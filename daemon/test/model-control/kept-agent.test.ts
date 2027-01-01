@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { inspect } from 'node:util';
 import type { JsonObject, ModelPickerAnswer } from '@xinu/proto';
 import type { ScriptError, Turn } from '../support/scripted-provider/script.ts';
 import { accountId } from '../support/sign-in.ts';
@@ -21,6 +22,18 @@ const keep = (d: WholeDaemon, bot: string, more: JsonObject): Promise<JsonObject
 const asked = (d: WholeDaemon): string[] => d.script.seen.map((s) => s.model);
 const lastWords = (d: WholeDaemon): string =>
   String(d.rows('SELECT blocks FROM messages ORDER BY n DESC, rowid DESC LIMIT 1')[0]?.['blocks']);
+/** What a run that should have ended well says of itself: what the script missed, the run, and the end of the log. */
+const why = (d: WholeDaemon): string =>
+  [
+    ...[...d.script.faults, `asked: ${asked(d).join()}`, lastWords(d)],
+    inspect(d.rows('SELECT * FROM runs ORDER BY id DESC LIMIT 2')),
+    ...d.lines.slice(-25),
+  ].join('\n');
+/** The owner says this, and the bot answers it. */
+const answered = async (d: WholeDaemon, thread: string, words: string): Promise<void> => {
+  const state = await d.ask(thread, words);
+  assert.equal(state, 'succeeded', state === 'succeeded' ? undefined : why(d));
+};
 const pause = (d: WholeDaemon, profile: string): void =>
   void d.store.tx((t) => t.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([profile]));
 const ofBot = (d: WholeDaemon, bot = 'primary'): Promise<ModelPickerAnswer> =>
@@ -36,7 +49,7 @@ test('kept.two_bots: one bot asks only the one agent and another only the other,
   await keep(d, 'ada', { only: { profile: ITS_ID } });
   await keep(d, 'primary', { only: { profile: ITS_OTHER } });
   for (const bot of ['ada', 'primary'])
-    assert.equal(await d.ask(await threadOf(d, bot), 'Where should we eat in Rome?'), 'succeeded');
+    await answered(d, await threadOf(d, bot), 'Where should we eat in Rome?');
   d.script.check();
   const [ada, first] = [await ofBot(d, 'ada'), await ofBot(d)];
   assert.deepEqual([ada.agent?.only, ada.agent?.elsewhere], [{ profile: ITS_ID }, false]);
@@ -45,7 +58,7 @@ test('kept.two_bots: one bot asks only the one agent and another only the other,
   assert.deepEqual(ada.agents.map((a) => a.profile).sort(), [ITS_OTHER, ITS_ID].sort());
 });
 
-for (const [name, breaks, why] of [
+for (const [name, breaks, because] of [
   ['paused', (d: WholeDaemon) => Promise.resolve(pause(d, ITS_ID)), /which is paused/],
   [
     'taken away',
@@ -61,12 +74,12 @@ for (const [name, breaks, why] of [
     assert.equal(await d.ask(id, 'Where should we eat in Rome?'), 'failed');
     assert.deepEqual(asked(d), [], 'no model was asked, and no other company');
     assert.match(lastWords(d), /This bot uses only /);
-    assert.match(lastWords(d), why);
+    assert.match(lastWords(d), because);
     assert.match(lastWords(d), /Nobody else was asked/);
-    assert.match((await ofBot(d)).now, why);
+    assert.match((await ofBot(d)).now, because);
     // The owner lets it go, and it works as before.
     await keep(d, 'primary', { only: null });
-    assert.equal(await d.ask(id, 'Where should we eat in Rome?'), 'succeeded');
+    await answered(d, id, 'Where should we eat in Rome?');
     d.script.check();
   });
 
@@ -78,7 +91,7 @@ test('kept.closed: a key that is turned down, or one model that is at its limit,
   const { agents } = await ofBot(d);
   assert.equal(agents.find((a) => a.profile === ITS_ID)?.not?.help, 'sign_in');
   // It is tried again at the next word, for only a good answer shows that it works.
-  assert.equal(await d.ask(await d.thread(), 'Hello again'), 'succeeded');
+  await answered(d, await d.thread(), 'Hello again');
   d.script.check();
 
   const other = await threeModels(t, [
@@ -94,7 +107,7 @@ test('kept.elsewhere: others stand in only once the owner has said so, and the t
   const d = await threeModels(t, [by('main')]);
   await keep(d, 'primary', { only: { profile: ITS_ID }, elsewhere: true });
   pause(d, ITS_ID);
-  assert.equal(await d.ask(await d.thread(), 'Hello'), 'succeeded');
+  await answered(d, await d.thread(), 'Hello');
   d.script.check();
   const { now, agent } = await ofBot(d);
   assert.match(now, /^Main, because .* is paused\.$/i);
@@ -133,11 +146,11 @@ test('kept.named: for one message the owner can name another agent, and the next
   const d = await threeModels(t, [by('main'), by('swift-1'), by('grand-1')]);
   await keep(d, 'primary', { only: { profile: ITS_ID } });
   const id = await d.thread();
-  await d.ask(id, 'Use main for this: what is a good name for a boat?');
-  await d.ask(await d.thread(), 'Good morning!');
+  await answered(d, id, 'Use main for this: what is a good name for a boat?');
+  await answered(d, await d.thread(), 'Good morning!');
   // A bot that is kept to one model is asked for another one of the same agent.
   await keep(d, 'primary', { only: PLAIN });
-  await d.ask(await d.thread(), 'Use grand 1 for this: what is a good name for a boat?');
+  await answered(d, await d.thread(), 'Use grand 1 for this: what is a good name for a boat?');
   d.script.check();
 });
 
@@ -155,7 +168,7 @@ test('named.closed: an agent that is named and not connected is told, and no oth
   }
   assert.deepEqual(asked(d), [], 'nothing was asked, and so nothing was paid');
   // Words that name no model are words like any other.
-  assert.equal(await d.ask(await d.thread(), 'Use butter for this: a cake for six.'), 'succeeded');
+  await answered(d, await d.thread(), 'Use butter for this: a cake for six.');
   d.script.check();
 });
 

@@ -42,6 +42,8 @@ const CLI: RouteId[] = [
   ...(['DELETE /owner-place'] as const),
   // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
   ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),
+  // Keeping a bot to a plan, and making it sparing. All else of it is refused by the route itself (R-736).
+  ...(['POST /models/agent'] as const),
 ];
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';

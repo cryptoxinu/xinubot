@@ -328,6 +328,29 @@ test('home.settings: the form of a tracker is no secret, whatever its fields are
   assert.deepEqual(read(nested('password', listed.replace('blue', PASSWORD))), [PASSWORD]);
 });
 
+test('home.settings: the sign-in of a model is no secret in the file of a bot, and a value beside it is one', async () => {
+  const { valuesIn } = await import('../../src/vault/file-text.ts');
+  const signIn = `acc_${'0'.repeat(25)}B`;
+  const read = (model: string, end = ''): string[] => {
+    const text = `name: Ada\nmodel:\n${model}\nspaces: [work]\n${end}`;
+    return valuesIn({ isKept: () => false }, 'bots/ada/BOT.yaml', text).map((f) =>
+      text.slice(f.start, f.end),
+    );
+  };
+  for (const model of [
+    `  primary: other/plain-1#${signIn}`,
+    `  only: other/plain-1#${signIn}`,
+    `  only: ${signIn}`,
+    `  fallback: [other/plain-1#${signIn}, cloud/big-5.6#${signIn}]`,
+  ]) {
+    assert.deepEqual(read(model), [], model);
+    assert.ok(read(model, `# The wifi password is ${PASSWORD}\n`).includes(PASSWORD), model);
+  }
+  // What only looks like it, a word longer than an id or behind no model, is read like all else.
+  assert.notDeepEqual(read(`  # The password is other/plain-1#${signIn}${PASSWORD}`), []);
+  assert.notDeepEqual(read(`  # The password is ${PASSWORD}#${signIn}`), []);
+});
+
 test('home.settings: a line with a stand-in goes into quotes once, with its name before them (GA-30)', async () => {
   const { quoted } = await import('../../src/vault/file-text.ts');
   for (const [line, once] of [
