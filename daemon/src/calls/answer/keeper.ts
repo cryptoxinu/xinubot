@@ -13,9 +13,11 @@ import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { inWriting } from '../numbers.ts';
 import type { CallParts } from '../parts.ts';
+import { saidByThem } from '../talk/lines.ts';
 import type { Became, Promised as Wish } from '../talk/reply.ts';
 import { movedTo, setFor } from '../talk/words.ts';
 import { nameOf } from './card.ts';
+import { namesThemself, namesTime } from './stated.ts';
 import {
   type InCall,
   type Kept,
@@ -39,6 +41,9 @@ const MOST = 5;
 /** The same words whatever the reason is: which appointments there are is nobody's business on a telephone. */
 const NOT_MOVED =
   'You cannot find or move that appointment. Say that you will get back to them about it, and put it under "left".';
+/** It goes by what was said in this call alone, so it tells nothing of the calendar. */
+const NOT_SAID =
+  'They have not said themselves, in this call, their whole name and the day and time at which that appointment is now. Ask them for what is missing and name none of it yourself, or say that you will get back to them.';
 const NOT_MADE =
   'That time is not free any more. Offer another one from the list, or say that you will get back to them.';
 const FAILED =
@@ -221,7 +226,10 @@ export class Keeper {
     }
   }
 
-  /** Only one that the caller names by its time and that has their name on it. */
+  /**
+   * Only one that the caller names by its day and time and that has their name on it. Both are looked for in what they have
+   * said: the one who thinks can have made up either.
+   */
   async #move(
     call: InCall,
     wish: Wish,
@@ -231,7 +239,11 @@ export class Keeper {
     if (!times.mayMove || at === null) return not(NOT_MOVED);
     const from = startOf(wish.from ?? '', times.zone);
     const who = call.caller.name ?? '';
-    if (from === null || from < this.#p.clock.now()) return not(NOT_MOVED);
+    const now = this.#p.clock.now();
+    if (from === null || from < now) return not(NOT_MOVED);
+    const said = this.#p.store().readTx((r) => saidByThem(r, call.id));
+    if (!namesThemself(said, who) || !namesTime(said, { at: from, zone: times.zone, now }))
+      return not(NOT_SAID);
     const { calendar, account } = at;
     const found = await calendar
       .list(account, { start: from, end: from + 60_000 }, { whose: 'own', signal })

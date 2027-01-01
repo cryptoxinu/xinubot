@@ -156,6 +156,15 @@ export function linesAfter(r: Reader, talk: TalkRow, after: number): CallLine[] 
     .map(lineOf);
 }
 
+/** All that the other side has said whole in a call that runs, in its order. */
+export const saidByThem = (r: Reader, callId: string): string[] =>
+  r
+    .prepare(
+      "SELECT text FROM call_lines_now WHERE call_id = ? AND who = 'them' AND state = 'said' ORDER BY n",
+    )
+    .all([callId])
+    .map((x) => String(x['text']));
+
 /**
  * Ends the talk. Its lines go, and are kept only where the owner wants that. What was still being heard then is not sure,
  * and says so. Gives all lines as they are now at the end, so that every app has the same last text.

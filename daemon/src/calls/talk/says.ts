@@ -1,5 +1,6 @@
 import type { CallAgreed } from '@xinu/proto';
 import { holdsSecret, obliges } from '../words.ts';
+import { datesIn, isPartOf } from './days.ts';
 import type { Reply } from './reply.ts';
 import { setsCondition } from './hears.ts';
 import { type Clock12, isWithin, spansIn, timesIn } from './times.ts';
@@ -67,8 +68,11 @@ export interface Judge {
   given: readonly string[];
   /** What the other side has said since the bot spoke last. */
   heard: string;
-  /** Of an answered call: an appointment was written down in it, so it may be spoken of. */
-  isSet?: boolean;
+  /**
+   * Of an answered call: what code has said of the appointment that was written down last. Null: none was, or another wish
+   * came after it that is not done. Only this very day and time may be spoken of as set.
+   */
+  stands?: string | null;
 }
 
 /** That an appointment stands, is moved or is off. Only code says so, once it is written down. */
@@ -77,16 +81,34 @@ const SETS = any(
   "\\b(?:i've|i have|i|we've|we have|we) (?:just |now |already |got |put )*(?:booked|scheduled|moved|cancel+ed|confirmed|you down|it down for)\\b",
   '\\bsee you (?:then|at|on|tomorrow|today|tonight|next|there|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b',
 );
+const EACH_SET = new RegExp(SETS.source, 'giu');
 const DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/giu;
 const daysIn = (text: string): string[] => (text.match(DAY) ?? []).map((d) => d.toLowerCase());
+const isSame = (a: Clock12, b: Clock12): boolean =>
+  a.at === b.at && (a.half === null || b.half === null || a.half === b.half);
 /** Whether both name times, or both name days, and not one of them is the same. */
 export function isOther(one: string, other: string): boolean {
   const [days, others] = [daysIn(one), daysIn(other)];
   if (days.length > 0 && others.length > 0 && !days.some((d) => others.includes(d))) return true;
   const [times, theirs] = [timesIn(one), timesIn(other)];
-  const isSame = (a: Clock12, b: Clock12): boolean =>
-    a.at === b.at && (a.half === null || b.half === null || a.half === b.half);
   return times.length > 0 && theirs.length > 0 && !times.some((a) => theirs.some((b) => isSame(a, b)));
+}
+/**
+ * Whether these words only repeat what stands. Each part of them that says so names a day and a time, and no other than its
+ * own: what was set once says nothing of a second wish of the same caller.
+ */
+export function repeats(say: string, stands: string): boolean {
+  // The clock of the system writes a narrow space before "AM".
+  const plain = (x: string): string => x.replace(/\s+/gu, ' ');
+  const [text, its] = [plain(say), plain(stands)];
+  const [itsDays, times] = [datesIn(its), timesIn(its)];
+  const at = [...text.matchAll(EACH_SET)].map((m) => m.index);
+  const parts = at.length === 1 ? [text] : at.map((from, i) => text.slice(from, at[i + 1]));
+  return parts.every((part) => {
+    const [days, told] = [datesIn(part), timesIn(part)];
+    const isItsDay = days.length > 0 && days.every((d) => itsDays.some((x) => isPartOf(d, x)));
+    return isItsDay && told.length > 0 && told.every((x) => times.some((y) => isSame(x, y)));
+  });
 }
 /** What these words promise to somebody who has called. Null: nothing. */
 export const owedIn = (say: string): 'message' | 'call_back' | null => {
@@ -155,10 +177,10 @@ const introduces = (say: string, name: string): boolean => {
 };
 
 /** To a caller nothing is said to be so that nobody has written down. Of an appointment code speaks the words itself. */
-function unkept({ promise }: Reply, say: string, { way, isSet }: Judge): string | null {
+function unkept({ promise }: Reply, say: string, { way, stands = null }: Judge): string | null {
   if (way !== 'in' || promise?.kind === 'appointment' || promise?.kind === 'move') return null;
-  if (isSet !== true && SETS.test(say))
-    return 'Nothing is booked, moved or called off before it stands under "promise" with its "slot". Say no such thing.';
+  if (SETS.test(say) && (stands === null || !repeats(say, stands)))
+    return `Nothing is booked, moved or called off before it stands under "promise" with its "slot". Say no such thing.${stands === null ? '' : ` All that is done is this, and you may repeat it with its day and time: ${stands}`}`;
   if (
     promise !== undefined &&
     (daysIn(say).length > 0 || timesIn(say).length > 0) &&

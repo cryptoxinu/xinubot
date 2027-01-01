@@ -48,7 +48,7 @@ ${
   o.minutes === null
     ? 'You can make no appointment.'
     : `Free times for an appointment of ${String(o.minutes)} minutes:\n${lines(o.free, 'none: say that you will get back to them')}
-To make one, name the number of the time as "slot" in "promise". ${o.mayMove ? 'An appointment of the caller can be moved: they have to name its day and time themselves, and you give it as "from". Never tell them when it is.' : 'You move no appointment.'}`
+To make one, name the number of the time as "slot" in "promise". ${o.mayMove ? 'An appointment of the caller can be moved: they have to say their whole name and its day and time themselves, and you give it as "from". Never tell them when it is.' : 'You move no appointment.'}`
 }
 A message or a call back that you promise goes under "promise" too, and who they are and what they want under "caller".
 The greeting has been said already.

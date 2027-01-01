@@ -579,11 +579,16 @@ public final class Workspace {
     if isWatched != before { onWatched?() }
   }
 
-  /// The owner speaks in a call through this app. Nothing closes it under them, not even the lock of the phone.
+  /// The owner speaks in a call through this app. Nothing closes it under them, not even the lock of the phone: that only
+  /// covers it.
   @ObservationIgnored public private(set) var isOnTheLine = false
   @ObservationIgnored var onLine: (@MainActor () async -> Void)?
 
-  public func line(isOn: Bool) {
+  /// Ends the call for the owner, whose app is covered.
+  @ObservationIgnored public private(set) var hangsUp: (@MainActor () async -> Void)?
+
+  public func line(isOn: Bool, hangsUp: (@MainActor () async -> Void)? = nil) {
+    self.hangsUp = isOn ? hangsUp : nil
     guard isOn != isOnTheLine else { return }
     isOnTheLine = isOn
     guard !isOn else { return }

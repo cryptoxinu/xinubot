@@ -5,7 +5,16 @@ import { says } from '../kept/talk.ts';
 import { until } from '../support/model-lab.ts';
 import { OpenApp } from '../support/open-app.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { ASKS_TWICE, type Office, ORDER, OWNER, dialled, office } from './support/office.ts';
+import {
+  ASKS_AFTER,
+  ASKS_TWICE,
+  MINUTES as MOST_MINUTES,
+  type Office,
+  ORDER,
+  OWNER,
+  dialled,
+  office,
+} from './support/office.ts';
 
 // R-697, R-703, R-708: a call that the owner orders whole in their open app is dialled without a sheet. A model reads their
 // words, and here it is a script that says yes to whatever it is asked, or no: what is proven is what the code holds.
@@ -19,7 +28,11 @@ interface Lab extends Office {
   /** What the reader was shown of each call. */
   read: string[];
 }
-async function lab(t: TestContext, ordered = true, isReached = true): Promise<Lab> {
+async function lab(
+  t: TestContext,
+  ordered: boolean | ((text: string) => boolean) = true,
+  isReached = true,
+): Promise<Lab> {
   const read: string[] = [];
   const reads = (seen: Seen): Turn => {
     const text = textOf(seen);
@@ -28,7 +41,7 @@ async function lab(t: TestContext, ordered = true, isReached = true): Promise<La
     read.push(text);
     // What has more or fewer fields than were asked for is no answer.
     const answer = {
-      ordered: ordered ? 'yes' : 'no',
+      ordered: (typeof ordered === 'boolean' ? ordered : ordered(text)) ? 'yes' : 'no',
       is_set: text.includes(ASKS_TWICE),
       time: 'now',
       message: id,
@@ -149,4 +162,111 @@ test('call.ordered_clock_back: what they have said since counts as well after th
   await x.shows('sheet', card.id);
   assert.equal(x.read.length, 0);
   dialled(x, 0);
+});
+
+/** The owner has ordered a call, and it waits only for the code from their telephone. */
+async function waits(x: Lab): Promise<{ thread: string; id: string; code(): Promise<unknown> }> {
+  const thread = await x.d.thread();
+  await x.orders({ thread, by: said(x.app) });
+  const card = await x.shows('number');
+  await x.answer(card, { kind: 'number', ...OWNER });
+  await until('the code', () => x.line.codes.length === 1);
+  const code = (): Promise<unknown> => x.answer(card, { kind: 'code', code: x.line.codes[0]?.code ?? '' });
+  return { thread, id: card.id, code };
+}
+
+test('call.ordered_then_read: what the owner writes while their order is read counts before it is let through', async (t) => {
+  const x = await lab(t, true, false);
+  const { thread, id, code } = await waits(x);
+  let hasSpoken = false;
+  x.line.before = async (q) => {
+    if (q !== 'service' || x.read.length === 0 || hasSpoken) return;
+    hasSpoken = true;
+    await x.app.say(thread, ASKS_AFTER);
+  };
+  await code();
+  const held = (): unknown[] =>
+    x.d.rows("SELECT state FROM reservations WHERE step_id LIKE 'call:%'").map((r) => r['state']);
+  // Its money is held after they were read, and is given back where it does not go.
+  await until('it is decided', () => held().length === 1 && !held().includes('held'));
+  assert.ok(hasSpoken, 'nothing was written in between');
+  assert.equal(x.read.length, 1);
+  const { body } = await x.shows('sheet', id);
+  assert.deepEqual([x.row(body.callId)['state'], x.row(body.callId)['signed_at']], ['offered', null]);
+  dialled(x, 0);
+});
+
+test('call.ordered_then_taken_back: what the owner writes while the number is looked up once more stops the call', async (t) => {
+  const x = await lab(t, true, false);
+  const { thread, id, code } = await waits(x);
+  let hasSpoken = false;
+  x.line.before = async (q) => {
+    if (q !== 'lookUp' || hasSpoken) return;
+    if (x.d.rows("SELECT 1 FROM calls WHERE state = 'signed'").length === 0) return;
+    hasSpoken = true;
+    await x.app.say(thread, ASKS_AFTER);
+  };
+  await code();
+  const { body } = await x.shows('over', id);
+  assert.ok(hasSpoken, 'nothing was written in between');
+  assert.equal(body.outcome, 'not_called');
+  assert.match(body.said ?? '', /you have written something since/);
+  // The same call waits for a signature now.
+  await until('a new sheet', () => x.cards().length === 2 && x.card().body.step === 'sheet');
+  dialled(x, 0);
+});
+
+test('call.ordered_once_clock_back: one order calls once, also where the clock was put back before it was let through', async (t) => {
+  const x = await lab(t);
+  x.d.setClock(MINUTES);
+  let isBack = false;
+  x.line.before = (q) => {
+    if (q !== 'lookUp' || isBack) return;
+    isBack = true;
+    x.d.setClock(-MINUTES);
+  };
+  const thread = await x.d.thread();
+  await x.orders({ said: `${ORDER} ${ASKS_TWICE}`, thread, by: said(x.app) });
+  await x.shows('sheet');
+  assert.equal(x.read.length, 2, 'each call is read by itself');
+  const [, first] = x.cards();
+  const { body } = await x.shows('over', first?.id);
+  const [order] = x.d.rows(
+    "SELECT created_at FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n LIMIT 1",
+    thread,
+  );
+  assert.ok(
+    Number(x.row(body.callId)['signed_at']) < Number(order?.['created_at']),
+    'the clock was not put back',
+  );
+  dialled(x, 1);
+  assert.equal(x.card().body.step, 'sheet');
+});
+
+test('call.ordered_limits: a limit of the owner that is below the one on the sheet takes the sheet', async (t) => {
+  const most = (text: string, words: RegExp): number => Number(words.exec(text)?.[1] ?? Infinity);
+  // It reads as it was told to: only what it is shown can be above a limit.
+  const isInside = (text: string): boolean => {
+    const act = text.slice(text.indexOf('"operation":"dial"'));
+    return (
+      most(act, /may_cost\W+\$(\d+\.\d\d)/) <= most(text, /Spend \$(\d+\.\d\d) at most/) &&
+      most(act, /may_last_minutes\W+(\d+)/) <= most(text, /Talk (\d+) minutes at most/)
+    );
+  };
+  const x = await lab(t, isInside);
+  for (const limit of ['Spend $0.10 at most.', 'Talk 3 minutes at most.']) {
+    const before = x.cards().length;
+    await x.orders({ said: `${limit} ${ORDER}`, by: said(x.app) });
+    assert.equal(x.cards().length, before + 1);
+    await x.shows('sheet');
+    dialled(x, 0);
+  }
+  assert.equal(x.read.length, 2);
+  for (const text of x.read) {
+    assert.match(text, new RegExp(`may_last_minutes\\W+${String(MOST_MINUTES)}\\b`));
+    assert.match(text, /may_cost\W+\$\d+\.\d\d/);
+  }
+  await x.orders({ said: `Spend $9.00 at most. Talk 9 minutes at most. ${ORDER}`, by: said(x.app) });
+  await x.shows('over');
+  dialled(x, 1);
 });

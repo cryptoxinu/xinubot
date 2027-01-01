@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CallCosts } from '@xinu/proto';
 import { until } from '../../support/model-lab.ts';
+import { stopNumber } from '../../../src/calls/stops.ts';
 import { isPlayed } from '../support/fake-telnyx.ts';
+import { NUMBER } from '../support/office.ts';
 import { CALLER, OWNERS, type Real, answers, real } from '../support/real.ts';
 
 // Nobody is left on a line, whatever the phone service forgets to say.
@@ -45,6 +47,31 @@ test('lines.not_wanted: answering is switched off while the greeting is made, so
   await until('it is given up', () => d.rows("SELECT 1 FROM call_ins WHERE state = 'failed'").length === 1);
   assert.ok(voices.read.some((w) => /how can I help/.test(w)));
   assert.ok(!c.actions.includes('answer'), c.actions.join());
+});
+
+test('lines.taken_back: what stops a call while its opening is read out stops it before the business is rung', async (t) => {
+  const stopped = ({ d }: Real): void =>
+    d.store.tx((tx) => stopNumber(tx, { stopped: () => undefined }, NUMBER, d.host.clock.now()));
+  const isOff = ({ d }: Real): void =>
+    d.store.tx((tx) => void tx.prepare("UPDATE call_sheets SET state = 'off' WHERE kind = 'line'").run([]));
+  for (const [what, outcome, stops] of [
+    ['they want no more calls', 'not_called', stopped],
+    ['the phone line is switched off', 'failed', isOff],
+  ] as const) {
+    const x = await real(t);
+    const sheet = await x.sheet();
+    const rung = x.telnyx.calls.length;
+    let times = 0;
+    x.voices.onRead = () => {
+      times += 1;
+      if (times === 1) stops(x);
+    };
+    await x.sign(sheet);
+    await until(`it is over: ${what}`, () => x.body()['step'] === 'over');
+    assert.ok(times > 0, 'the voice was made ready');
+    assert.equal(x.telnyx.calls.length, rung, `nobody was rung: ${what}`);
+    assert.equal(x.body()['outcome'], outcome, what);
+  }
 });
 
 test('lines.busy_costs: the words that were made for a line that is busy are paid for, and are counted', async (t) => {

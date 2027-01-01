@@ -90,7 +90,7 @@ export interface FakeLine {
   /** The service has answered, but has yet to say so to the daemon. */
   afterTake?: () => void;
   asked: Question[];
-  dials: DialOrder[];
+  dials: Omit<DialOrder, 'isWanted'>[];
   takes: Omit<TakeOrder, 'isWanted'>[];
   lookUps: string[];
   codes: { number: string; code: string }[];
@@ -165,7 +165,8 @@ export const phoneAt = (url: string): Phone => ({
     accounts: () => [{ accountId: SERVICE.accountId, label: 'The line of the test' }],
     service: (signal) => ask(url, 'service', null, signal),
     lookUp: (number, signal) => ask(url, 'lookUp', number, signal),
-    dial: (order) => ask(url, 'dial', order),
+    dial: ({ isWanted, ...order }) =>
+      isWanted() ? ask(url, 'dial', order) : Promise.reject(new NotTaken('nobody wants it any more')),
     ended: (id) => ask(url, 'ended', id),
     ofAction: (actionId) => ask(url, 'ofAction', actionId),
     hangUp: (id) => ask(url, 'hangUp', id),
@@ -375,7 +376,7 @@ export async function startLine(t: TestContext): Promise<FakeLine> {
       case 'dial': {
         if (line.dialAnswers === 'closed') return { status: 410, body: null };
         if (line.dialAnswers === 'refused') return { status: 409, body: null };
-        const order = a as DialOrder;
+        const order = a as FakeLine['dials'][number];
         line.dials.push(order);
         const id = `line-${String(line.dials.length)}`;
         hold({ id, actionId: order.actionId, mostSeconds: order.mostSeconds, first: order.opening });

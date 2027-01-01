@@ -83,8 +83,8 @@ public protocol CallsHost: AnyObject {
   func card(ofCall id: ActionId) -> AsyncStream<CardRecord?>
   func text(ofCall id: ActionId, after rev: Int) async throws -> CallText
   func sound(ofCall id: ActionId) async throws -> any CallWire
-  /// The owner speaks in a call through this device, or does so no more.
-  func line(isOn: Bool)
+  /// The owner speaks in a call through this device, or does so no more. `hangsUp` ends it from the cover of a locked app.
+  func line(isOn: Bool, hangsUp: (@MainActor () async -> Void)?)
   func callsView() async throws -> CallsView
   func choose(_ choice: CallsChoice) async throws -> CallsView
   func say(_ number: CallsNumber) async throws -> CallsView

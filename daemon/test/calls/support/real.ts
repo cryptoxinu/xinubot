@@ -26,6 +26,9 @@ export interface Real {
   line: PhoneLineSheet;
   row(): Record<string, unknown>;
   body(): JsonObject;
+  /** From the order to the sheet. */
+  sheet(): Promise<CallSheet>;
+  sign(sheet: CallSheet): Promise<unknown>;
   /** From the order to the ringing at the business. */
   calls(): Promise<FakeCall>;
   lines(): Promise<string[]>;
@@ -108,7 +111,7 @@ export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = 
     ...{ d, carrierClock, telnyx, voices, line: sheet as unknown as PhoneLineSheet },
     row: () => d.rows('SELECT * FROM calls ORDER BY rowid DESC')[0] ?? {},
     body: () => JSON.parse(String(card()['body'])) as JsonObject,
-    async calls() {
+    async sheet() {
       asks = wish(d.host.clock.now());
       await d.ask(await d.thread(), ORDER);
       const said = d.script.seen.at(-1)?.blocks.at(-1)?.body ?? '';
@@ -116,9 +119,13 @@ export async function real(t: TestContext, voice: CallVoice = 'gemini', timed = 
         `the sheet, after ${said} ${d.lines.slice(-5).join('')}`,
         () => x.body()['step'] === 'sheet',
       );
-      const sheet = x.body()['sheet'] as unknown as CallSheet;
+      return x.body()['sheet'] as unknown as CallSheet;
+    },
+    sign: (sheet) => d.phone.change('POST', `/calls/${sheet.actionId}/sign`, signs(d, sheet)),
+    async calls() {
+      const sheet = await x.sheet();
       const n = telnyx.calls.length;
-      await d.phone.change('POST', `/calls/${sheet.actionId}/sign`, signs(d, sheet));
+      await x.sign(sheet);
       await until(`the business is rung, after ${d.lines.slice(-3).join('')}`, () => telnyx.calls.length > n);
       return telnyx.newest();
     },

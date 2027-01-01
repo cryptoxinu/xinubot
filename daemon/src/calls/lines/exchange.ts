@@ -426,10 +426,18 @@ export class Exchange implements Phone {
   /**
    * The service's name of the call that it has begun for this order. When its answer was lost the service is asked for the
    * call: once it is there it goes on, as nobody has noticed anything. Throws when nobody can say that there is one.
+   * `isWanted`: asked with the key in hand, so that nothing is waited for between its answer and the order.
    */
-  async #dialled(o: DialTo & { from: string; meets: Meets }): Promise<string> {
+  async #dialled(
+    o: DialTo & { from: string; meets: Meets },
+    isWanted: () => boolean = () => true,
+  ): Promise<string> {
     try {
-      return (await this.#lend((l) => this.#p.carrier.dial(l, o))).id;
+      const { id } = await this.#lend(async (l) => {
+        if (!isWanted()) throw new NotTaken('nobody wants this call any more');
+        return this.#p.carrier.dial(l, o);
+      });
+      return id;
     } catch (e) {
       if (e instanceof NotTaken || e instanceof LineClosed) throw e;
       for (let n = 0; n < SEARCHES && !this.#isStopped; n += 1) {
@@ -461,7 +469,12 @@ export class Exchange implements Phone {
     }
     try {
       const order = { to: o.number, from, command: o.actionId, meets, hearsTone: true };
-      const id = await this.#dialled({ ...order, mostSeconds: o.mostSeconds, ringSeconds: RINGS_S });
+      const times = { mostSeconds: o.mostSeconds, ringSeconds: RINGS_S };
+      const isWanted = (): boolean => {
+        const now = this.#p.signed();
+        return now?.accountId === accountId && now.number === from && o.isWanted();
+      };
+      const id = await this.#dialled({ ...order, ...times }, isWanted);
       const call = this.#byCall.get(o.actionId);
       if (call !== undefined) call.id = id;
       this.#joined(id, { is: 'call', room }, o.mostSeconds + RINGS_S);

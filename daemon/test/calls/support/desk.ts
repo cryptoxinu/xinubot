@@ -19,6 +19,9 @@ export const LOOKS = 'Look up Vale';
 /** So many days from now on the clock of the owner. */
 export const day = (n: number): string =>
   Temporal.Now.zonedDateTimeISO(ZONE).toPlainDate().add({ days: n }).toString();
+/** The same day as people say it. */
+export const weekday = (n: number): string =>
+  Temporal.PlainDate.from(day(n)).toLocaleString('en-US', { weekday: 'long' });
 
 export interface Desk extends Phoned {
   d: WholeDaemon;

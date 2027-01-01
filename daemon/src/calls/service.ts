@@ -12,7 +12,7 @@ import { AFTER_MS, canTryAgain, drawCard, isShownWhole } from './card.ts';
 import { Dialler, type Wanted } from './dial.ts';
 import { closesAt } from './hours.ts';
 import { connected, requireMonth } from './look.ts';
-import { closeOpen, goOn, make, whyOf } from './make.ts';
+import { closeOpen, goOn, hasSpokenSince, make, newestWord, whyOf } from './make.ts';
 import { hold } from './money.ts';
 import { type ByOrder, actOf, isUsed, orderOf } from './ordered.ts';
 import type { CallParts } from './parts.ts';
@@ -116,9 +116,18 @@ export class Calls {
     const p = this.#p;
     const now = p.clock.now();
     const { authority, reservationId } = o;
+    const { request, threadId } = readCall(t, id);
     const signed =
-      move(t, id, { from: ['offered'], to: 'signed', now }, { authority, reservationId, signedAt: now }) ??
-      late('this sheet was signed or closed already');
+      move(
+        t,
+        id,
+        { from: ['offered'], to: 'signed', now },
+        {
+          ...{ authority, reservationId, signedAt: now },
+          // Every order up to here is used up by this call, whatever the clock says.
+          ...(request === null ? {} : { request: { ...request, heard: newestWord(t, threadId) } }),
+        },
+      ) ?? late('this sheet was signed or closed already');
     openOf(t).afterCommit.push(() => this.#dialler.go(id));
     return drawCard(p, t, signed);
   }
@@ -139,9 +148,9 @@ export class Calls {
       const reservationId = await this.#hold(call);
       held = reservationId;
       const isGone = p.store().tx((t) => {
-        // The owner may have closed or signed it meanwhile.
+        // The owner may have closed or signed it meanwhile, or said something that the reader has not seen.
         const now = this.#requireOffered(t, id);
-        if (!isFree(t) || !sameJson(now.sheet, call.sheet)) return false;
+        if (hasSpokenSince(t, now) || !isFree(t) || !sameJson(now.sheet, call.sheet)) return false;
         this.#sign(t, id, { authority: { order: message }, reservationId });
         return true;
       });

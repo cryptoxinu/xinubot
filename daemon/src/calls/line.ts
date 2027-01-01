@@ -51,6 +51,8 @@ export interface DialOrder {
   /** For the line alone. */
   mostMicro: number;
   recording: 'off';
+  /** Asked once more right before it rings there: the owner can have taken it back while the voice was made ready. */
+  isWanted: () => boolean;
 }
 
 export type CallNews =

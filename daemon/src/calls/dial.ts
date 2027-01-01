@@ -22,7 +22,7 @@ import {
 } from './follow.ts';
 import { LineClosed, NotTaken, type Phone } from './line.ts';
 import { type Connected, FRESH_MS, asked, closed, connected, lookAtPage, lookUpLine } from './look.ts';
-import { make, requireAllowed, whyOf } from './make.ts';
+import { hasSpokenSince, make, requireAllowed, whyOf } from './make.ts';
 import type { Rates } from './money.ts';
 import { type CallParts, NotCallable } from './parts.ts';
 import { type Spent, settleCall } from './settle.ts';
@@ -161,22 +161,23 @@ export class Dialler {
       });
       return;
     }
-    const taken = await this.#order(conn, sheet, live);
+    const taken = await this.#order(conn, { call: marked, sheet }, live);
     // The next start asks the service what became of it.
     if (this.#stop.signal.aborted) return;
-    if (taken === 'not_taken') {
+    if ('not' in taken) {
       const none = { callId: c.id, mostMicro: sheet.mostMicro, seconds: 0, ownerSeconds: 0 };
       const took = { ...none, lookUpMicro: spent.now.micro };
       spent.now = await spentOn(conn, took, (work) => this.#ask(work));
       if (this.#stop.signal.aborted) return;
       settleCall(p, marked, spent.now);
-      this.#over(marked, DIALLED, 'failed', {
-        ...{
-          outcome: 'failed',
-          note: 'The phone service did not take the call.',
-          costMicro: spent.now.micro,
-        },
+      const why = taken.not;
+      const over = this.#over(marked, DIALLED, 'failed', {
+        ...(why === null
+          ? { outcome: 'failed' as const, note: 'The phone service did not take the call.' }
+          : { outcome: 'not_called' as const, note: whyOf(why) }),
+        costMicro: spent.now.micro,
       });
+      if (why instanceof Stale && over !== null) await this.#anew(over);
       return;
     }
     let { id } = taken;
@@ -262,7 +263,7 @@ export class Dialler {
     return { conn, sheet, marked };
   }
 
-  /** What the database alone can say. It is read before the look-ups, and in the transaction of the mark. */
+  /** What the database alone can say. It is read before the look-ups, in the transaction of the mark, and as it is dialled. */
   #requireSame(r: Reader, c: Call, sheet: CallSheet, live: Running): void {
     const now = this.#p.clock.now();
     if (live.hangUp) throw new NotCallable(beforeDial(live));
@@ -282,6 +283,9 @@ export class Dialler {
       c.request !== null &&
       openingOf(c.request, callback, chosenOf(r).opening) === sheet.opening;
     if (!isSame) throw new Stale('your name, your number or the first words are others now');
+    // Nobody has signed this one. Their word alone carries it, and only they know whether a newer one takes it back.
+    if (c.authority !== null && 'order' in c.authority && hasSpokenSince(r, c))
+      throw new Stale('you have written something since you ordered this call');
   }
 
   /** The same order goes on as a new sheet, which says what changed and needs a signature of its own. */
@@ -305,13 +309,27 @@ export class Dialler {
 
   // -- The one dialling
 
-  /** The service's id of the call. Null: nobody can say whether there is one. */
+  /**
+   * The service's id of the call. Null: nobody can say whether there is one. `not`: it is certain that nobody was rung, and
+   * why, where that was our own doing.
+   */
   async #order(
     { phone, rates }: Connected,
-    s: CallSheet,
+    { call, sheet: s }: { call: Call; sheet: CallSheet },
     live: Running,
-  ): Promise<{ id: string | null } | 'not_taken'> {
+  ): Promise<{ id: string | null } | { not: unknown }> {
+    const no: { why: unknown } = { why: null };
     const order = {
+      isWanted: (): boolean => {
+        if (this.#stop.signal.aborted) return false;
+        try {
+          this.#p.store().readTx((r) => this.#requireSame(r, call, s, live));
+          return true;
+        } catch (e) {
+          no.why = e;
+          return false;
+        }
+      },
       ...{ actionId: s.actionId, number: s.number, callback: s.callback.number, opening: s.opening },
       ...{ mostSeconds: s.mostSeconds, mostMicro: rates.line(s.mostSeconds), recording: 'off' as const },
     };
@@ -321,7 +339,7 @@ export class Dialler {
       return { id };
     } catch (e) {
       if (e instanceof LineClosed) closed(this.#p, e);
-      if (e instanceof NotTaken || e instanceof LineClosed) return 'not_taken';
+      if (e instanceof NotTaken || e instanceof LineClosed) return { not: no.why };
       const found = await this.#find(phone, s.actionId);
       if (typeof found === 'string') return { id: null };
       if (found.isDeaf === true) breakOff(live, 'late');

@@ -126,8 +126,13 @@ export class Talk {
   #open: { signed: string; doubt: string }[] = [];
   /** Written down, and not heard yet: it comes with the next words. */
   #untold: { says: string; sets: Sets } | null = null;
-  /** An appointment of this call stands, so it may be spoken of. */
-  #hasSet = false;
+  /**
+   * The words for the appointment that was written down last, so it may be spoken of. Null from the moment on that another
+   * one is asked for, until that one is written down too.
+   */
+  #stands: string | null = null;
+  /** So many appointments were to be made or moved. */
+  #asksOfSet = 0;
   #keeping: Promise<void> = Promise.resolve();
   /** What code has noted for them while they wait for the owner. */
   #owed: string | null = null;
@@ -652,7 +657,7 @@ export class Talk {
       return this.#need(reply.flag);
     const why = forbids(reply, {
       ...{ way: this.#o.way, name: this.#o.name, callback: this.#o.callback, signed: this.#o.signed },
-      ...{ given: this.#o.given(), heard: this.#heard.join(' . '), isSet: this.#hasSet },
+      ...{ given: this.#o.given(), heard: this.#heard.join(' . '), stands: this.#stands },
     });
     if (why !== null) {
       this.#p.log().info('calls.not_said', { callId: this.#o.callId });
@@ -660,13 +665,20 @@ export class Talk {
     }
     if (reply.promise !== undefined && this.#o.keep !== undefined) {
       const [n, turn] = [this.#n, this.#turn];
+      const isOfSet = reply.promise.kind === 'appointment' || reply.promise.kind === 'move';
+      if (isOfSet) {
+        this.#asksOfSet += 1;
+        this.#stands = null;
+      }
+      const mine = this.#asksOfSet;
       const became = await this.#o.keep(reply.promise).catch((): Became => ({
         is: 'not',
         why: 'It could not be done. Say that you will get back to them.',
       }));
       const says = became.is === 'kept' ? became.says : undefined;
       if (says !== undefined) {
-        this.#hasSet = true;
+        // One that was asked for meanwhile has not been done yet.
+        if (mine === this.#asksOfSet) this.#stands = says;
         const sets = { agreed: [], doubts: [unheard(says)], again: says };
         this.#untold = { says, sets };
         this.#settle([], sets.doubts);

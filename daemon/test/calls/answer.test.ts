@@ -8,7 +8,7 @@ import { mayConnect } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import { next as restarted } from '../support/parts-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
-import { CALLER, LOOKS, ZONE, day, desk, notes } from './support/desk.ts';
+import { CALLER, LOOKS, ZONE, day, desk, notes, weekday } from './support/desk.ts';
 import { RATES, mostOf } from './support/office.ts';
 
 const NEVER = /assistant|robot|machine|human|automated|behalf/i;
@@ -136,10 +136,10 @@ test('answer.move: only who names their appointment by its time and by their who
       promise: { kind: 'move', what: 'The visit', slot: 1, from: at },
     });
   };
-  for (const [name, at] of [
-    ['Ash', from],
-    ['Kim Vale', from],
-    ['Ash Bell', `${day(2)}T11:00`],
+  for (const [name, at, clock, why] of [
+    ['Ash', from, 'ten', /have not said themselves/],
+    ['Kim Vale', from, 'ten', /cannot find or move/],
+    ['Ash Bell', `${day(2)}T11:00`, 'eleven', /cannot find or move/],
   ] as const) {
     x.line.thinks = () => ({});
     await x.rings();
@@ -148,11 +148,11 @@ test('answer.move: only who names their appointment by its time and by their who
       return /\n {2}1\. /.test(x.line.thoughts.at(-1)?.brief ?? '');
     });
     asks(name, at);
-    x.line.they(`This is ${name}. Can we move it?`);
+    x.line.they(`This is ${name}. My visit is on ${weekday(2)} at ${clock}. Can we move it?`);
     await x.over();
     assert.ok(!x.line.now().said.some((s) => /moved/.test(s)), name);
     assert.equal(event.start.at, from, name);
-    assert.match(x.line.thoughts.at(-1)?.not ?? '', /cannot find or move/, name);
+    assert.match(x.line.thoughts.at(-1)?.not ?? '', why, name);
   }
   x.line.thinks = () => ({});
   await x.rings();
@@ -161,7 +161,7 @@ test('answer.move: only who names their appointment by its time and by their who
     return /\n {2}1\. /.test(x.line.thoughts.at(-1)?.brief ?? '');
   });
   asks('Ash Bell', from);
-  x.line.they('This is Ash Bell. Can we move my visit?');
+  x.line.they(`This is Ash Bell. I have a visit on ${weekday(2)} at ten. Can we move it?`);
   await until('it is said', () => x.line.now().said.some((s) => /^All right, it's moved to /.test(s)));
   assert.equal(x.now().promises?.[0]?.state, 'made');
   assert.equal(book.entries.filter((e) => !e.gone).length, 1);
@@ -171,6 +171,38 @@ test('answer.move: only who names their appointment by its time and by their who
   );
   await x.answer(x.card(), { kind: 'undo', promise: x.now().promises?.[0]?.id ?? '' });
   await until('it is moved back', () => x.now().promises?.[0]?.state === 'undone');
+});
+
+test('answer.move_unsaid: a name or a time that the caller has not said moves nothing, whatever the model makes of it', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  const book = x.calendars.book(sam);
+  const from = `${day(2)}T10:00`;
+  const event = book.put({
+    ...{ title: 'Ash Bell: a visit', start: { at: from, zone: ZONE } },
+    end: { at: `${day(2)}T10:30`, zone: ZONE },
+  });
+  for (const said of [
+    // The model knows the time from nowhere, and it happens to be right.
+    'This is Ash Bell. Can we move my visit?',
+    `This is Ash Bell. My visit is on ${weekday(2)} at eleven. Can we move it?`,
+    // And here it takes the caller for somebody else.
+    `This is Kim Vale. The visit is on ${weekday(2)} at ten. Can we move it?`,
+  ]) {
+    x.line.thinks = () => ({});
+    await x.rings();
+    await x.free();
+    x.line.thinks = () => ({
+      ...{ say: 'Done, it is moved.', caller: { name: 'Ash Bell' } },
+      promise: { kind: 'move', what: 'The visit', slot: 1, from },
+    });
+    x.line.they(said);
+    await x.over();
+    assert.match(x.line.thoughts.at(-1)?.not ?? '', /have not said themselves/, said);
+    assert.ok(!x.line.now().said.some((s) => /moved/.test(s)), said);
+    assert.equal(event.start.at, from, said);
+  }
+  assert.ok(!x.d.rows('SELECT state FROM call_promises').some((p) => p['state'] === 'made'));
 });
 
 test('answer.untrusted: a number and a name prove nothing, and no order from the line reaches anything', async (t) => {

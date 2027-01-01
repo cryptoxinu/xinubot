@@ -42,7 +42,9 @@ public struct AppView: View {
   public var body: some View {
     phase
       .tint(Tint.ink)
-      .curtain(isDown: client.isCovered) { Cover() }
+      // Someone stands before the cover. Neither a keyboard nor VoiceOver reaches what lies behind it.
+      .disabled(client.isHeld).accessibilityHidden(client.isHeld)
+      .curtain(isDown: client.isCovered) { Curtain(client: client) }
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
           Task { await client.endPairing() }
@@ -251,6 +253,65 @@ struct Cover: View {
       .background(Tint.canvas.ignoresSafeArea())
       .accessibilityLabel("Xinu Bot")
       .accessibilityIdentifier("cover")
+  }
+}
+
+/// What lies over the app. During a call the owner can come back to it, and has to be asked before it goes away.
+private struct Curtain: View {
+  let client: Client
+
+  var body: some View {
+    if client.asksOnCover {
+      HeldScreen(hasCode: client.lock.isOn) {
+        Task { await client.unlock() }
+      } byCode: {
+        Task { await client.unlock(byCode: true) }
+      } hangUp: {
+        await client.endHeldCall()
+      }
+    } else {
+      Cover()
+    }
+  }
+}
+
+/// A call goes on behind a locked app. It says nothing of whom it is with, or about what.
+struct HeldScreen: View {
+  var hasCode = false
+  let unlock: () -> Void
+  var byCode: () -> Void = {}
+  let hangUp: @MainActor () async -> Void
+  @State private var isHangingUp = false
+
+  var body: some View {
+    Steps {
+      Hero(.app, state: .asleep, title: Text("Locked"), line: Text("You are still on a call."))
+    } buttons: {
+      Pill("Unlock", symbol: Compat.isPhone ? "faceid" : nil, size: .large, id: "held.unlock") {
+        unlock()
+      }
+      Pill(
+        isHangingUp ? "Hanging up" : "Hang up", symbol: "phone.down", .danger, size: .large,
+        id: "held.hang_up"
+      ) {
+        isHangingUp = true
+        Task {
+          await hangUp()
+          isHangingUp = false
+        }
+      }
+      .disabled(isHangingUp)
+      if hasCode {
+        WordButton(
+          Compat.isPhone ? "Use the code of this iPhone" : "Use the password of this Mac", .ink,
+          id: "held.code", action: byCode
+        )
+        .frame(minHeight: Size.touch)
+      }
+    }
+    .tint(Tint.ink)
+    .background(Tint.canvas.ignoresSafeArea())
+    .accessibilityElement(children: .contain).accessibilityIdentifier("held")
   }
 }
 

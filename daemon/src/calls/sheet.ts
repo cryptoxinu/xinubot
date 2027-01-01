@@ -45,7 +45,7 @@ export function sheetFor(
   };
 }
 
-const dollars = (micro: number): string => `$${(Math.ceil(micro / 10_000) / 100).toFixed(2)}`;
+export const dollars = (micro: number): string => `$${(Math.ceil(micro / 10_000) / 100).toFixed(2)}`;
 const list = (all: readonly string[]): string => (all.length === 0 ? 'nothing' : all.join('; '));
 
 /** What is another now than on the sheet before, in words for the owner. */

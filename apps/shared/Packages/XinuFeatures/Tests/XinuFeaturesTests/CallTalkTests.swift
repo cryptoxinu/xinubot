@@ -17,6 +17,7 @@ import XinuSync
 
   private struct Scene {
     let demo: Demo
+    let workspace: Workspace
     let talk: CallTalk
     let card: CardId
 
@@ -49,7 +50,7 @@ import XinuSync
     try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
     let gear = CallGear(sound: sound, audio: audio, microphone: audio, openSettings: {})
     return Scene(
-      demo: demo,
+      demo: demo, workspace: workspace,
       talk: CallTalk(Self.id, host: workspace, gear: gear, held: held, patience: patience),
       card: card.id)
   }
@@ -332,6 +333,24 @@ import XinuSync
     scene.talk.handBack()
     scene.talk.leave()
     #expect(!scene.talk.sound.isOn, "nobody listens to a call that they do not look at")
+  }
+
+  /// From the cover of a locked app. Without the Mac they are at least off the line, and the microphone is closed.
+  @Test(arguments: [true, false]) func theCoverOfALockedAppHangsUp(isTaken: Bool) async throws {
+    let scene = try await scene()
+    try await scene.live()
+    try await scene.speaks()
+    if !isTaken {
+      await scene.demo.daemon.turn {
+        $0.refusals["/cards/"] = ErrorBody(
+          code: .conflict, message: "there is no call now", retryable: false)
+      }
+    }
+    let hangsUp = try #require(scene.workspace.hangsUp)
+    await hangsUp()
+    #expect(!scene.talk.sound.isOn && !scene.workspace.isOnTheLine)
+    #expect(await scene.demo.daemon.phone.asked.count == (isTaken ? 1 : 0))
+    try await eventually("the microphone is off") { sound.state == .off }
   }
 
   @Test func theEndOfTheCallClosesTheMicrophone() async throws {

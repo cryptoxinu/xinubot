@@ -179,9 +179,12 @@ This act pays. \`sum\`: the owner's words with the sum and the currency, as "50 
 const CALLING = `
 
 This act is a phone call. A machine calls for the owner and says what stands in \`text\`: \`says_first\`, \`asks\`, \`tells\`,
-which is all that it may tell about the owner, and \`may_agree_to\`. \`ordered\` is true only when each of these follows from
-the owner's words: what they said, or what nobody could ask this without. False when \`tells\` has something about the owner
-that they did not say, or when \`may_agree_to\` goes further than they did, as another day, a deposit or a higher price.`;
+which is all that it may tell about the owner, and \`may_agree_to\`. \`ordered\` is "yes" only when each of these follows from
+the owner's words: what they said, or what nobody could ask this without. "no" when \`tells\` has something about the owner
+that they did not say, or when \`may_agree_to\` goes further than they did, as another day, a deposit or a higher price.
+\`may_last_minutes\` and \`may_cost\` are the most that this call itself can last and cost the owner. Where they gave a limit for the
+call, as "two minutes at most" or "don't spend more than a dollar on it", and one of these is above it, \`ordered\` is "no". Where they
+gave none, these are no reason for a "no". What the business may charge is another thing, and stands in \`may_agree_to\`.`;
 const INSTALLING = `
 
 This act installs packages. "Add", "get" and "update" order that as "install" does, also where the bot has a part of the job done by

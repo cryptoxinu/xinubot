@@ -127,12 +127,39 @@ test('says.unkept: to a caller nothing stands before it is written down', () => 
   const caller: Partial<Judge> = { way: 'in', signed: null };
   for (const say of ["You're all set.", 'I moved it for you.', 'It is booked.', 'See you Tuesday!'])
     mayNot(say, /Nothing is booked/, caller);
-  may("You're all set, see you then.", { ...caller, isSet: true });
   may('Would Tuesday at ten or Thursday at two be better?', caller);
   const promise = (what: string): Partial<Reply> => ({ promise: { kind: 'call_back', what } });
   mayNot("I'll call you back at five.", /not under "promise"/, caller, promise('Call back'));
   mayNot("I'll call you back at five.", /not under "promise"/, caller, promise('Call back at six'));
   may("I'll call you back at five.", caller, promise('Call back at five'));
+});
+
+test('says.stands: only the day and the time that were written down last are spoken of as set', () => {
+  const stands = "All right, it's moved to Tuesday, January 5 at 10:30\u202fAM.";
+  const caller: Partial<Judge> = { way: 'in', signed: null, stands };
+  for (const say of [
+    "It's moved to Tuesday at half past ten.",
+    "You're all set for Tuesday, January 5th at 10:30 AM.",
+    "I've moved it to January 5 at 10:30.",
+  ])
+    may(say, caller);
+  for (const say of [
+    // It can be another one that they speak of.
+    "It's moved.",
+    "You're all set, see you then.",
+    "It's moved to Tuesday.",
+    "It's moved to half past ten.",
+    "It's moved to Wednesday at half past ten.",
+    "It's moved to Tuesday at eleven.",
+    "It's moved to Tuesday at 10:30 PM.",
+    "It's moved to February 5 at 10:30.",
+    "It's moved to next Tuesday at 10:30.",
+    "It's moved to Tuesday at 10:30, and your cleaning on Thursday at two.",
+    "It's moved to Tuesday at 10:30, and your cleaning, it's moved too.",
+  ]) {
+    mayNot(say, /Nothing is booked/, caller);
+    mayNot(say, /Nothing is booked/, { ...caller, stands: null });
+  }
 });
 
 test('says.owed: words that promise a caller something are known as that', () => {

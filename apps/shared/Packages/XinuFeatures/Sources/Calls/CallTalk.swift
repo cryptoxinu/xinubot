@@ -247,6 +247,13 @@ final class CallTalk {
     return true
   }
 
+  /// From the cover of the app, where no page of the call can be seen. Nobody is heard through this device after it, also
+  /// where the Mac could not be told.
+  private func hangsUp() async {
+    _ = await tell(.hangUp(CallHangUp()), as: .hangUp)
+    silence()
+  }
+
   private func asked(_ act: CallAct?) {
     showing?.cancel()
     (showing, asking) = (nil, act)
@@ -280,7 +287,7 @@ final class CallTalk {
     sound = .taking
     waitsForLine()
     // A phone that is locked in this moment stays on the line.
-    host.line(isOn: true)
+    host.line(isOn: true) { [weak self] in await self?.hangsUp() }
     guard await opensMicrophone(gear) else { return }
     if isOpen { say(.take(CallSoundTake())) } else if hearing == nil { open() }
   }
@@ -332,7 +339,7 @@ final class CallTalk {
     speaking?.cancel()
     interrupting?.cancel()
     (speaking, interrupting) = (nil, nil)
-    host.line(isOn: false)
+    host.line(isOn: false, hangsUp: nil)
   }
 
   private func opensMicrophone(_ gear: CallGear) async -> Bool {

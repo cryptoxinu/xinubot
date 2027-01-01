@@ -37,7 +37,10 @@ export interface Request extends Wish {
   facts: CallFacts;
   /** The call that this one takes the place of: its sheet is compared with the new one. */
   before?: string;
-  /** The number of the owner's newest message in the chat as it was put up. A row from before has none. */
+  /**
+   * The number of the owner's newest message in the chat as it was put up, and then as it was let through. A row from before
+   * has none.
+   */
   heard?: number;
 }
 /** What the bot asked for, without what the row keeps beside it. */

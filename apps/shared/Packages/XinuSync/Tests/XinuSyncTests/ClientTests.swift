@@ -163,7 +163,8 @@ private func newClient(
     try await eventually("nobody waits any more") { waiting() == 0 }
   }
 
-  /// Whoever puts the phone away while they speak in a call does not hang up. The app closes right after it.
+  /// Whoever puts the phone away while they speak in a call does not hang up. The app closes right after it, unless the
+  /// owner has proved meanwhile that it is them.
   @Test(arguments: [true, false]) func aLockedPhoneStaysOnTheLine(comesBack: Bool) async throws {
     let device = try await Device(FakeDaemon(), id: "dev_1")
     let workspace = try await device.open()
@@ -174,14 +175,103 @@ private func newClient(
     if comesBack {
       await device.client.take(.active)
       #expect(!device.client.isLocked && !device.client.isCovered)
+      workspace.line(isOn: false)
+      for _ in 0..<20 { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(!device.client.isLocked, "the owner is in front of it")
+    } else {
+      workspace.line(isOn: false)
+      try await eventually("it closes now") { device.client.isLocked }
+      await device.client.take(.active)
+      try await eventually("open") { !device.client.isLocked }
     }
-    workspace.line(isOn: false)
-    try await eventually("it closes now") { device.client.isLocked }
     // Nobody speaks any more, so the next lock closes at once.
-    await device.client.unlock()
-    try await eventually("open") { !device.client.isLocked }
     await device.client.take(.locked)
     #expect(device.client.isLocked)
+  }
+
+  /// A call goes on while the phone is locked. Whoever unlocks the phone then is not yet the owner for the app: it stays
+  /// covered, and nothing comes from the Mac, until they have proved it.
+  @Test(arguments: [[SessionEvent.sleep], [.sleep, .locked], [.locked]])
+  func aCallOpensNothingToWhoeverUnlocksThePhone(away: [SessionEvent]) async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    let (client, session) = (device.client, device.session)
+    let workspace = try await device.open()
+    try await eventually("it is linked") { workspace.link.isLive }
+    workspace.line(isOn: true)
+    session.set(opens: false)
+    let before = session.questions.withLock { $0 }
+    for event in away { await client.take(event) }
+    #expect(client.isHeld && client.isCovered && !workspace.link.isLive)
+
+    await client.take(.active)
+    #expect(session.questions.withLock { $0 } == before + 1, "it asks by itself, and once")
+    #expect(client.isHeld && client.isCovered && client.asksOnCover)
+    // Nothing that is done to a covered app opens it.
+    for event in [SessionEvent.input, .seen, .inactive, .active, .wake] { await client.take(event) }
+    await client.unlock()
+    #expect(client.isHeld && client.isCovered && !workspace.link.isLive)
+    #expect(workspace.isOnTheLine, "the call goes on all the same")
+
+    session.set(opens: true)
+    await client.unlock()
+    #expect(!client.isHeld && !client.isCovered && !client.isLocked)
+    try await eventually("it is linked again") { workspace.link.isLive }
+    #expect(workspace.isOnTheLine)
+    await client.take(.locked)
+    workspace.line(isOn: false)
+    try await eventually("closed") { client.isLocked }
+  }
+
+  /// The call ends while nobody has proved to be the owner. The app is then locked like any other.
+  @Test func aHeldAppLocksWhenTheCallEnds() async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    let workspace = try await device.open()
+    workspace.line(isOn: true)
+    device.session.set(opens: false)
+    await device.client.take(.sleep)
+    await device.client.take(.active)
+    #expect(device.client.isHeld && !device.client.isLocked)
+    workspace.line(isOn: false)
+    try await eventually("locked") { device.client.isLocked }
+    #expect(!device.client.isHeld)
+    await device.client.unlock()
+    #expect(device.client.isLocked, "and it still asks")
+  }
+
+  private final class SeenLinks { var all: [Bool] = [] }
+
+  /// "Hang up" is all that the cover can do without a proof, and it leaves nothing open.
+  @Test func theCoverHangsUpAndShowsNothing() async throws {
+    let device = try await Device(FakeDaemon(), id: "dev_1")
+    let workspace = try await device.open()
+    let seen = SeenLinks()
+    workspace.line(isOn: true) { [weak workspace] in
+      seen.all.append(workspace?.link.isLive == true)
+      workspace?.line(isOn: false)
+    }
+    await device.client.endHeldCall()
+    #expect(seen.all.isEmpty, "an open app has its own button")
+    device.session.set(opens: false)
+    await device.client.take(.sleep)
+    await device.client.take(.active)
+    await device.client.endHeldCall()
+    #expect(seen.all == [true], "the Mac could be told")
+    try await eventually("locked") { device.client.isLocked }
+  }
+
+  /// A Mac that was unlocked is taken for its owner, as everywhere. It waits for their first touch.
+  @Test func aMacInACallOpensAtTheFirstTouch() async throws {
+    let device = try await Device(
+      FakeDaemon(), id: "dev_1", clock: StoppedClock(), locks: .mac)
+    let workspace = try await device.open()
+    workspace.line(isOn: true)
+    await device.client.take(.locked)
+    await device.client.take(.wake)
+    #expect(device.client.isHeld && device.client.isCovered && !workspace.link.isLive)
+    await device.client.take(.input)
+    #expect(!device.client.isHeld && !device.client.isCovered && !device.client.isLocked)
+    workspace.line(isOn: false)
+    await device.client.take(.locked)
   }
 
   /// The way to the Mac comes back just as the app is locked, and the closed one hears of it.

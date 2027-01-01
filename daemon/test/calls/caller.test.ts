@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { CallsView } from '@xinu/proto';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
-import { CALLER, type Desk, ZONE, day, desk, notes } from './support/desk.ts';
+import { CALLER, type Desk, ZONE, day, desk, notes, weekday } from './support/desk.ts';
 import { OWNER } from './support/office.ts';
 
 // What a caller is told, what stands in the calendar and what the owner reads are one and the same.
@@ -42,7 +42,7 @@ test('caller.whole_time: a longer appointment is moved only where all of it is f
     promise: { kind: 'move', what: 'The visit', slot, from: `${day(2)}T10:00` },
   });
   x.line.thinks = (thought) => (thought.not === undefined ? moves(late)() : {});
-  x.line.they('This is Ash Bell. Can we make it half past four?');
+  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we make it half past four?`);
   await until('it is refused', () => /not free any more/.test(x.line.thoughts.at(-1)?.not ?? ''));
   assert.equal(own.start.at, `${day(2)}T10:00`);
   x.line.thinks = moves(early);
@@ -70,7 +70,7 @@ test('caller.only_taken: a move that the calendar has only taken is not said to 
   await x.free();
   x.calendars.acceptsNext = 'later';
   x.line.thinks = (thought) => (thought.not === undefined ? moves : {});
-  x.line.they('This is Ash Bell. Can we move my visit?');
+  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we move it?`);
   await until('it is refused', () => /cannot find or move/.test(x.line.thoughts.at(-1)?.not ?? ''));
   assert.ok(!x.line.now().said.some((s) => /moved/.test(s)));
   assert.equal(event.start.at, from);
@@ -87,6 +87,57 @@ test('caller.only_taken: a move that the calendar has only taken is not said to 
   await until('the undo is over', () => !['made', 'undoing'].includes(String(states()[1])));
   assert.equal(states()[1], 'unsure');
   assert.equal(event.start.at, moved);
+});
+
+test('caller.each_set: one appointment that was moved does not let the next one be called moved', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  const book = x.calendars.book(sam);
+  const puts = (title: string, n: number, time: string, end: string) =>
+    book.put({
+      ...{ title, start: { at: `${day(n)}T${time}`, zone: ZONE } },
+      end: { at: `${day(n)}T${end}`, zone: ZONE },
+    });
+  const visit = puts('Ash Bell: a visit', 2, '10:00', '10:30');
+  const cleaning = puts('Ash Bell: a cleaning', 3, '14:00', '14:30');
+  const moves = (what: string, slot: number, from: string) => ({
+    ...{ say: 'Done.', caller: { name: 'Ash Bell' } },
+    promise: { kind: 'move', what, slot, from },
+  });
+  const saidOf = (words: RegExp): string[] => x.line.now().said.filter((s) => words.test(s));
+  x.line.thinks = () => ({});
+  await x.rings();
+  await x.free();
+  x.line.thinks = () => moves('The visit', 1, `${day(2)}T10:00`);
+  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we move it?`);
+  await until('the first one is moved', () => saidOf(/^All right, it's moved to /).length === 1);
+  assert.notEqual(visit.start.at, `${day(2)}T10:00`);
+
+  // Nobody has tried to move the second one.
+  const before = x.line.thoughts.length;
+  x.line.thinks = (thought) =>
+    thought.not === undefined
+      ? { say: "Your cleaning, it's moved too." }
+      : { say: 'Which time would suit you for that one?' };
+  x.line.they(`And my cleaning on ${weekday(3)} at two?`);
+  await until('it asks', () => saidOf(/Which time would suit you/).length === 1);
+  assert.ok(x.line.thoughts.slice(before).some((thought) => /Nothing is booked/.test(thought.not ?? '')));
+
+  // The calendar has only taken it, and the model repeats what was true of the first one.
+  const [told = ''] = saidOf(/^All right, it's moved to /);
+  x.calendars.acceptsNext = 'later';
+  x.line.thinks = (thought) =>
+    thought.not === undefined ? moves('The cleaning', 2, `${day(3)}T14:00`) : { say: told };
+  x.line.they('The first one that you have.');
+  await until('it is not promised', () => saidOf(/get back to you/).length > 0);
+  assert.equal(saidOf(/moved/).length, 1);
+  assert.equal(cleaning.start.at, `${day(3)}T14:00`);
+  assert.deepEqual(
+    promises(x)
+      .filter((p) => p['kind'] === 'move')
+      .map((p) => p['state']),
+    ['made', 'unsure'],
+  );
 });
 
 test('caller.two_at_once: two callers want the same time, and one of them has it', async (t) => {
