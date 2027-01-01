@@ -5,13 +5,13 @@ final class TryOutUITests: DemoCase {
   private func opens(_ name: String) {
     start("scene.mac.tryout")
     tap("roster.you")
-    let update = see("you.update")
-    if !update.isHittable { app.swipeUp() }
-    update.tap()
+    // At the largest letters it is far down among the cards, and not made before it comes near.
+    reach("you.update")
     let step = see("update.tryout.step")
     for _ in 0..<6 where !step.isHittable { app.swipeUp() }
     picture("\(name)-card")
-    step.tap()
+    // After a swipe the page can still glide.
+    reach("update.tryout.step")
     see("tryout.band")
     see("roster")
     picture("\(name)-open")
