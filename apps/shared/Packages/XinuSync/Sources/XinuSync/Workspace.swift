@@ -925,6 +925,12 @@ public final class Workspace {
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
 
+  /// One order from the cover of the locked app. It starts no sync, and nothing that waits goes with it.
+  public func alone(_ mutation: Mutation) async throws {
+    _ = try await engine.alone(mutation, within: Self.aloneReach)
+  }
+  private static let aloneReach: Duration = .seconds(10)
+
   /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
   public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 

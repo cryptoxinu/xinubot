@@ -1261,6 +1261,32 @@ public actor SyncEngine {
       method, path, daemon.bytes(body, for: method, path), mutation: true)
   }
 
+  /// One order while nothing else may go, as from the cover of a locked app. The sync stays as it is: nothing is read, and
+  /// nothing that waits is sent. The daemon proves itself before it hears a word. Where the way breaks off, the same bytes
+  /// go again until `limit`, and it carries them out once.
+  func alone(_ mutation: Mutation, within limit: Duration) async throws -> Data {
+    let (method, path) = Self.split(mutation.route)
+    var fields = mutation.body
+    fields["clientOpId"] = .string(UUID().uuidString.lowercased())
+    // What was open before the app was locked may be dead. Nobody looks at it after this either.
+    daemon.transport.woke()
+    daemon.transport.rested()
+    return try await asked(within: limit, ContinuousClock()) { [daemon, fields, clock] in
+      var daemon = daemon
+      var sent: Data?
+      while true {
+        do {
+          daemon.spoken.max = try await daemon.hello()
+          let bytes = try sent ?? daemon.bytes(fields, for: method, path)
+          sent = bytes
+          return try await daemon.send(method, path, bytes, mutation: true)
+        } catch  where Self.mayPass(error) && !Task.isCancelled {
+          try await clock.sleep(for: .milliseconds(200))
+        }
+      }
+    }
+  }
+
   /// For what is good for this moment only and is never repeated: it goes once, on a live, verified link, or not at all.
   /// `tapped` goes with it as `at`, in the daemon's own time.
   func once(

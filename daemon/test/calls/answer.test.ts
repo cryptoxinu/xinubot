@@ -137,9 +137,9 @@ test('answer.move: only who names their appointment by its time and by their who
     });
   };
   for (const [name, at, clock, why] of [
-    ['Ash', from, 'ten', /have not said themselves/],
-    ['Kim Vale', from, 'ten', /cannot find or move/],
-    ['Ash Bell', `${day(2)}T11:00`, 'eleven', /cannot find or move/],
+    ['Ash', from, 'ten in the morning', /have not said themselves/],
+    ['Kim Vale', from, 'ten in the morning', /cannot find or move/],
+    ['Ash Bell', `${day(2)}T11:00`, 'eleven in the morning', /cannot find or move/],
   ] as const) {
     x.line.thinks = () => ({});
     await x.rings();
@@ -161,7 +161,7 @@ test('answer.move: only who names their appointment by its time and by their who
     return /\n {2}1\. /.test(x.line.thoughts.at(-1)?.brief ?? '');
   });
   asks('Ash Bell', from);
-  x.line.they(`This is Ash Bell. I have a visit on ${weekday(2)} at ten. Can we move it?`);
+  x.line.they(`This is Ash Bell. I have a visit on ${weekday(2)} at ten in the morning. Can we move it?`);
   await until('it is said', () => x.line.now().said.some((s) => /^All right, it's moved to /.test(s)));
   assert.equal(x.now().promises?.[0]?.state, 'made');
   assert.equal(book.entries.filter((e) => !e.gone).length, 1);
@@ -185,9 +185,14 @@ test('answer.move_unsaid: a name or a time that the caller has not said moves no
   for (const said of [
     // The model knows the time from nowhere, and it happens to be right.
     'This is Ash Bell. Can we move my visit?',
-    `This is Ash Bell. My visit is on ${weekday(2)} at eleven. Can we move it?`,
+    `This is Ash Bell. My visit is on ${weekday(2)} at eleven in the morning. Can we move it?`,
+    // That can be ten at night, too.
+    `This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we move it?`,
+    `This is Ash Bell. My visit is on ${weekday(2)} at 10 PM. Can we move it?`,
+    // The day is that of one thing, and the time that of another.
+    `This is Ash Bell. I am away on ${weekday(2)}. I get up at ten in the morning. Can we move my visit?`,
     // And here it takes the caller for somebody else.
-    `This is Kim Vale. The visit is on ${weekday(2)} at ten. Can we move it?`,
+    `This is Kim Vale. The visit is on ${weekday(2)} at ten in the morning. Can we move it?`,
   ]) {
     x.line.thinks = () => ({});
     await x.rings();

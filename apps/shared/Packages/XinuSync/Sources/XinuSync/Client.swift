@@ -188,9 +188,12 @@ public final class Client {
     asking = true
     hasAsked = true
     defer { asking = false }
+    let parting = partings
     if !(locks.trustsDevice && wasOpen) {
       guard await isOwner(byCode: byCode) else { return }
     }
+    // It was locked again while it asked, so this answer opens nothing.
+    guard parting == partings else { return }
     await unlocked()
   }
 
@@ -219,19 +222,17 @@ public final class Client {
     await inFront?.touched()
   }
 
-  /// "Hang up" on the cover. It needs the Mac for a moment, and shows nothing of it.
+  /// "Hang up" on the cover. That one order goes to the Mac and nothing beside it: nobody has proved that they are the
+  /// owner, so the sync stands still, and whatever waits here goes on waiting.
   public func endHeldCall() async {
     guard isHeld, case .open(let workspace) = phase else { return }
-    carrying += 1
-    await workspace.resumeForAMoment()
-    _ = await workspace.isLive(within: Self.pinReach, while: { workspace.isOnTheLine })
     await workspace.hangsUp?()
-    await carried(over: workspace)
   }
 
   /// The PIN of the owner, which only the Mac knows.
   public func unlock(pin: String) async -> PinTry {
     guard case .locked = phase, !asking else { return .failed }
+    let parting = partings
     let said = try? await borrow { workspace, _ in
       guard await workspace.isLive(within: Self.pinReach, while: { true }) else {
         return PinTry.noLink
@@ -239,6 +240,7 @@ public final class Client {
       return await workspace.tryPin(pin)
     }
     guard said == .open else { return said ?? .failed }
+    guard parting == partings else { return .failed }
     asking = true
     hasAsked = true
     defer { asking = false }

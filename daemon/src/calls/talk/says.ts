@@ -1,7 +1,7 @@
 import type { CallAgreed } from '@xinu/proto';
 import { holdsSecret, obliges } from '../words.ts';
 import { datesIn, isPartOf } from './days.ts';
-import type { Reply } from './reply.ts';
+import type { Reply, Stands } from './reply.ts';
 import { setsCondition } from './hears.ts';
 import { type Clock12, isWithin, spansIn, timesIn } from './times.ts';
 
@@ -69,18 +69,42 @@ export interface Judge {
   /** What the other side has said since the bot spoke last. */
   heard: string;
   /**
-   * Of an answered call: what code has said of the appointment that was written down last. Null: none was, or another wish
-   * came after it that is not done. Only this very day and time may be spoken of as set.
+   * Of an answered call: the appointment that was written down last. Null: none was, or another wish came after it that is not
+   * done. Only what was done with it may be said, and only of this very day and time.
    */
-  stands?: string | null;
+  stands?: Stands | null;
 }
 
+/** Before any of these: "it's all set", "it has already been moved". */
+const BESIDE = '(?:all |now |just |already |been |also |officially |successfully )*';
+const DONE =
+  '(?:set|booked|confirmed|scheduled|rescheduled|moved|cancel+ed|called off|removed|deleted|taken off|off the calendar|in the calendar|down for)';
+/** "10 a.m." ends no sentence. */
+const WITHIN = '(?:[ap]\\.m\\.?|[^.?!]){0,60}?';
 /** That an appointment stands, is moved or is off. Only code says so, once it is written down. */
 const SETS = any(
-  "\\b(?:you're|you are|it's|it is|that's|that is|we're|we are|everything(?:'s| is)) (?:all |now |already )*(?:set|booked|confirmed|scheduled|moved|cancel+ed|in the calendar|down for)\\b",
-  "\\b(?:i've|i have|i|we've|we have|we) (?:just |now |already |got |put )*(?:booked|scheduled|moved|cancel+ed|confirmed|you down|it down for)\\b",
+  `\\b(?:you're|you are|you've|you have|it's|it is|it was|it has|that's|that is|that was|that has|we're|we are|everything(?:'s| is| has)) ${BESIDE}${DONE}\\b`,
+  `\\b(?:your|(?:the|that|this) (?:appointment|visit|booking|reservation|meeting))\\b${WITHIN} (?:is|are|was|were|has|have) ${BESIDE}${DONE}\\b`,
+  "\\b(?:i've|i have|i|we've|we have|we) (?:just |now |already |also |got |put )*(?:booked|scheduled|rescheduled|moved|cancel+ed|removed|deleted|confirmed|you down|it down for|(?:called|taken) (?:it|that|your \\w+) off)\\b",
+  `\\b(?:i'm|i am|we're|we are) ${BESIDE}(?:booking|moving|rescheduling|cancel+ing|removing|deleting)\\b`,
+  "\\b(?:i'll|i will|we'll|we will) (?:\\w+ )?(?:cancel|call off|remove|delete) (?:it|that|this|the|your)\\b",
+  '(?:^|[.,;:!?] ?)(?:(?:okay|ok|all right|alright|done|sure|yes|all|now|and),? )*(?:booked|rescheduled|moved|cancel+ed|called off)\\b(?= ?(?:$|[.,;:!?]))',
+  '\\bconsider (?:it|that|your \\w+) (?:booked|moved|cancel+ed|done)\\b',
   '\\bsee you (?:then|at|on|tomorrow|today|tonight|next|there|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b',
 );
+/** The words for what was done with one. Any other, as "set" or "see you", says only that it stands. */
+const ACTS: Readonly<Record<Stands['as'], RegExp>> = {
+  // "Your booking is moved" says nothing of the kind.
+  booked: /\bbooked\b|\b(?:i'm|i am|we're|we are) (?:\w+ )?booking\b/iu,
+  moved: /\b(?:mov(?:ed|ing)|reschedul(?:ed|ing))\b/iu,
+  cancelled:
+    /\b(?:cancel|call(?:ed)? off|(?:called|taken) (?:\w+ ){0,2}off|taken off|off the calendar|remov|delet)/iu,
+};
+const STANDING = /\b(?:set|confirmed|scheduled|in the calendar|down for|you down|see you)\b/iu;
+/** Whether these words say of it what was done with it and nothing else: what was moved was not called off. */
+const isItsAct = (text: string, as: Stands['as']): boolean =>
+  Object.entries(ACTS).every(([act, words]) => act === as || !words.test(text)) &&
+  (as !== 'cancelled' || (ACTS.cancelled.test(text) && !STANDING.test(text)));
 const EACH_SET = new RegExp(SETS.source, 'giu');
 const DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/giu;
 const daysIn = (text: string): string[] => (text.match(DAY) ?? []).map((d) => d.toLowerCase());
@@ -94,13 +118,14 @@ export function isOther(one: string, other: string): boolean {
   return times.length > 0 && theirs.length > 0 && !times.some((a) => theirs.some((b) => isSame(a, b)));
 }
 /**
- * Whether these words only repeat what stands. Each part of them that says so names a day and a time, and no other than its
- * own: what was set once says nothing of a second wish of the same caller.
+ * Whether these words only repeat what stands. They say of it what was done with it, and each part of them names a day and a
+ * time, and no other than its own: what was set once says nothing of a second wish of the same caller.
  */
-export function repeats(say: string, stands: string): boolean {
+export function repeats(say: string, { as, says }: Stands): boolean {
   // The clock of the system writes a narrow space before "AM".
   const plain = (x: string): string => x.replace(/\s+/gu, ' ');
-  const [text, its] = [plain(say), plain(stands)];
+  const [text, its] = [plain(say), plain(says)];
+  if (!isItsAct(text, as)) return false;
   const [itsDays, times] = [datesIn(its), timesIn(its)];
   const at = [...text.matchAll(EACH_SET)].map((m) => m.index);
   const parts = at.length === 1 ? [text] : at.map((from, i) => text.slice(from, at[i + 1]));
@@ -180,7 +205,7 @@ const introduces = (say: string, name: string): boolean => {
 function unkept({ promise }: Reply, say: string, { way, stands = null }: Judge): string | null {
   if (way !== 'in' || promise?.kind === 'appointment' || promise?.kind === 'move') return null;
   if (SETS.test(say) && (stands === null || !repeats(say, stands)))
-    return `Nothing is booked, moved or called off before it stands under "promise" with its "slot". Say no such thing.${stands === null ? '' : ` All that is done is this, and you may repeat it with its day and time: ${stands}`}`;
+    return `Nothing is booked, moved or called off before it stands under "promise" with its "slot". Say no such thing.${stands === null ? '' : ` All that is done is this, and you may repeat it with its day and time: ${stands.says}`}`;
   if (
     promise !== undefined &&
     (daysIn(say).length > 0 || timesIn(say).length > 0) &&

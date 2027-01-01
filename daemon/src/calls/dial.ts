@@ -291,11 +291,11 @@ export class Dialler {
   /** The same order goes on as a new sheet, which says what changed and needs a signature of its own. */
   async #anew(c: Call): Promise<void> {
     if (c.request === null || !this.#p.store().readTx((r) => isThere(this.#p, r, c.id))) return;
-    const { ordered } = c.request;
+    const { ordered, heard } = c.request;
     const wish = wishOf(c.request);
     const p = this.#p;
     try {
-      await make(p, { wish, ordered, before: c.id, of: c }, this.#stop.signal);
+      await make(p, { wish, ordered, heard, before: c.id, of: c }, this.#stop.signal);
     } catch (e) {
       if (this.#stop.signal.aborted) return;
       p.store().tx((t) => {

@@ -175,6 +175,30 @@ async function waits(x: Lab): Promise<{ thread: string; id: string; code: () => 
   return { thread, id: card.id, code };
 }
 
+test('call.ordered_then_prepared: what the owner writes while their order is looked up was read by nobody, and stops the call', async (t) => {
+  const x = await lab(t);
+  const thread = await x.d.thread();
+  let hasSpoken = false;
+  x.line.before = async (q) => {
+    if (q !== 'lookUp' || hasSpoken) return;
+    // Nothing is put up yet: the tool still looks the number up.
+    assert.equal(x.d.rows('SELECT 1 FROM calls WHERE thread_id = ?', thread).length, 0);
+    hasSpoken = true;
+    await x.app.say(thread, ASKS_AFTER);
+  };
+  await x.orders({ thread, by: said(x.app) });
+  assert.ok(hasSpoken, 'nothing was written in between');
+  const [put] = x.d.rows(
+    `SELECT json_extract(request, '$.heard') AS heard, (SELECT n FROM messages WHERE thread_id = calls.thread_id
+       AND role = 'owner' ORDER BY n LIMIT 1) AS ordered FROM calls WHERE thread_id = ?`,
+    thread,
+  );
+  assert.equal(put?.['heard'], put?.['ordered'], 'only the order itself had been read');
+  const { body } = await x.shows('sheet');
+  assert.deepEqual([x.row(body.callId)['state'], x.row(body.callId)['signed_at']], ['offered', null]);
+  dialled(x, 0);
+});
+
 test('call.ordered_then_read: what the owner writes while their order is read counts before it is let through', async (t) => {
   const x = await lab(t, true, false);
   const { thread, id, code } = await waits(x);

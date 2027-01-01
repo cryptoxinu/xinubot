@@ -2,7 +2,7 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { findCall } from '../../calls/store.ts';
 import type { CallParts } from '../../calls/parts.ts';
 import { NotCallable } from '../../calls/parts.ts';
-import { make, openFor, whyOf } from '../../calls/make.ts';
+import { make, openFor, readWord, whyOf } from '../../calls/make.ts';
 import { orderFor } from '../../calls/names.ts';
 import { inWriting, plainNumber } from '../../calls/numbers.ts';
 import { toldOf } from '../../calls/told.ts';
@@ -159,11 +159,16 @@ export function callTool({
       const number = plainNumber(a.number) ?? a.number.trim();
       const wish: Wish = { ...a, number };
       const store = p.store();
-      const { run, ordered, open } = store.readTx((r) => ({
-        run: readRun(r, ctx.runId),
-        ordered: orderFor(r, ctx.runId, a.business),
-        open: openFor(r, ctx.runId, wish),
-      }));
+      const { run, heard, ordered, open } = store.readTx((r) => {
+        const now = readRun(r, ctx.runId);
+        return {
+          run: now,
+          // Before anything is looked up: what the owner writes from here on, this run has not read.
+          heard: readWord(r, now),
+          ordered: orderFor(r, ctx.runId, a.business),
+          open: openFor(r, ctx.runId, wish),
+        };
+      });
       // Work that began by itself, for another bot or under a sheet of its own has no order of the owner for a call.
       if (!isOwnersTurn(run) || run.mandate !== undefined)
         throw new XinuError('policy_blocked', 'only an order of the owner in this chat puts up a call');
@@ -178,7 +183,7 @@ export function callTool({
         await requireKnown(addresses(), ctx.threadId, a.page);
         const { space, bot, runId, threadId } = ctx;
         const of = { space, bot, runId, threadId, labels: labels(space) };
-        const c = await make(p, { wish, ordered, of }, ctx.signal);
+        const c = await make(p, { wish, ordered, heard, of }, ctx.signal);
         if (c.state === 'offered') await goByOrder(c.id, ctx.stepId);
         return said(ctx, store.readTx((r) => findCall(r, c.id)) ?? c);
       } catch (e) {

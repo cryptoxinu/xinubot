@@ -42,7 +42,9 @@ test('caller.whole_time: a longer appointment is moved only where all of it is f
     promise: { kind: 'move', what: 'The visit', slot, from: `${day(2)}T10:00` },
   });
   x.line.thinks = (thought) => (thought.not === undefined ? moves(late)() : {});
-  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we make it half past four?`);
+  x.line.they(
+    `This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we make it half past four?`,
+  );
   await until('it is refused', () => /not free any more/.test(x.line.thoughts.at(-1)?.not ?? ''));
   assert.equal(own.start.at, `${day(2)}T10:00`);
   x.line.thinks = moves(early);
@@ -70,7 +72,7 @@ test('caller.only_taken: a move that the calendar has only taken is not said to 
   await x.free();
   x.calendars.acceptsNext = 'later';
   x.line.thinks = (thought) => (thought.not === undefined ? moves : {});
-  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we move it?`);
+  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we move it?`);
   await until('it is refused', () => /cannot find or move/.test(x.line.thoughts.at(-1)?.not ?? ''));
   assert.ok(!x.line.now().said.some((s) => /moved/.test(s)));
   assert.equal(event.start.at, from);
@@ -109,7 +111,7 @@ test('caller.each_set: one appointment that was moved does not let the next one 
   await x.rings();
   await x.free();
   x.line.thinks = () => moves('The visit', 1, `${day(2)}T10:00`);
-  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten. Can we move it?`);
+  x.line.they(`This is Ash Bell. My visit is on ${weekday(2)} at ten in the morning. Can we move it?`);
   await until('the first one is moved', () => saidOf(/^All right, it's moved to /).length === 1);
   assert.notEqual(visit.start.at, `${day(2)}T10:00`);
 
@@ -119,7 +121,7 @@ test('caller.each_set: one appointment that was moved does not let the next one 
     thought.not === undefined
       ? { say: "Your cleaning, it's moved too." }
       : { say: 'Which time would suit you for that one?' };
-  x.line.they(`And my cleaning on ${weekday(3)} at two?`);
+  x.line.they(`And my cleaning on ${weekday(3)} at two in the afternoon?`);
   await until('it asks', () => saidOf(/Which time would suit you/).length === 1);
   assert.ok(x.line.thoughts.slice(before).some((thought) => /Nothing is booked/.test(thought.not ?? '')));
 
@@ -138,6 +140,29 @@ test('caller.each_set: one appointment that was moved does not let the next one 
       .map((p) => p['state']),
     ['made', 'unsure'],
   );
+});
+
+test('caller.taken_back: once the owner has taken an appointment back, nobody tells the caller that it stands', async (t) => {
+  const x = await desk(t);
+  await x.answers();
+  x.line.thinks = () => ({});
+  await x.rings();
+  const [first = ''] = await x.free();
+  x.line.thinks = () => ({ say: 'Good.', promise: { kind: 'appointment', what: 'A visit', slot: 1 } });
+  x.line.they('The first one, please.');
+  const has = (words: RegExp): boolean => x.line.now().said.some((s) => words.test(s));
+  await until('it is set', () => has(/That's set/));
+  x.line.thinks = (thought) =>
+    thought.not === undefined ? { say: `You're booked for ${first}.` } : { say: 'I have no news of it.' };
+  // As long as it stands it may be said once more.
+  x.line.they('When was that again?');
+  await until('it is said again', () => has(/^You're booked for /));
+  await x.answer(x.card(), { kind: 'undo', promise: x.now().promises?.[0]?.id ?? '' });
+  await until('it is taken back', () => x.now().promises?.[0]?.state === 'undone');
+  x.line.they('Sorry, when was it?');
+  await until('it is not said any more', () => has(/I have no news of it/));
+  assert.match(x.line.thoughts.at(-1)?.not ?? '', /Nothing is booked/);
+  assert.equal(x.line.now().said.filter((s) => /booked/.test(s)).length, 1);
 });
 
 test('caller.two_at_once: two callers want the same time, and one of them has it', async (t) => {

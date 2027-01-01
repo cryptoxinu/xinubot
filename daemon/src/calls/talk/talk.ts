@@ -7,7 +7,7 @@ import type { CallParts } from '../parts.ts';
 import * as hears from './hears.ts';
 import { type TalkRow, findTalk, linesAfter, putLine, setTalk } from './lines.ts';
 import type { Live } from './live.ts';
-import { type Became, type Promised, type Reply, readReply } from './reply.ts';
+import { type Became, type Promised, type Reply, type Stands, readReply } from './reply.ts';
 import { type Signed, agreedIn, forbids, owedIn } from './says.ts';
 import * as words from './words.ts';
 
@@ -127,10 +127,10 @@ export class Talk {
   /** Written down, and not heard yet: it comes with the next words. */
   #untold: { says: string; sets: Sets } | null = null;
   /**
-   * The words for the appointment that was written down last, so it may be spoken of. Null from the moment on that another
-   * one is asked for, until that one is written down too.
+   * The appointment that was written down last, so it may be spoken of. Null from the moment on that another one is asked
+   * for, until that one is written down too, and once the owner has taken it back.
    */
-  #stands: string | null = null;
+  #stands: Stands | null = null;
   /** So many appointments were to be made or moved. */
   #asksOfSet = 0;
   #keeping: Promise<void> = Promise.resolve();
@@ -247,6 +247,14 @@ export class Talk {
 
   // -- What the owner does
 
+  /** The owner has taken back the appointment at this time, so from now on nothing says that it stands. */
+  takenBack(when: string): void {
+    if (this.#stands?.says.includes(when) === true) this.#stands = null;
+    if (this.#untold?.says.includes(when) === true) this.#untold = null;
+    // Words that they talk into now are not said once more either.
+    for (const [key, { agreed, doubts, again }] of this.#sets)
+      if (again?.includes(when) === true) this.#sets.set(key, { agreed, doubts });
+  }
   /** For the bot alone. It widens nothing: what may be said and agreed to is held by code. */
   whisper(text: string): void {
     this.#do(() => {
@@ -675,10 +683,11 @@ export class Talk {
         is: 'not',
         why: 'It could not be done. Say that you will get back to them.',
       }));
-      const says = became.is === 'kept' ? became.says : undefined;
-      if (says !== undefined) {
+      const stands = became.is === 'kept' ? became.stands : undefined;
+      const says = stands?.says;
+      if (stands !== undefined && says !== undefined) {
         // One that was asked for meanwhile has not been done yet.
-        if (mine === this.#asksOfSet) this.#stands = says;
+        if (mine === this.#asksOfSet) this.#stands = stands;
         const sets = { agreed: [], doubts: [unheard(says)], again: says };
         this.#untold = { says, sets };
         this.#settle([], sets.doubts);

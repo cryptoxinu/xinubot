@@ -240,12 +240,20 @@ private func newClient(
 
   private final class SeenLinks { var all: [Bool] = [] }
 
-  /// "Hang up" is all that the cover can do without a proof, and it leaves nothing open.
-  @Test func theCoverHangsUpAndShowsNothing() async throws {
-    let device = try await Device(FakeDaemon(), id: "dev_1")
+  /// "Hang up" is all that the cover can do without a proof. It goes by itself: the sync stands still, what waits for the Mac
+  /// waits on, and nothing is left open.
+  @Test func theCoverHangsUpAndNothingElseGoes() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     let seen = SeenLinks()
+    let route = "/cards/card_1/answer"
     workspace.line(isOn: true) { [weak workspace] in
+      try? await workspace?.alone(
+        Mutation(
+          kind: .cancel, route: "POST \(route)",
+          body: ["answer": .object(["kind": .string("hang_up")])], cardId: "card_1"))
       seen.all.append(workspace?.link.isLive == true)
       workspace?.line(isOn: false)
     }
@@ -254,9 +262,20 @@ private func newClient(
     device.session.set(opens: false)
     await device.client.take(.sleep)
     await device.client.take(.active)
+    try await workspace.say("Not yet")
+    let (before, greetings) = (await daemon.seen.count, await daemon.greetings)
     await device.client.endHeldCall()
-    #expect(seen.all == [true], "the Mac could be told")
+    #expect(seen.all == [false], "nothing else has begun")
+    #expect(await daemon.seen.dropFirst(before).map(\.path) == [route])
+    #expect(await daemon.greetings == greetings + 1, "the Mac has proved itself first")
     try await eventually("locked") { device.client.isLocked }
+    #expect(await daemon.seen.allSatisfy { !$0.path.hasSuffix("/messages") })
+    // What was written goes once the owner has opened the app.
+    device.session.set(opens: true)
+    await device.client.unlock()
+    let reopened = try opened(device.client)
+    try await eventually("it arrives") { try await reopened.texts(of: .owner) == ["Not yet"] }
+    await reopened.close()
   }
 
   /// A Mac that was unlocked is taken for its owner, as everywhere. It waits for their first touch.

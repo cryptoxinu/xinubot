@@ -229,10 +229,7 @@ final class CallTalk {
     let owner = call?.live?.owner
     if isLine { asked(act) }
     do {
-      _ = try await host.now(
-        Mutation(
-          kind: act == .hangUp ? .cancel : .answer, route: "POST /cards/\(record.id)/answer",
-          body: ["answer": answer.json], threadId: record.threadId, cardId: record.id))
+      _ = try await host.now(Self.mutation(answer, on: record, as: act))
     } catch {
       if asking == act { asked(nil) }
       if !(error is CancellationError) { problem = Words.problem(error) }
@@ -247,10 +244,22 @@ final class CallTalk {
     return true
   }
 
-  /// From the cover of the app, where no page of the call can be seen. Nobody is heard through this device after it, also
-  /// where the Mac could not be told.
+  private static func mutation(_ answer: CallAnswer, on card: CardRecord, as act: CallAct)
+    -> Mutation
+  {
+    Mutation(
+      kind: act == .hangUp ? .cancel : .answer, route: "POST /cards/\(card.id)/answer",
+      body: ["answer": answer.json], threadId: card.threadId, cardId: card.id)
+  }
+
+  /// From the cover of the app, where no page of the call can be seen and the sync stands still. Nobody is heard through
+  /// this device after it, also where the Mac could not be told.
   private func hangsUp() async {
-    _ = await tell(.hangUp(CallHangUp()), as: .hangUp)
+    if let record {
+      do {
+        try await host.alone(Self.mutation(.hangUp(CallHangUp()), on: record, as: .hangUp))
+      } catch { problem = Words.problem(error) }
+    }
     silence()
   }
 

@@ -137,7 +137,7 @@ extension Workspace {
 
   func tryPin(_ pin: String) async -> PinTry {
     guard let lock, link.isLive else { return .noLink }
-    let question = lock.pinQuestion
+    let (question, closed) = (lock.pinQuestion, lock.closings)
     let key = SessionKey()
     do {
       let answer = try await now(
@@ -152,8 +152,7 @@ extension Workspace {
       case .open:
         // Closing the sheet while the daemon answered must not reopen the app.
         if let question, lock.pinQuestion !== question { return .failed }
-        lock.opened(byPin: key)
-        return .open
+        return lock.opened(byPin: key, since: closed) ? .open : .failed
       case .wrongPin: return .wrong(left: said.left)
       case .wait: return .wait(until: said.waitUntil.map(Date.init(millis:)))
       case .rests:

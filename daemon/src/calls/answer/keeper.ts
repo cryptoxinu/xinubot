@@ -43,7 +43,7 @@ const NOT_MOVED =
   'You cannot find or move that appointment. Say that you will get back to them about it, and put it under "left".';
 /** It goes by what was said in this call alone, so it tells nothing of the calendar. */
 const NOT_SAID =
-  'They have not said themselves, in this call, their whole name and the day and time at which that appointment is now. Ask them for what is missing and name none of it yourself, or say that you will get back to them.';
+  'They have not said themselves, in this call, their whole name, and in one sentence the day and the time at which that appointment is now, with morning, afternoon or evening. Ask them for what is missing and name none of it yourself, or say that you will get back to them.';
 const NOT_MADE =
   'That time is not free any more. Offer another one from the list, or say that you will get back to them.';
 const FAILED =
@@ -217,7 +217,7 @@ export class Keeper {
     try {
       const made = await calendar.create(account, place.id, draftOf(event, call), id);
       this.#made(call.id, id, { ...event, eventId: ownId(made.event), version: made.event.version });
-      return { is: 'kept', says: setFor(spoken(slot.start, times.zone)) };
+      return { is: 'kept', stands: { as: 'booked', says: setFor(spoken(slot.start, times.zone)) } };
     } catch (e) {
       this.#p.log().info('calls.appointment', { why: e instanceof Error ? e.name : 'failed' });
       // Whether it stands there nobody knows yet: it is looked up, and the caller is not told that it does.
@@ -281,7 +281,7 @@ export class Keeper {
         return not(NOT_MOVED);
       }
       this.#made(call.id, id, { ...kept, version: made.event.version });
-      return { is: 'kept', says: movedTo(spoken(time.start, times.zone)) };
+      return { is: 'kept', stands: { as: 'moved', says: movedTo(spoken(time.start, times.zone)) } };
     } catch {
       this.#later(call.id, id);
       return not(NOT_MOVED);

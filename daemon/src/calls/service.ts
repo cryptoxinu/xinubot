@@ -286,11 +286,11 @@ export class Calls {
     const { request: q } = c;
     if (q === null || !canTryAgain(t, c, this.#p.clock.now()))
       return late('there is nothing to try again here');
-    const { ordered } = q;
+    const { ordered, heard } = q;
     const wish = wishOf(q);
     this.#later(t, async () => {
       try {
-        await make(this.#p, { wish, ordered, before: c.id, of: c });
+        await make(this.#p, { wish, ordered, heard, before: c.id, of: c });
       } catch (e) {
         const note = `${c.note ?? ''} No new sheet could be made: ${whyOf(e)}`.trim();
         this.#p.store().tx((x) => this.#redraw(x, readCall(x, c.id), note));

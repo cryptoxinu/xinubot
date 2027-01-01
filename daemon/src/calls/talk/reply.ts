@@ -10,8 +10,14 @@ export interface Promised {
   /** Of a move: when the one that is moved stands now, as the caller has named it. */
   from?: string;
 }
-/** What became of a promise. `says`: the words for it, which code speaks in the place of the model. */
-export type Became = { is: 'kept'; says?: string } | { is: 'not'; why: string };
+/** An appointment that code has written down: what was done with it, and the words for it that name its day and time. */
+export interface Stands {
+  /** No caller has one called off yet, so until then no words may say that one is. */
+  as: 'booked' | 'moved' | 'cancelled';
+  says: string;
+}
+/** What became of a promise. `stands`: of an appointment. Code speaks its words in the place of the model. */
+export type Became = { is: 'kept'; stands?: Stands } | { is: 'not'; why: string };
 export interface Reply {
   say: string;
   keys: string;

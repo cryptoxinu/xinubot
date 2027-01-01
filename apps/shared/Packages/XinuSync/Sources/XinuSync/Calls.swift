@@ -94,6 +94,8 @@ public protocol CallsHost: AnyObject {
   func endAnswering() async throws -> CallsView
   /// Takes a live, verified link, or fails.
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// Goes by itself while the app is locked and its sync stands still, or fails.
+  func alone(_ mutation: Mutation) async throws
 }
 
 extension Workspace: CallsHost {

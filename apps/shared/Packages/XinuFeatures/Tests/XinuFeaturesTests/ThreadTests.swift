@@ -23,8 +23,10 @@ func eventually(
 
 /// The whole app without its window, open and live.
 @MainActor
-func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, workspace: Workspace) {
-  let demo = try await Demo(scenario, pace: .milliseconds(1))
+func open(
+  _ scenario: Demo.Scenario = .talks, session: TestSession = TestSession()
+) async throws -> (demo: Demo, workspace: Workspace) {
+  let demo = try await Demo(scenario, session: session, pace: .milliseconds(1))
   await demo.client.start()
   guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
   try await eventually("the link is live") { workspace.link.isLive }

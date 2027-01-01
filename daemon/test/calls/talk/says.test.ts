@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Reply, readReply } from '../../../src/calls/talk/reply.ts';
+import { type Reply, type Stands, readReply } from '../../../src/calls/talk/reply.ts';
 import { type Judge, agreedIn, forbids, owedIn } from '../../../src/calls/talk/says.ts';
 import * as words from '../../../src/calls/talk/words.ts';
 
@@ -134,13 +134,14 @@ test('says.unkept: to a caller nothing stands before it is written down', () => 
   may("I'll call you back at five.", caller, promise('Call back at five'));
 });
 
+const MOVED = { as: 'moved', says: "All right, it's moved to Tuesday, January 5 at 10:30\u202fAM." } as const;
 test('says.stands: only the day and the time that were written down last are spoken of as set', () => {
-  const stands = "All right, it's moved to Tuesday, January 5 at 10:30\u202fAM.";
-  const caller: Partial<Judge> = { way: 'in', signed: null, stands };
+  const caller: Partial<Judge> = { way: 'in', signed: null, stands: MOVED };
   for (const say of [
     "It's moved to Tuesday at half past ten.",
     "You're all set for Tuesday, January 5th at 10:30 AM.",
     "I've moved it to January 5 at 10:30.",
+    'Your booking is moved to Tuesday at half past ten.',
   ])
     may(say, caller);
   for (const say of [
@@ -160,6 +161,46 @@ test('says.stands: only the day and the time that were written down last are spo
     mayNot(say, /Nothing is booked/, caller);
     mayNot(say, /Nothing is booked/, { ...caller, stands: null });
   }
+});
+
+test('says.same_act: what was booked, moved or cancelled is spoken of as that and as nothing else', () => {
+  const says = "All right, Tuesday, January 5 at 10:30\u202fAM. That's set.";
+  const at = 'Tuesday at half past ten';
+  const caller = (stands: Stands | null): Partial<Judge> => ({ way: 'in', signed: null, stands });
+  const booked = [`You're booked for ${at}.`, `I've booked you for ${at}.`];
+  const moved = [`It's moved to ${at}.`, `I've rescheduled it to ${at}.`];
+  const cancelled = [
+    `It's cancelled, ${at}.`,
+    `I've canceled your visit on ${at}.`,
+    `Your visit on ${at} is cancelled.`,
+    `Your 10:30 a.m. visit on Tuesday has been called off.`,
+    `The appointment on ${at} was removed.`,
+    `I've taken it off the calendar, ${at}.`,
+    `I'll cancel it for you, ${at}.`,
+    `I'm cancelling ${at} for you.`,
+    `${at}? Done, cancelled.`,
+    `Consider it cancelled, ${at}.`,
+  ];
+  const stands = `You're all set for ${at}.`;
+  for (const [as, its, others] of [
+    ['booked', [...booked, stands], [...moved, ...cancelled]],
+    ['moved', [...moved, stands], [...booked, ...cancelled]],
+    ['cancelled', cancelled, [...booked, ...moved, stands, `See you on ${at}.`]],
+  ] as const) {
+    for (const say of its) may(say, caller({ as, says }));
+    for (const say of others) mayNot(say, /Nothing is booked/, caller({ as, says }));
+  }
+  // One of them is true, and the other one is not.
+  mayNot(`I've moved it to ${at} and cancelled your cleaning.`, /Nothing is booked/, caller(MOVED));
+  // Before anything stands none of them is, and a question or a refusal claims nothing.
+  for (const say of [...booked, ...moved, ...cancelled]) mayNot(say, /Nothing is booked/, caller(null));
+  for (const say of [
+    'Should it be moved or cancelled?',
+    'I cannot cancel it myself.',
+    'Your visit is not cancelled.',
+    "I'll get back to you about your visit.",
+  ])
+    may(say, caller(null));
 });
 
 test('says.owed: words that promise a caller something are known as that', () => {

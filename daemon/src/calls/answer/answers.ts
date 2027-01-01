@@ -55,6 +55,7 @@ import {
   type InState,
   RUNS,
   findIn,
+  findPromise,
   insUnderWay,
   insertIn,
   isTaken,
@@ -543,9 +544,12 @@ export class Answers implements AnsweredCalls {
         return;
       case 'undo': {
         if (!p.canAnswer) return late('answering is not available on this line');
+        const when = findPromise(t, a.promise)?.what ?? '';
         const is = this.#o.keeper.undo(t, id, a.promise);
         if (is === 'none') return late('this cannot be taken back any more');
         drawIn(p, t, c);
+        // The caller may still be on the line, and whoever talks to them may not call it set or moved any more.
+        if (is === 'asks') openOf(t).afterCommit.push(() => this.talk(id)?.takenBack(when));
         if (is === 'asks')
           openOf(t).afterCommit.push(
             () => void this.#o.keeper.settle(a.promise).catch((e: unknown) => p.log().error('calls.undo', e)),

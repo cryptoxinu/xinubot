@@ -38,9 +38,10 @@ import XinuSync
 
   private func scene(
     _ body: CardRecord.Body? = nil, audio: FakeAudio = FakeAudio(),
-    held: Duration = .milliseconds(2400), patience: Duration = .seconds(60)
+    held: Duration = .milliseconds(2400), patience: Duration = .seconds(60),
+    session: TestSession = TestSession()
   ) async throws -> Scene {
-    let (demo, workspace) = try await open(.empty)
+    let (demo, workspace) = try await open(.empty, session: session)
     let card = samples.card(body ?? samples.callOn())
     await demo.daemon.add(card: card)
     await demo.daemon.turn {
@@ -351,6 +352,27 @@ import XinuSync
     #expect(!scene.talk.sound.isOn && !scene.workspace.isOnTheLine)
     #expect(await scene.demo.daemon.phone.asked.count == (isTaken ? 1 : 0))
     try await eventually("the microphone is off") { sound.state == .off }
+  }
+
+  /// The whole way from the cover. The Mac hears that they hang up, and nothing is read or sent beside it: nobody has proved
+  /// that they are the owner.
+  @Test func aLockedAppHangsUpWithoutItsSync() async throws {
+    let session = TestSession()
+    let scene = try await scene(session: session)
+    try await scene.live()
+    try await scene.speaks()
+    let (daemon, client) = (scene.demo.daemon, scene.demo.client)
+    session.set(opens: false)
+    session.send(.locked)
+    try await eventually("covered") { client.isHeld && !scene.workspace.link.isLive }
+    let before = await daemon.seen.count
+    await client.endHeldCall()
+    #expect(await daemon.phone.asked == [.hangUp(CallHangUp())])
+    #expect(await daemon.seen.dropFirst(before).map(\.path) == ["/cards/\(scene.card)/answer"])
+    #expect(!scene.talk.sound.isOn && !scene.workspace.isOnTheLine && !scene.workspace.link.isLive)
+    try await eventually("locked") {
+      if case .locked = client.phase { true } else { false }
+    }
   }
 
   @Test func theEndOfTheCallClosesTheMicrophone() async throws {

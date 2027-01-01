@@ -36,6 +36,9 @@ public final class AppLock {
   @ObservationIgnored private(set) var isRefused = false
   /// The owner was asked since the app came to the front.
   @ObservationIgnored var hasAsked = false
+  /// So many times the app was closed. What the owner was asked before the last time opens nothing any more: whoever holds
+  /// the phone now has to be asked again.
+  @ObservationIgnored private(set) var closings = 0
   /// So many times a face was not the owner's, which the daemon has not heard yet.
   @ObservationIgnored private(set) var unknownFaces = 0
   @ObservationIgnored private(set) var look: (any KeptLook)?
@@ -71,7 +74,8 @@ public final class AppLock {
   /// Of another lock than the one before: it is off now, or there is none.
   func heard(_ known: KnownLock?) {
     if self.known != known { self.known = known }
-    guard isOn else { return close() }
+    // Nobody has closed it: there is only nothing left to open.
+    guard isOn else { return drop() }
     if isOpen { touched() }
   }
 
@@ -96,18 +100,27 @@ public final class AppLock {
     if isOpen { return .yes }
     // A second tap waits for the same question.
     if let asking { return await asking.value }
-    let task = Task { await ask(owner, reason, asks) }
+    let closed = closings
+    let task = Task { await ask(owner, reason, asks, since: closed) }
     asking = task
     defer { asking = nil }
     return await task.value
   }
 
-  private func ask(_ owner: LockOwner, _ reason: String, _ asks: Bool) async -> Opened {
+  private func ask(
+    _ owner: LockOwner, _ reason: String, _ asks: Bool, since closed: Int
+  ) async -> Opened {
+    guard closed == closings else { return .cancelled }
     if let look, (try? begin(with: look, owner)) != nil { return .yes }
     guard asks else { return .cancelled }
     hasAsked = true
     do {
       let look = try await owner.vault.look(owner.keys, reason: reason)
+      // The phone was locked while it asked, and this look was for the time before that.
+      guard closed == closings else {
+        look.end()
+        return .cancelled
+      }
       self.look?.end()
       self.look = look
       try begin(with: look, owner)
@@ -140,8 +153,13 @@ public final class AppLock {
 
   static let unlockRoute = "POST /lock/unlock"
 
-  /// The PIN was right, and the daemon has the session already. Nothing can be signed with a PIN.
-  func opened(byPin key: SessionKey) { begin(key) }
+  /// The PIN was right, and the daemon has the session already. Nothing can be signed with a PIN. False: the app was closed
+  /// since the PIN was typed, when `closings` was this.
+  func opened(byPin key: SessionKey, since closed: Int) -> Bool {
+    guard closed == closings else { return false }
+    begin(key)
+    return true
+  }
 
   private func begin(_ key: SessionKey) {
     self.key = key
@@ -165,8 +183,14 @@ public final class AppLock {
     }
   }
 
-  /// The key goes, and the look with it. What was ordered before has its proof already.
+  /// The phone was locked or put away, or nobody has touched it for long.
   func close() {
+    closings += 1
+    drop()
+  }
+
+  /// The key goes, and the look with it. What was ordered before has its proof already.
+  private func drop() {
     idling?.cancel()
     look?.end()
     (key, look, opening) = (nil, nil, nil)

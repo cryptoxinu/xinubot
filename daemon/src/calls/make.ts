@@ -1,5 +1,6 @@
 import { XinuError } from '../errors.ts';
 import { type Reader, epochOf, isPaused } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { sameJson } from '../policy/case.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
@@ -24,6 +25,11 @@ export interface Order {
   /** The owner's own words. */
   ordered: string;
   before?: string;
+  /**
+   * The newest of their messages that whoever orders this had read before anything was looked up. What they write while it is
+   * prepared is newer, and nobody has read it. Undefined: nobody knows it, so they sign.
+   */
+  heard: number | undefined;
   of: Pick<Call, 'space' | 'bot' | 'runId' | 'threadId' | 'labels'>;
 }
 
@@ -105,7 +111,7 @@ export async function make(p: CallParts, o: Order, signal?: AbortSignal): Promis
     const request: Request = {
       ...{ ...wish, ordered: o.ordered, facts: factsOf(wish.page) },
       ...(before === undefined ? {} : { before }),
-      heard: newestWord(t, of.threadId),
+      ...(o.heard === undefined ? {} : { heard: o.heard }),
     };
     const c = insertCall(
       t,
@@ -134,8 +140,23 @@ export const newestWord = (r: Reader, threadId: string): number =>
       .get([threadId])?.['n'] ?? 0,
   );
 /**
- * The owner has said something in this chat since the call was put up. Whether they still mean it, only they know. It goes by
- * the number of a message, as the clock can be put back. Where nobody knows it, they sign.
+ * The newest message of the owner that this run has read. A run takes a message in the moment in which it asks a model with
+ * it, so one that came while the model answered or a tool worked is not among them.
+ */
+export const readWord = (
+  r: Reader,
+  { id, rootId, threadId }: Pick<Run, 'id' | 'rootId' | 'threadId'>,
+): number =>
+  Number(
+    r
+      .prepare(
+        "SELECT ifnull(max(n), 0) AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IN (?, ?)",
+      )
+      .get([threadId, id, rootId])?.['n'] ?? 0,
+  );
+/**
+ * The owner has said something in this chat that whoever put up the call had not read. Whether they still mean it, only they
+ * know. It goes by the number of a message, as the clock can be put back. Where nobody knows it, they sign.
  */
 export const hasSpokenSince = (
   r: Reader,

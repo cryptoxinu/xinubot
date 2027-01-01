@@ -78,6 +78,40 @@ private let route = "/threads/\(thread)/messages"
     try await eventually("no line") { !workspace.link.isLive }
   }
 
+  // MARK: Locked once more
+
+  /// The phone is locked again while it asks for the face. Whoever takes it up after that is somebody else, perhaps, and
+  /// finds no session of the one before.
+  @Test(arguments: [SessionEvent.sleep, .locked], [true, false])
+  func aFaceFromBeforeTheLastLockOpensNothing(again: SessionEvent, inACall: Bool) async throws {
+    let device = try await phone()
+    let client = device.client
+    let workspace = try await device.open()
+    workspace.line(isOn: inACall)
+    await client.take(.locked)
+    let isShut = { !client.lock.isOpen && (inACall ? client.isHeld : client.isLocked) }
+    #expect(isShut() && faces(device).count == 1)
+
+    device.vault.state.withLock { $0.whileAsked = { await client.take(again) } }
+    await client.take(.active)
+    #expect(faces(device).count == 2)
+    #expect(isShut(), "that look was for the time before")
+    #expect(device.vault.state.withLock { $0.endedLooks.count } >= 2, "and it signs nothing more")
+
+    // The next one is asked, and is not the owner.
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await client.unlock()
+    #expect(faces(device).count == 3)
+    #expect(isShut())
+
+    await client.unlock()
+    #expect(faces(device).count == 4)
+    #expect(client.lock.isOpen && !client.isHeld && !client.isLocked)
+    let reopened = try opened(client)
+    reopened.line(isOn: false)
+    await reopened.close()
+  }
+
   // MARK: No lock
 
   /// An older daemon, a build without the lock, and one that the owner has switched off: the app is the one from before,
@@ -666,6 +700,24 @@ private let route = "/threads/\(thread)/messages"
     try await arrives(["one"], workspace)
     #expect(faces(device).count == 1)
     await workspace.close()
+  }
+
+  /// The phone is locked while the Mac still looks at the PIN.
+  @Test func aPinFromBeforeTheLastLockOpensNothing() async throws {
+    let device = try await phone(Self.withPin) { $0.pin = "482913" }
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await device.client.start()
+    await daemon.turn { $0.holdsAnswer = "/lock/unlock" }
+    let trying = Task { await device.client.unlock(pin: "482913") }
+    try await eventually("the Mac has it") {
+      await daemon.seen.contains { $0.path == "/lock/unlock" }
+    }
+    await device.client.take(.locked)
+    await daemon.letGo()
+    #expect(await trying.value == .failed)
+    #expect(device.client.isLocked && !device.client.lock.isOpen)
+    #expect(await device.client.unlock(pin: "482913") == .open)
+    try await opened(device.client).close()
   }
 
   /// Too many wrong ones stop the PIN and never the face, and the face lets it work again.
