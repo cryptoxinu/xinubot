@@ -652,7 +652,7 @@ test('code-alone: the page of a tab that was just closed is waited for until it 
       () => 'refused',
     );
   await new Promise((done) => setImmediate(done));
-  assert.deepEqual(d.log, [], 'it did not wait');
+  assert.equal(d.log.length, 0, 'it did not wait');
   d.state.others = [];
   gone.resolve();
   await dropped;
