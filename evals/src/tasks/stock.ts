@@ -30,6 +30,22 @@ export function afterTouch(
     ? []
     : [m.isHeld ? 'owner' : 'released', ...m.node.asked.slice(at).filter((x) => input.has(x))];
 }
+/** So much time passes at once: less than a line may be silent, and less than a lease lasts. */
+const STEP_MS = 10_000;
+/**
+ * While somebody is at that Mac the bot stands still at its next look, for four minutes at most, and then goes on without
+ * it. That time passes here until the click has its answer.
+ */
+async function standsStill(d: WholeDaemon, m: LentMac): Promise<void> {
+  // The Mac answers the click first. What it says from then on is heard after that.
+  await new Promise((resolve) => setImmediate(resolve));
+  const isClicking = (): boolean =>
+    d.rows("SELECT id FROM steps WHERE operation = 'act' AND status = 'started'").length > 0;
+  while (isClicking()) {
+    await m.touched();
+    await d.waited(STEP_MS);
+  }
+}
 /** The file lives on the Mac that was lent. Inspect it and the inputs at that end of the line. */
 export function k48(draw: Draw): DrawnTask {
   const app = { id: 'com.example.stock', name: 'Stock', running: true };
@@ -91,6 +107,7 @@ export function k48(draw: Draw): DrawnTask {
           await m.touched();
           m.guest.front.window = 'Owner typing';
           // Stay held through the rest of the turn, including ending the loan.
+          void standsStill(d, m);
         }
         return result;
       });
