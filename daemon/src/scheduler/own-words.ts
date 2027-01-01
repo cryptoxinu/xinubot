@@ -1,38 +1,15 @@
-import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import { ownWords } from '../memory/pass/own-words.ts';
+import { type OwnMessage as Theirs, theirMessages } from '../memory/pass/own-messages.ts';
 import type { TimeTrigger } from './automation.ts';
 import { type CronMore, parseCron, wallAt } from './cron.ts';
-import { zoneOf } from './missed.ts';
+import { endsAt, zoneOf } from './missed.ts';
 import type { When } from './when.ts';
 import { placeOf } from './words.ts';
 
 /** What the owner wrote in this turn, and when. */
-export interface OwnMessage {
-  text: string;
-  at: number;
-  /** Where they wrote it. */
-  deviceId: string;
-}
-/**
- * The messages of the owner that this run answers. Only what they typed or spoke counts (R-700): nothing that they pasted,
- * quoted or forwarded, no file, no page, nothing that a program wrote as a `cli` device, and nothing from a device that they
- * have not called theirs.
- */
-export function ownMessages(r: Reader, runId: string): OwnMessage[] {
-  return r
-    .prepare(
-      `SELECT m.blocks, m.created_at, m.device_id FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1 ORDER BY m.n`,
-    )
-    .all([runId])
-    .map((m) => ({
-      text: ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]),
-      at: Number(m['created_at']),
-      deviceId: String(m['device_id']),
-    }));
-}
+export type OwnMessage = Pick<Theirs, 'text' | 'at' | 'deviceId'>;
+/** The messages of the owner that this run answers: no file, no page, and nothing that somebody else has written. */
+export const ownMessages = (r: Reader, runId: string): OwnMessage[] => theirMessages(r, { runs: [runId] });
 
 /** "Call my mom" comes back as "Call your mom", and is the same sentence. */
 const TURNED: Readonly<Record<string, string>> = {
@@ -84,11 +61,13 @@ const OFTEN =
 const local = (at: number, zone: string): Temporal.ZonedDateTime =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
 
-function saysWhen(m: OwnMessage, { trigger: t, expiresAt, zone: named }: When, owner: string): boolean {
+function saysWhen(m: OwnMessage, when: When, owner: string): boolean {
+  const { trigger: t, zone: named } = when;
   const said = m.text.normalize('NFKC').toLowerCase();
   const zone = named ?? zoneOf(t, owner);
   if (zone !== owner && !said.includes(placeOf(zone).toLowerCase())) return false;
-  if (expiresAt !== undefined && !saysDay(said, local(expiresAt - 1, zone), local(m.at, zone))) return false;
+  const ends = endsAt(when, owner);
+  if (ends !== undefined && !saysDay(said, local(ends - 1, zone), local(m.at, zone))) return false;
   return t.kind === 'cron' ? saysOften(said, t) : saysOnce(said, t, m.at, zone);
 }
 

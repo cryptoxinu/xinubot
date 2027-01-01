@@ -10,6 +10,8 @@ struct ComputerView: View {
   @State private var model: ComputerModel
   private let workspace: Workspace
   private let stage: Stage
+  /// Nil where no talk is beside it: then nothing can be pointed at.
+  private let thread: ThreadId?
   @State private var mapper = InputMapper()
   @State private var typed = TypedWords()
   @State private var isCaptured = false
@@ -18,6 +20,7 @@ struct ComputerView: View {
   @State private var showsSteps = false
   @State private var asks: Asks?
   @State private var isWide = false
+  @Environment(\.showPoint) private var showPoint
   @Environment(\.botFaces) private var faces
   @Environment(\.leavesPage) private var leavesPage
   @Environment(Desk.self) private var desk: Desk?
@@ -27,10 +30,13 @@ struct ComputerView: View {
 
   private enum Asks { case stop, force }
 
-  init(_ model: ComputerModel, workspace: Workspace, stage: Stage) {
+  init(
+    _ model: ComputerModel, workspace: Workspace, stage: Stage, thread: ThreadId? = nil
+  ) {
     _model = State(initialValue: model)
     self.workspace = workspace
     self.stage = stage
+    self.thread = thread
   }
 
   private var bot: BotFace {
@@ -149,6 +155,38 @@ struct ComputerView: View {
 
   private func takeOver(force: Bool = false, _ scope: OwnerTakeover.Scope = .full) {
     Task { await model.takeOver(from: hasBot ? bot.name : nil, force: force, scope: scope) }
+  }
+
+  // MARK: Pointing
+
+  /// Nobody but the owner sees what is typed under a secret, so a still of it is not made either.
+  private var canPoint: Bool {
+    thread != nil && model.isLive && !model.isMine && !model.isElsewhere && !isSensitive
+      && !isCovered && model.picture != nil
+  }
+
+  @ViewBuilder private var points: some View {
+    if let showPoint, thread != nil, !model.isMine {
+      WordButton("Point at something", id: "computer.point") {
+        guard canPoint, let shown = model.picture else { return }
+        let picture = Pointing(
+          image: shown.image, size: CGSize(width: shown.meta.width, height: shown.meta.height))
+        showPoint(PointRequest(picture: picture) { [data = shown.data] in bring(data, $0) })
+      }
+      .disabled(!canPoint)
+    }
+  }
+
+  /// Into the field of the talk, where the owner says what they want with it.
+  private func bring(_ data: Data, _ place: CGPoint) {
+    guard let thread else { return }
+    Task {
+      do {
+        try await ComposerState.of(thread, in: workspace)
+          .point(at: place, in: data, of: model.id)
+      } catch { stage.problem = Words.problem(error) }
+    }
+    if !isInPanel { leave() } else if desk?.isFull == true { desk?.fill(false) }
   }
 
   /// From the whole window it goes back beside the talk, and the owner keeps what they have.
@@ -345,6 +383,7 @@ struct ComputerView: View {
       } else {
         if model.waits, !model.isElsewhere { handBack(.regular) }
         take(.regular)
+        points
       }
       Spacer(minLength: 0)
       if model.status?.work != nil {
@@ -399,6 +438,7 @@ struct ComputerView: View {
             .disabled(model.line != .open)
         }
       }
+      points
     }
   }
 }

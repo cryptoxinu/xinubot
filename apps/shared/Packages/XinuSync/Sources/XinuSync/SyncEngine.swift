@@ -13,6 +13,7 @@ public struct NoWord: Error, Equatable {
 
 /// What the daemon says of the lock while the outbox is sent.
 enum LockWord: Sendable, Equatable {
+  case proved(OutboxItem, MessageAccepted)
   /// A message waits for the owner's face. `session`: the one that does not count for it.
   case wantsTheOwner(session: String?)
   /// It does not take this opening. The orders that were given in it go without a proof.
@@ -56,6 +57,7 @@ public actor SyncEngine {
   private var macBackAt: Millis?
   private let house: HouseFeed
   private let notes: (any OwnerNotes)?
+  private let meetings: (any OwnerMeetings)?
   private let files: (any OwnerFiles)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
@@ -109,6 +111,7 @@ public actor SyncEngine {
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
     house: HouseFeed, uploads: Uploads, notes: (any OwnerNotes)? = nil,
+    meetings: (any OwnerMeetings)? = nil,
     files: (any OwnerFiles)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
@@ -116,11 +119,13 @@ public actor SyncEngine {
     onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) {
     self.store = store
+    (daemon.transport as? any RelayedTransport)?.pinDaemon(daemon.daemonPub)
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
     self.news = news
     self.house = house
+    self.meetings = meetings
     self.notes = notes
     self.files = files
     self.uploads = uploads
@@ -689,7 +694,7 @@ public actor SyncEngine {
         }
       }
     case "message.delta", "state.changed", "house.now", "house.frame", "place.asked", "notes.asked",
-      "files.request":
+      "meeting.asked", "files.request":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -715,6 +720,7 @@ public actor SyncEngine {
     case .houseFrame(let frame): await house.show(frame)
     // The owner may have to allow it first, and the stream goes on meanwhile.
     case .notesAsked(let ask): Task { await answer(ask) }
+    case .meetingAsked(let ask): Task { await answer(ask) }
     case .filesRequest(let ask): Task { await daemon.answerFiles(ask, using: files) }
     case .unknown: break
     }
@@ -732,6 +738,12 @@ public actor SyncEngine {
   private func answer(_ ask: NotesAsked) async {
     let answer = await notes?.answer(ask) ?? NotesAnswer(askId: ask.askId, reason: .failed)
     let _: JSONObject? = try? await daemon.call("POST", "/notes/answers", answer)
+  }
+
+  /// Begins or ends the notes of a meeting on this Mac. macOS may have to ask the owner first, so this can take a minute.
+  private func answer(_ ask: MeetingAsked) async {
+    let answer = await meetings?.answer(ask) ?? MeetingSaid(askId: ask.askId, reason: .unsupported)
+    let _: JSONObject? = try? await daemon.call("POST", "/meetings/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {
@@ -839,6 +851,9 @@ public actor SyncEngine {
   /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not
   /// here any notice can tell, so all of them go: what is unread is still in the inbox.
   private func forget(_ refs: [String]) async throws {
+    // The store advances its cursor only after local audio is gone, also when a snapshot skips the event.
+    let ids = refs.filter { $0.hasPrefix("mtg_") }
+    if !ids.isEmpty { await meetings?.forget(ids) }
     let talks = try await store.talks(of: refs)
     var reminders: [String] = []
     for id in refs {
@@ -947,6 +962,7 @@ public actor SyncEngine {
             let taken = try? JSONDecoder().decode(MessageAccepted.self, from: answer)
           {
             await live.began(taken.runId, by: item.id)
+            if body["session"] != nil { await onLock(.proved(item, taken)) }
           }
           if item.mutation.kind == .opening, await wasNotOpened(item, answer) { continue }
           if let reason = Self.undone(item.mutation, answer) {
@@ -1156,12 +1172,33 @@ public actor SyncEngine {
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
   func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
-    let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
     guard isLive else { throw TransportError.hostSilent }
     return try await transfers.inTurn(isUnasked ? .unasked : .opened, path) {
-      try await proven().fetch(path, to: file, atMost: isUnasked ? limit : nil)
+      try await whole(path, to: file, isUnasked: isUnasked)
     }
   }
+
+  /// A file that breaks off goes on from where it stopped, over whichever way there is by then, until nothing more of it
+  /// has come for so many tries. One of which nothing has come yet fails at once, like all that is asked for.
+  private func whole(
+    _ path: String, to file: BodyFile, isUnasked: Bool
+  ) async throws -> Sha256 {
+    var (had, quiet) = (0, 0)
+    while true {
+      do {
+        let current = try proven()
+        let limit = current.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
+        return try await current.fetch(path, to: file, atMost: isUnasked ? limit : nil)
+      } catch {
+        quiet = file.size > had ? 0 : quiet + 1
+        had = file.size
+        guard had > 0, quiet < Self.fileTries, Self.mayPass(error) else { throw error }
+      }
+      try await clock.sleep(for: Self.filePause)
+    }
+  }
+  static let fileTries = 30
+  private static let filePause: Duration = .seconds(1)
 
   /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.
   static let largestUnasked = 25_000_000

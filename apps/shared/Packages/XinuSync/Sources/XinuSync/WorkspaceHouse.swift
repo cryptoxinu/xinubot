@@ -59,10 +59,53 @@ extension Workspace {
       "POST /house/act/signed", body, times: TapTimes(tapped: tapped, fields: ["tTap": .zero]))
   }
 
+  /// The owner says that the network the server stands in is their home (R-464). The face is asked at the tap, and the server
+  /// refuses it when it stands in another one by then.
+  public func isHome(_ network: HouseNetwork, reason: String) async throws {
+    guard link.isLive else { throw HouseError.notSent }
+    let signed = try await sign(
+      .houseNetwork(
+        OwnerHouseNetwork(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", mark: network.mark, at: network.since,
+          passing: network.passing)), reason: reason)
+    let _: JSONValue = try await ask("POST /house/network", ["authority": try json(signed)])
+  }
+  /// They are not asked about it again.
+  public func isNoHome(_ network: HouseNetwork) async throws {
+    let _: JSONValue = try await ask("POST /house/network/no", ["mark": .string(network.mark)])
+  }
+
+  public func forgetHome(_ mark: String) async throws {
+    let _: JSONValue = try await ask(
+      "POST /house/network/no", ["mark": .string(mark), "forget": .bool(true)])
+  }
+
   /// An answer to a card that moves things: "Undo", "Do it". It has the time of a tap on a tile and no more.
   public func atHome(_ mutation: Mutation) async throws {
-    _ = try await askData(
-      mutation, times: TapTimes(tapped: .now, fields: ["until": Self.houseEnd]))
+    let times = TapTimes(tapped: .now, fields: ["until": Self.houseEnd])
+    let op = UUID()
+    if let proved = await provingHouse(mutation, op) {
+      do {
+        _ = try await askData(proved, as: op, times: times)
+        return
+      } catch HouseError.refused(let code) where code == .needsApproval || code == .badSignature {
+        // The server knows this opening no more. The choice counts without it, and what opens a way in is signed then.
+      }
+    }
+    _ = try await askData(mutation, times: times)
+  }
+  /// "In which house?" says which door is meant, so the open app proves the choice, over the card and the whole answer.
+  /// Nil: it is another button, or the app is closed.
+  private func provingHouse(_ item: Mutation, _ op: UUID) async -> Mutation? {
+    guard let card = item.cardId, item.route == "POST /cards/\(card)/answer",
+      let answer = item.body["answer"], case .object(let fields) = answer,
+      fields["action"] == JSONValue.string("house")
+    else { return nil }
+    let session = await proof(of: op, in: card, answer, by: .app)
+    guard !session.isEmpty else { return nil }
+    return Mutation(
+      kind: item.kind, route: item.route, body: item.body.merging(session) { $1 },
+      expiresAt: item.expiresAt, threadId: item.threadId, cardId: card)
   }
 
   /// Asks the device once what it is.
@@ -71,18 +114,20 @@ extension Workspace {
   }
 
   /// Listens for what announces itself. Returns when that ends.
-  public func findDevices() async throws -> Millis {
-    let answer: HouseFindAnswer = try await ask("POST /house/find")
+  public func findDevices(in home: DeviceId? = nil) async throws -> Millis {
+    let answer: HouseFindAnswer = try await ask(
+      "POST /house/find", home.map { ["home": .string($0)] } ?? [:])
     return answer.until
   }
 
   /// Adds a device and waits until it is told how that ended. The code is in the body of this request and nowhere else.
   /// With the `op` of an earlier call it asks how that one stands.
   public func pair(
-    candidate: String?, code: String?, as op: UUID = UUID()
+    candidate: String?, code: String?, as op: UUID = UUID(), in home: DeviceId? = nil
   ) async throws -> HousePairAnswer {
     var body: JSONObject = ["proof": .object(code.map { ["code": .string($0)] } ?? [:])]
     if let candidate { body["candidate"] = .string(candidate) }
+    if let home { body["home"] = .string(home) }
     var isUnderWay = false
     while true {
       let answer: HousePairAnswer

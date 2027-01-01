@@ -280,6 +280,10 @@ enum RuleWords {
       "Somebody other than you could have written in this chat, so your rules do not count in it. Begin a new talk, and they count again."
     ),
     (
+      ["heard_open"],
+      "This was said in a live talk over the loudspeaker, or after a name that your Mac heard, so anybody in the room could have said it. With headphones on, or with the button, your words count as yours."
+    ),
+    (
       ["health.stays"],
       "Your numbers from Apple Health stay in the chat and are written nowhere else. No rule can change that."
     ),

@@ -67,12 +67,13 @@ const isBundle = (name: string): boolean => /^(connector|mcp)$/.test(kindOf(name
 
 /** The forms of contracts, section 8. */
 function isSecret(name: string): boolean {
-  if (['daemon.identity', 'push.apns', 'backup.key', 'errands.key'].includes(name)) return true;
+  if (['daemon.identity', 'push.apns', 'backup.key', 'backup.incoming', 'errands.key'].includes(name))
+    return true;
   const [kind = '', id = '', field, ...more] = name.split('.');
   if (more.length > 0 || !ACCOUNT.test(id)) return false;
   if (kind === 'site') return field !== undefined && ACCOUNT.test(field);
   if (kind === 'provider' && field !== undefined) return ACCOUNT.test(field);
-  return field === undefined && ['provider', 'hook', 'connector', 'mcp'].includes(kind);
+  return field === undefined && ['provider', 'hook', 'connector', 'mcp', 'system'].includes(kind);
 }
 
 class Refusal extends Error {
@@ -110,7 +111,7 @@ export class FakeHelper {
   readonly #dialled = new Set<string>();
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
-  readonly stage = new FakeStage();
+  readonly stage: FakeStage;
   readonly transport: HelperTransport;
   /** The keys, grants and rules that Xinu Host knows. */
   readonly memory: HostMemory;
@@ -159,6 +160,7 @@ export class FakeHelper {
     this.#o = o;
     this.memory = o.memory ?? new HostMemory();
     this.vault = o.vault ?? new FakeVault();
+    this.stage = new FakeStage(this.vault);
     const [ours, theirs] = o.stream === undefined ? duplexPair() : [o.stream, null];
     this.#stream = ours;
     this.transport = streamTransport(() => {
@@ -298,6 +300,7 @@ export class FakeHelper {
       if (method === 'cred.stage_seal') return { ...this.stage.seal(as<'cred.stage_seal'>()) };
       if (method === 'cred.release_for_fill')
         return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
+      if (method === 'cred.stage_keep') return this.stage.keep(as<'cred.stage_keep'>()) as unknown as Json;
       if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());
     } catch (e) {
       if (e instanceof StageRefusal) throw new Refusal(e.code, e.message);
@@ -434,6 +437,22 @@ export class FakeHelper {
         this.admitted = p as unknown as HelperParams['system.link_admit'];
         this.onAdmitted();
         return { ok: true };
+      case 'system.house_trust': {
+        const approvals = {
+          epoch: this.memory.epoch,
+          keys: [...this.memory.keys].flatMap(([id, k]) =>
+            k.ended ? [] : [{ id, device: k.deviceId, pub: k.pub }],
+          ),
+        };
+        const body = JSON.stringify({
+          kind: 'house-trust-v1',
+          deviceId: p['deviceId'],
+          challenge: p['challenge'],
+          approvals,
+          network: Buffer.alloc(32, 7).toString('base64'),
+        });
+        return { body, signature: this.vault.signs.sign(body), hostPub: this.vault.signs.publicKey };
+      }
       case 'system.network_mark':
         return this.network === null ? {} : { mark: { ...this.network } };
       case 'system.alarm_devices':

@@ -37,11 +37,15 @@ export type MetaKey =
   | `house_connector:${string}`
   /** The sheet of a rule that opens something, as the owner has signed it: `<bot>/<slug>` (R-709). */
   | `house_rule:${string}`
+  /** This run has laid something before the owner that they did not name: there is no second such card (R-709). */
+  | `house_unnamed:${string}`
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
-  /** What the owner has said of a bot that is being made, by where it stands (L27b). */
+  /** What the owner has said of a bot that is being made, by where it stands, and what the model makes of it (L27b). */
   | `bot_interview:${string}`
+  /** The texts of a skill for which its signed setting holds too, by their digests (L27b). */
+  | `skill_carried:${string}`
   | `card_notify:${string}`
   | `trip_desk:${string}`
   | `card_notify_op:${string}`

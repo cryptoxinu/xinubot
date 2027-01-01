@@ -3,8 +3,10 @@ import Backup
 import DaemonHost
 import Docs
 import Foundation
+import GuestCore
 import HelperCore
 import Installations
+import LentMac
 import PermissionGuide
 import Placer
 import ServiceManagement
@@ -118,6 +120,31 @@ struct Assembly {
       .init(
         plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
         network: { network.now() }, log: { log.write($0) }))
+    // The paired helper uses the bundled house program with a profile confined to its own folder.
+    let helperData = data.appending(path: "helper")
+    let account = data.deletingLastPathComponent()
+    let lent =
+      LentWork.isOpen
+      ? LentWork(
+        .init(
+          system: ThisDesk(), places: ThesePlaces(), screen: ThisScreen(), input: ThisInput(),
+          never: NeverLent(ours: [config.hostId, config.clientId]), clock: clock),
+        folders: .init(
+          home: path(.homeDirectory), closed: [path(account)],
+          scraps: data.appending(path: "helper/scraps")), sign: LentBanner(), clock: clock)
+      : nil
+    let helper =
+      HelperDesk.isOpen
+      ? HelperDesk(
+        config: config,
+        house: HelperHouse(
+          data: helperData,
+          vault: KeychainVault(service: "\(HelperDesk.service(config)).house"),
+          plan: { try LaunchPlan.helperHouse(files: files, data: helperData) }, isOurs: isOurs,
+          run: run, table: SystemProcesses(), clock: clock,
+          network: SystemNetwork(), log: { log.write($0) }),
+        lent: lent)
+      : nil
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock,
       signer: signer)
@@ -132,14 +159,16 @@ struct Assembly {
         isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
         keepLogin: { try secrets.keepGuestLogin(of: $0, $1) },
-        host: { installation.host(now: clock.millis()) }))
+        host: { installation.host(now: clock.millis()) }, log: { log.write($0) }))
+    let ownersCopy = OwnersCopy()
     let store = TextStore(clock: clock)
     let texts = TextProof(state: state, store: store, app: SystemMessages(), mac: mac)
     let handlers: [String: any NamespaceHandling] = [
       "files": ChosenFolders(state: state),
-      "apple.messages": TextDesk(state: state, store: store, proof: texts, mac: mac),
+      "apple.messages": TextDesk(
+        state: state, store: store, proof: texts, mac: mac, vault: vault),
       "house": house, "near": near,
-      "backup": BackupNamespace(memory: outside.place, data: data),
+      "backup": BackupNamespace(memory: outside.place, data: data, back: ownersCopy),
       "vm": machine,
       "docs": DocsDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
@@ -210,19 +239,21 @@ struct Assembly {
         core: core, bell: AlarmBell(state: state, secrets: secrets, clock: clock),
         notes: WatchNotes(logs: data.appending(path: "logs"), commands: commands),
         ports: OpenPorts(run: run, commands: commands), notices: notices, clock: clock))
-    let backup = BackupModel(
-      .init(
-        service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
-        data: data))
+    let backups = BackupParts(
+      service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
+      data: data)
+    ownersCopy.connect(backups)
+    let backup = BackupModel(backups)
     let exports = ExportFlow(
       opener: ExportOpener(
         runtime: files.runtime, program: files.opener, isWhole: { files.areIntact() }),
       clock: clock)
     let model = HostModel(
-      core: core, watch: watch, backup: backup, exports: exports,
+      core: core, watch: watch, backup: backup, ownersCopy: ownersCopy, exports: exports,
       mac: OwnMacModel(.init(core: core, service: service, machine: machine)),
       login: LoginStart(
-        label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd))
+        label: config.agentLabel, isHosted: installation.isHosted, launchd: outside.launchd),
+      helper: helper)
     self.model = model
     var installed = Set(handlers.keys)
     // No row for `Switches.textGrants`: every text is signed (R-668), so there is nothing that it could allow.

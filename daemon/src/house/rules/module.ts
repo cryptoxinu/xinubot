@@ -24,7 +24,7 @@ export function houseRulesModule(): DaemonModule {
   return {
     name: 'houseRules',
     core: false,
-    requires: [],
+    requires: ['labels'],
     wants: ['house', 'houseTalk', 'triggerHost', 'fire', 'fireLater', 'automations', 'sourceChanged'],
     wire(h) {
       const { clock } = h;
@@ -44,6 +44,7 @@ export function houseRulesModule(): DaemonModule {
         const runs = new Runs({
           ...{ house, clock, store, host, fireLater: () => h.port('fireLater') },
           up: () => h.optional('upRecord'),
+          labels: () => h.port('labels'),
         });
         const maker = new RuleMaker({
           ...{ house, talk, clock, host },

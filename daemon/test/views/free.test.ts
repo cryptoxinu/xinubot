@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bundle, sketch } from '../../src/views/bundle.ts';
-import { says } from '../support/loop-lab.ts';
+import { FREE, GUIDE, NOT_ON, bundle, sketch } from '../../src/views/bundle.ts';
+import { says, textOf } from '../support/loop-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { only, sends, viewLab } from './lab.ts';
 
@@ -127,4 +127,22 @@ test('free.store: removing a page makes one place and restore also respects the 
     codeIs('conflict'),
   );
   await assert.rejects(lab.get(id), codeIs('not_found'));
+});
+
+test('free.off: while the apps draw no free page, the guide says so and names what comes nearest', async (t) => {
+  assert.equal(FREE.open, false);
+  t.after(() => {
+    FREE.open = false;
+  });
+  const asks = async (words: string): Promise<string> => {
+    const lab = await viewLab(t, [sends('help', { words }), says('Done.')]);
+    await lab.x.ask(lab.thread, 'Make me a small game.');
+    return textOf(lab.x.script.seen.at(-1));
+  };
+  const off = await asks('free');
+  assert.ok(off.includes('Free pages are not turned on yet'), off);
+  assert.ok(!off.includes('view.free'), off);
+  assert.match(NOT_ON, /offer the nearest thing/);
+  FREE.open = true;
+  assert.ok((await asks('free')).includes(GUIDE.slice(0, 60)));
 });

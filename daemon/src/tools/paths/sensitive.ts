@@ -17,11 +17,30 @@ export const folded = (path: string): string => path.normalize('NFC').toUpperCas
 /** The home folder of somebody, where programs keep their settings and nobody builds anything. */
 export const isHome = (path: string): boolean => /^\/users\/[^/]+$/.test(folded(path));
 
+/** `text`: a folded path with a `/` at its end. */
+const isOn = (text: string, run: string): boolean =>
+  text.includes(`/${run}/`) || (goesOn(run) && text.includes(`/${run}.`));
+const hasGuardedName = (text: string): boolean => text.split('/').some((part) => GUARDED_FILE.test(part));
+
 /** Whether a whole path, or a folder above it, is on the list. */
 export function isSensitive(path: string): boolean {
   const text = `${folded(path)}/`;
-  if (text.split('/').some((part) => GUARDED_FILE.test(part))) return true;
-  return RUNS.some((run) => text.includes(`/${run}/`) || (goesOn(run) && text.includes(`/${run}.`)));
+  return hasGuardedName(text) || RUNS.some((run) => isOn(text, run));
+}
+
+/** The names of the hard blocks whose lists it is on. The path is taken as it stands, and nothing in it is decoded. */
+export function kindsOf(path: string): string[] {
+  const text = `${folded(path)}/`;
+  const kinds = Object.entries(GUARDED_PATHS).flatMap(([name, runs]) =>
+    runs.some((run) => isOn(text, run)) ? [name] : [],
+  );
+  return hasGuardedName(text) ? [...kinds, 'sensitive_path'] : kinds;
+}
+
+/** Whether it is of our own apps, which no order opens (R-711). */
+export function isOurs(path: string): boolean {
+  const text = `${folded(path)}/`;
+  return (GUARDED_PATHS['own_app'] ?? []).some((run) => isOn(text, run));
 }
 
 /** A name that may be written into the workspace: one on the list gets another beginning. */

@@ -2,6 +2,7 @@ import Foundation
 import Installations
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 /// The operations of one namespace. The lane that owns it registers one.
 public protocol NamespaceHandling: Sendable {
@@ -244,8 +245,10 @@ final class HelperSession: Sendable {
     // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
     // So has a program for one device at home: the owner signs its connector. A bot's Mac is made and deleted at this Mac
     // alone, and until then `vm` starts nothing.
+    // Ending an order writes only to the local ledger, even with Messages off.
     guard
-      ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
+      method == .appleMessagesEndOrder
+        || ["cred", "docs", "house", "media", "near", "vault", "vm"].contains(namespace)
         || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)
@@ -263,6 +266,15 @@ final class HelperSession: Sendable {
       // Nothing runs that would have to end, and the daemon asks for this without knowing which build this is.
       if method == .nearStop { return .object(["ok": .bool(true)]) }
       throw HelperFailure(.unsupported, "\(name) is not in this build")
+    }
+    if method == .appleMessagesSendOrdered, let desk = handler as? TextDesk {
+      guard let peer = now.withLock({ $0.peer }) else {
+        throw HelperFailure(.policyBlocked, "the order cannot be checked")
+      }
+      return try await desk.sendOrdered(params) { check in
+        let status: TextWorkStatus = try await peer.call(.daemonTextOrder, check)
+        return status.active
+      }
     }
     return try await handler.handle(method, params)
   }
@@ -343,6 +355,14 @@ final class HelperSession: Sendable {
       // Nobody types it at this Mac, so it comes from a device of the owner (R-251).
       if parts.installation.isHosted, by == nil, SecretName(name) == .backup {
         try parts.secrets.keepBackupKey(try KeyBundle(sent: value))
+      } else if parts.installation.isHosted, by == nil, SecretName(name) == .incoming {
+        try parts.secrets.keepIncomingKey(try KeyBundle(sent: value))
+      } else if parts.installation.isHosted, by != nil, SecretName(name) == .incoming {
+        // It waits nowhere, as only the copy that is open now can use it. On `conflict` the daemon tells the person to say
+        // first that this device is theirs; any other code would only tell them that the key was not stored.
+        throw HelperFailure(
+          .conflict, "the key of a copy is taken only from a device that is surely the owner's",
+          details: ["reason": .string("not_yours_yet")])
       } else if let by {
         try parts.secrets.putAside(name, value, by: by)
       } else {
@@ -380,6 +400,27 @@ final class HelperSession: Sendable {
       return .object(["ok": .bool(true)])
     case .systemReadiness: return try jsonValue(await parts.readiness())
     case .systemPower: return try jsonValue(parts.power.now())
+    case .systemHouseTrust:
+      let request = try fromJSON(HouseTrustRequest.self, params)
+      let state = parts.state.now
+      guard let device = state.devices[request.deviceId], device.kind == "node", !device.revoked,
+        let signer = parts.signer, UUID(uuidString: request.challenge) != nil
+      else { throw HelperFailure(.policyBlocked, "This Mac is not paired as a helper.") }
+      struct Trust: Encodable {
+        let kind = "house-trust-v1"
+        let deviceId: String
+        let challenge: String
+        let network: Data
+        let approvals: HouseApprovals
+      }
+      let trust = Trust(
+        deviceId: request.deviceId, challenge: request.challenge,
+        network: try parts.secrets.networkKey(), approvals: HouseApprovals(state))
+      let body = String(decoding: try JSONEncoder().encode(trust), as: UTF8.self)
+      return try jsonValue(
+        HouseTrustAnswer(
+          body: body, signature: try signer.sign(body),
+          hostPub: base64url(try signer.publicKey().x963Representation)))
     case .systemNetworkMark: return try jsonValue(await parts.network())
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices

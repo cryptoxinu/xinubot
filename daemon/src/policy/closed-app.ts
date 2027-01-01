@@ -22,7 +22,7 @@ export const clockStopsRoutine = (r: Reader, now: number, bot: string, slug: str
   isSetBack(r, now) && !orderedRoutine(r, bot, slug);
 
 /** In SQL: the ids of the owner's words behind the run `?`: its own, those of its work, and those of whatever handed it on. */
-const BEHIND = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM up JOIN runs r ON r.id = up.id,
+export const BEHIND = `WITH RECURSIVE up (id) AS (VALUES (?) UNION SELECT x.value FROM up JOIN runs r ON r.id = up.id,
     json_each(json_array(r.root_id, r.parent_id)) x WHERE x.value IS NOT NULL)
   SELECT id FROM messages WHERE run_id IN (SELECT id FROM up) AND role = 'owner'`;
 const CLOSED_WORDS = `${BEHIND} AND proof NOT GLOB 'session:*' AND proof NOT GLOB 'held:*'`;

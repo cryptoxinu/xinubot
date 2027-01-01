@@ -235,7 +235,7 @@ export interface ConnectionDescriptor {
    */
   keepsApart?: true;
   /** Of one where the owner signs in on its own page: opens that, or gives the one that waits (change 1340). */
-  page?: { open(a: Account): Promise<PageOpened>; now(a: Account): PageOpened | null };
+  page?: { open(a: Account): Promise<PageOpened>; now(a: Account): Promise<PageOpened | null> };
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
   choices?(
@@ -440,9 +440,12 @@ export interface ServiceAsk {
   signal?: AbortSignal;
   /** Less than what is read of an answer anyway. */
   maxBytes?: number;
+  /** The answer is a picture, so `bytes` of what is said holds it and `body` is null. */
+  isPicture?: true;
 }
 export interface ServiceSaid {
   status: number;
   body: Json;
+  bytes?: Uint8Array;
 }
 export type AskService = (q: ServiceAsk) => Promise<ServiceSaid>;

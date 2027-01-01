@@ -25,6 +25,7 @@ export function volatileTexts(o: {
   openLoops: string;
   capture?: string;
   house?: string;
+  meeting?: string;
   ways?: string;
 }): VolatileText[] {
   const part = (title: string, text: string): string[] =>
@@ -38,6 +39,7 @@ export function volatileTexts(o: {
     ...part('Still open', o.openLoops),
     ...part('Writing down what they tell of', o.capture ?? ''),
     ...part('About the things of this maker', o.house ?? ''),
+    ...part('A meeting', o.meeting ?? ''),
   ];
   const task = o.task.trim();
   if (task === '') return [{ kind: 'volatile', text: [head, o.now, ...more].join('\n') }];

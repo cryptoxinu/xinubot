@@ -35,6 +35,8 @@ export const readRow = (r: Reader, id: string): ComputerRow | null =>
   readMeta<Json>(r, key(id), null) as unknown as ComputerRow | null;
 export const writeRow = (t: Tx, id: string, row: ComputerRow, now: number): void =>
   writeMeta(t, key(id), { ...row }, now);
+export const dropRow = (t: Tx, id: string): void =>
+  void t.prepare('DELETE FROM meta WHERE key = ?').run([key(id)]);
 export const allRows = (r: Reader): [ComputerId, ComputerRow][] =>
   r
     .prepare("SELECT key, value FROM meta WHERE key LIKE 'computer:%'")

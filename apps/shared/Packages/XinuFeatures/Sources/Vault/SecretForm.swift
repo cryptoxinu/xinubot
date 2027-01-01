@@ -20,7 +20,8 @@ public enum SecretFormModule: CardModule {
       CardAction(
         id: "decline", title: "Not now", effect: .answer(CardAnswerBody(action: "decline"))),
       CardAction(
-        id: "fill", title: model.once == nil ? "Fill in" : "Sign in", style: .main,
+        id: "fill", title: model.once == nil || model.keeps == true ? "Fill in" : "Sign in",
+        style: .main,
         effect: .open(surface: Stage.cardSurface, [:])),
     ]
   }
@@ -35,7 +36,9 @@ public enum SecretFormModule: CardModule {
     VStack(alignment: .leading, spacing: Space.l) {
       SecretFormHead(form: model, bot: context.bot.name)
       if context.isOpen, let company = model.once {
-        SignInOnce(company: company, cardId: context.card.id) { context.stage.open(nil) }
+        SignInOnce(company: company, keeps: model.keeps == true, cardId: context.card.id) {
+          context.stage.open(nil)
+        }
       } else if context.isOpen, model.saved == nil {
         SecretFormFields(form: model, cardId: context.card.id) { context.stage.open(nil) }
       }
@@ -64,23 +67,30 @@ private struct SecretFormHead: View {
   }
 
   private var title: String {
-    if let company = form.once { return "Sign in at \(company)" }
+    if let company = form.once {
+      return form.keeps == true ? "Key for \(company)" : "Sign in at \(company)"
+    }
     return form.saved?.title ?? VaultWords.kind(form.itemKind)
   }
 
   /// The words of the bot always stand as its words, so that no reason can pass for one of ours (VK-12).
   private var line: String {
     // Code of ours has written these, and no bot.
-    if form.once != nil { return form.given == true ? VaultWords.onceGiven : form.why }
+    if form.once != nil {
+      guard form.given == true else { return form.why }
+      return form.keeps == true ? VaultWords.keyGiven : VaultWords.onceGiven
+    }
     guard let saved = form.saved else { return VaultWords.asks(bot, form.why) }
     return ["It is in your vault.", VaultWords.leftOut(desk?.leftOut[saved.item], saved.kind)]
       .compactMap(\.self).joined(separator: " ")
   }
 }
 
-/// The program of a company waits in the bot's own Mac for the code that its page shows. The code goes there and nowhere else.
+/// The program of a company waits in the bot's own Mac for the code that its page shows. The code goes there and nowhere
+/// else. `keeps`: it is the key of a system, which has no page.
 private struct SignInOnce: View {
   let company: String
+  let keeps: Bool
   let cardId: CardId
   let done: () -> Void
   @State private var code = ""
@@ -95,16 +105,18 @@ private struct SignInOnce: View {
       Text(verbatim: VaultWords.notInTryOut).font(Letters.second).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("form.try_out")
     } else {
-      Text(verbatim: VaultWords.onceSteps(company)).font(Letters.second)
-        .foregroundStyle(Tint.text2)
-      Pill("Open the page", size: .large, id: "form.page", action: open)
-        .disabled(isBusy || desk == nil)
-      OnceField(text: $code, "Paste the code here") { await hand() }
+      Text(verbatim: keeps ? VaultWords.keySteps(company) : VaultWords.onceSteps(company))
+        .font(Letters.second).foregroundStyle(Tint.text2)
+      if !keeps {
+        Pill("Open the page", size: .large, id: "form.page", action: open)
+          .disabled(isBusy || desk == nil)
+      }
+      OnceField(text: $code, keeps ? "Paste the key here" : "Paste the code here") { await hand() }
       if let problem {
         Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("form.problem")
       }
-      Pill("Hand it over", size: .large, id: "form.hand") { Task { await hand() } }
+      Pill(keeps ? "Save" : "Hand it over", size: .large, id: "form.hand") { Task { await hand() } }
         .disabled(isBusy || desk == nil || code.isEmpty)
         .onChange(of: desk?.leaves) { code = "" }
         .onDisappear { code = "" }
@@ -160,7 +172,7 @@ private struct SecretFormFields: View {
   }
 
   @ViewBuilder private var entry: some View {
-    MaskedFields(fields: fields, id: "form", typed: $typed)
+    MaskedFields(fields: fields, id: "form", typed: $typed, isLogin: form.itemKind == .login)
     Text(verbatim: VaultWords.whatBotsSee(form.itemKind, fields))
       .font(Letters.small).foregroundStyle(Tint.text2)
     if let problem {

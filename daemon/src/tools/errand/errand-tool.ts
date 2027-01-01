@@ -388,7 +388,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     name: TOOL,
     about: 'a form on the web',
     description:
-      'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, free bookings. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once. `open` with `from` starts at a row that was compared here. With `chat` it is a talk with a support desk: `plan` the `facts` that may be told, `ask`, then `say` and `listen`.',
+      'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, bookings, orders. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once. `open` with `from` starts at a row that was compared here. With `chat` it is a talk with a support desk: `plan` the `facts` that may be told, `ask`, then `say` and `listen`.',
     load: 'deferred',
     localSummary: 'Fills in web forms from one sheet that the owner signs, and sends each once',
     operations: {

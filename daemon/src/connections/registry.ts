@@ -199,6 +199,7 @@ export const sourceRef = (accountId: string, inside?: string): string =>
 export const OLD_SOURCE = 'account:';
 export const isSourceOf = (source: string, accountId: string): boolean =>
   source.startsWith(accountId) || source.startsWith(OLD_SOURCE + accountId);
+
 /** Of an answer that says when the owner is busy and not with what. No calendar has such a name for anything in it. */
 const BUSY = 'free_busy';
 export const busyRef = (accountId: string): string => sourceRef(accountId, BUSY);

@@ -120,6 +120,13 @@ export const extras = ({ free, sketch }: View): Pick<View, 'free' | 'sketch'> =>
   ...(sketch === undefined ? {} : { sketch }),
 });
 
+/**
+ * Whether a bot is told how to make a free page. The apps draw one only where `FreeRelease.enabled` is on, after a proof
+ * for that system, and no release has it on. Until then the bot says so and offers the nearest thing (R-426).
+ */
+export const FREE: { open: boolean } = { open: false };
+export const NOT_ON =
+  'Free pages are not turned on yet: the apps would show only the ordinary view beside one. Tell the owner so when a wish needs one, and offer the nearest thing: a page of ordinary blocks, "sketch", a picture, or a file they open themself.';
 export const GUIDE =
   'Use send_card.page with an ordinary accessible view and view.free for an offline canvas app. files:[{name,text}] are one script in order. Optional fields:[{name,label,kind:text|number|date,max?}], links:[{name,label,url}] (HTTPS). page.on(kind,fn) hears start {canvas,width,height,scale,look,state}, touch, key, size and state. Call page.get(), page.set(state) on every change (64 KB), page.size(height), page.field(name), page.link(name), page.act(id,values) for a declared action. No network, markup or imports.';
 export const SKETCH_GUIDE =

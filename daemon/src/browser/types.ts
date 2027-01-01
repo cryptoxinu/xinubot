@@ -257,6 +257,8 @@ export interface Press {
    * as it was given, and the button beside it may be pressed.
    */
   makesAccount?: true;
+  /** The owner has allowed this very press on a sheet that says that it orders or pays (R-711). */
+  orders?: true;
   /**
    * It writes in a chat, or sends what was written there: not a word leaves before the very press that `sends` it. Where the
    * browser cannot hold it, nothing is written, and the error says `sendsItself`. In it stand the numbers of the case, one of
@@ -303,10 +305,15 @@ export interface BrowserService {
   line(runId: string): { place: number; since: number } | null;
   /**
    * The account that this run signs in with at a site (R-498): the one that its bot may use, one of several by what the owner
-   * said, or a new one where they named the site or keep a login for it. `another`: they want one beside those that
-   * there are. `which`: only the owner can say it. Null: there is none for this bot, and nothing lets it make one. It is
-   * never signed in by this.
+   * said, or a new one, for which the owner's order or their yes is there already (`floor.new_site`). `another`: they want
+   * one beside those that there are. `which`: only the owner can say it. Null: nobody of theirs asked, and there is none for
+   * this bot. It is never signed in by this. `written`: nobody has judged that order yet, so a new one takes the site in the
+   * words that they wrote for this work.
    */
-  chooseSite(space: string, origin: string, by: { runId: string; another?: boolean }): SiteChoice;
+  chooseSite(
+    space: string,
+    origin: string,
+    by: { runId: string; another?: boolean; written?: true },
+  ): SiteChoice;
   holdAccount(account: string, runId: string): Promise<{ release(): Promise<void> }>;
 }

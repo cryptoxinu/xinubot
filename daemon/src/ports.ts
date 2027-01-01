@@ -37,6 +37,11 @@ export interface Redactor {
     whose: Whose,
   ): { text: string; hits: RedactHit[]; edits: RedactEdit[] };
   redactJson(v: Json, place: RedactPlace, whose: Whose): { value: Json; hits: RedactHit[] };
+  /**
+   * For a text that is still being written: whether it stops inside of something that goes once the rest is there. Until
+   * then nobody can say of its last words that they stay.
+   */
+  stopsInside(text: string, whose: Whose): boolean;
   /** Leaves these words alone in this sentence, since the owner has put them back. The answer takes that back. */
   keep(words: KeptWords): () => void;
   /** Whether this part of a text is such a place. With `thread`, only a sentence of that thread counts. */

@@ -463,11 +463,12 @@ export class Connections {
   presentFinish(id: string, deviceId: string): SignInAnswer {
     return this.#o.flow.attempts.presentFinish(this.#rootId(id), deviceId);
   }
-  presentAny(id: string, deviceId: string): OAuthStart | SignInAnswer | GuideAnswer {
+  /** A page that is still opening is waited for: a browser that has to start takes longer than one request lasts. */
+  async presentAny(id: string, deviceId: string): Promise<OAuthStart | SignInAnswer | GuideAnswer> {
     const root = this.#p.store().readTx((r) => rootOf(r, rowOf(r, id)));
     const page = descriptorNow(root)?.page;
     if (page !== undefined) {
-      const waits = page.now(root);
+      const waits = await page.now(root);
       if (waits !== null) return { status: 'on_page', ...waits };
       if (root.state === 'ok') return { status: 'connected' };
       throw new XinuError('conflict', 'this sign-in is over');

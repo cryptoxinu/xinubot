@@ -1,13 +1,13 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { CommitInfo } from '../../bots/home-repo.ts';
-import type { Reader } from '../../engine/rows.ts';
+import { namedTask } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { TaskJson, TaskRule } from '../schema/types.ts';
 import type { Receipt } from './last.ts';
 import type { Doubted } from './proposal.ts';
 import type { RuleLine } from './rules.ts';
 import { type Unchecked, linesOf } from './unchecked.ts';
-import { shared } from './words.ts';
+import { meant, shared } from './words.ts';
 
 export interface Found {
   task?: TaskJson;
@@ -56,6 +56,25 @@ export const tasksLike = (tasks: readonly TaskJson[], words: string): TaskJson[]
   const about = words.replace(/(?<!\p{L})tasks?(?!\p{L})/giu, ' ');
   return tasks.filter((x) => shared(about, `${x.title} ${x.when}`) >= 0.5);
 };
+/** Every task that the words name. "Van hire Lisbon" is that one alone, though "Van hire" is a part of its name. */
+export function tasksNamed(tasks: readonly TaskJson[], words: string): TaskJson[] {
+  const name = namedTask(words, tasks);
+  const first = tasks.find((x) => x.name === name);
+  if (first === undefined) return [];
+  const others = tasks.filter((x) => x !== first);
+  return [first, ...tasksNamed(others, withoutTitles(words, [first]))];
+}
+const OF_ANY_TASK = meant(
+  'task for good delete cancel stop unlearn thanks vergiss lösche diese aufgabe olvida tarea',
+);
+/** "Forget that task": it says that one is to go, and nothing of which. */
+const saysNoOther = (words: string): boolean => [...meant(words)].every((w) => OF_ANY_TASK.has(w));
+/** Whether the owner's words mean this very task. A name that they hold counts more than whatever else is like it. */
+export function meansIt(tasks: readonly TaskJson[], words: string, task: TaskJson): boolean {
+  const named = tasksNamed(tasks, words);
+  if (named.length > 0) return named.length === 1 && named[0]?.id === task.id;
+  return tasksLike(tasks, words).some((x) => x.id === task.id) || (tasks.length === 1 && saysNoOther(words));
+}
 /** The new name in the letters that the owner wrote. */
 export function titled(words: string, to: string | undefined): string | null {
   if (to === undefined) return null;
@@ -64,20 +83,9 @@ export function titled(words: string, to: string | undefined): string | null {
   return said === '' ? null : said;
 }
 
-/** One of the owner's rules does not go on words alone once this conversation has read text from outside (R-373). */
-export function isTainted(r: Reader, threadId: string): boolean {
-  const labels = r.prepare('SELECT labels FROM threads WHERE id = ?').get([threadId])?.['labels'];
-  return (JSON.parse(String(labels ?? '{}')) as { untrusted?: boolean }).untrusted === true;
-}
-/**
- * Whether the owner is asked before any of it is done: they had announced it as a text for somebody else, or code is not
- * sure of it and this conversation has read text from outside (R-529, R-709).
- */
-export const isAskedFirst = (
-  r: Reader,
-  w: { threadId: string; tapped?: boolean },
-  s: { sure: boolean; asks?: boolean },
-): boolean => w.tapped !== true && (s.asks === true || (!s.sure && isTainted(r, w.threadId)));
+/** A genuine ambiguity in the owner's words warrants a question, whatever the thread has read. */
+export const isAskedFirst = (w: { tapped?: boolean }, s: { asks?: boolean }): boolean =>
+  w.tapped !== true && s.asks === true;
 
 const MOST_LINES = 3;
 export function receiptOf(

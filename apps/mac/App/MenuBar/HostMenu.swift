@@ -7,7 +7,7 @@ import XinuProtocol
 import XinuWords
 
 enum HostWindow: String {
-  case setup, pairing, health, backup, export, permissions, secrets, print, mac
+  case setup, pairing, health, backup, export, permissions, secrets, print, mac, helper
 }
 
 struct HostMenu: View {
@@ -33,10 +33,11 @@ struct HostMenu: View {
     Button("Health…") { open(.health) }
     Button("Backup…") { open(.backup) }
     Button("Open an Export…") { open(.export) }
-    if !model.isHosted {
-      Button("The Bot’s Mac…") { open(.mac) }
-      Button("Permissions…") { open(.permissions) }
+    if !model.isHosted { Button("The Bot’s Mac…") { open(.mac) } }
+    if model.helper != nil {
+      Button("Help Another Mac’s Bots…") { open(.helper) }.disabled(model.isStopped)
     }
+    if !model.isHosted { Button("Permissions…") { open(.permissions) } }
     Button("Keys and Passwords…") { open(.secrets) }
     Button("Print the Page for Loss…") { open(.print) }
     Divider()

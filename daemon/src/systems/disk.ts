@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
-import { type Draft, MANIFEST, folderOf, readDraft } from './manifest.ts';
+import { type Draft, MANIFEST, PACKAGES, folderOf, readDraft } from './manifest.ts';
 import type { SystemId } from './rows.ts';
 
 /**
@@ -20,7 +20,8 @@ export function onDisk(home: string, id: SystemId): Draft | null {
       ? readdirSync(join(root, folder)).map((name) => `${folder}/${name}`)
       : [];
   try {
-    const paths = [...inFolder('src'), ...inFolder('tests')];
+    const pinned = lstatSync(join(root, PACKAGES), { throwIfNoEntry: false }) === undefined ? [] : [PACKAGES];
+    const paths = [...inFolder('src'), ...inFolder('tests'), ...pinned];
     const draft = readDraft(JSON.parse(read(MANIFEST)), Object.fromEntries(paths.map((p) => [p, read(p)])));
     return draft.system.slug === id.slug ? draft : null;
   } catch (e) {

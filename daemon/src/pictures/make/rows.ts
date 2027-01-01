@@ -146,11 +146,6 @@ export class MadeRows {
   }
 }
 
-/** Whether this talk has a picture that a model has made. */
-export const hasMade = (r: Reader, threadId: string): boolean =>
-  r
-    .prepare("SELECT 1 AS n FROM made_pictures WHERE thread_id = ? AND state = 'made' LIMIT 1")
-    .get([threadId]) !== undefined;
 /** With what words a picture of this talk was made, for whoever tells of its file. */
 export const promptOf = (r: Reader, cardId: string): string | null => {
   const row = r.prepare('SELECT prompt FROM made_pictures WHERE card_id = ?').get([cardId]);

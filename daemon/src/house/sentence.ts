@@ -1,7 +1,7 @@
 import type { HousePart } from '@xinu/proto';
 import { canBeOn, contactOf, isOfNow, isOn, isWatched, isWordless, stateOf, wayOf } from './model.ts';
 import { RECONNECTING, degrees, isAsked, listed, thing } from './words.ts';
-import { outsideName } from '../policy/outside-name.ts';
+import { partName } from './words.ts';
 
 // The one sentence above the rooms. `HouseSum` of the apps says the same in the same order, for the time in which it
 // knows less than the house: `proto/fixtures/house-table.json` holds the two against each other (R-537, point 5).
@@ -143,8 +143,7 @@ function countOf(parts: readonly Said[]): string[] {
   return [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
 }
 
-export const called = (p: Pick<Said, 'name' | 'nameBy'>): string =>
-  p.nameBy === 'device' ? `“${outsideName(p.name)}”` : p.name;
+export const called = partName;
 function doNotSay(blank: readonly Said[]): string {
   const [first] = blank;
   return blank.length === 1 && first !== undefined

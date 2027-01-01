@@ -125,18 +125,45 @@ public struct TextStore: Sendable {
     }
   }
 
+  /// A group name alone can be chosen by anybody. Count a sent message or an initial
+  /// invitation from the owner. A rename, a reaction or a later change is not an invitation.
+  func ownerWrote(_ line: StoreLine, in chat: Chat) throws -> Bool {
+    let sent =
+      try line.first(
+        """
+        SELECT 1 FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
+        WHERE j.chat_id = ? AND m.is_from_me = 1 AND m.is_sent = 1 AND m.error = 0
+          AND m.item_type = 0 AND m.associated_message_type = 0 LIMIT 1
+        """, [.number(chat.row)]
+      ) { _ in true } ?? false
+    if sent { return true }
+    guard try Self.columnNames(line, "message").contains("group_action_type") else { return false }
+    return try line.first(
+      """
+      SELECT m.is_from_me, m.is_sent, ifnull(m.error,-1), m.item_type, ifnull(m.group_action_type,-1), ifnull(m.associated_message_type,-1)
+      FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id
+      WHERE j.chat_id = ? ORDER BY j.message_date, m.ROWID LIMIT 1
+      """, [.number(chat.row)]
+    ) { row in
+      row.int(0) == 1 && row.int(1) == 1 && row.int(2) == 0 && row.int(3) == 1
+        && row.int(4) == 0 && row.int(5) == 0
+    } ?? false
+  }
+
   /// The chats, the newest first: all of them, the one that is named, or those with exactly these people.
   func chats(_ p: TextChatsParams) throws -> TextChats {
     let line = try open()
     let wanted = p.handles.map { Set($0.map(normalHandle)) }
     let mine = try own(line)
     var out: [TextChat] = []
+    var nextRow = p.evidenceAfter.map { _ in 0 }
     try line.each(
       """
       SELECT \(Self.chatColumns), ifnull((SELECT max(j.message_date) FROM chat_message_join j
         WHERE j.chat_id = c.ROWID), 0) AS last
-      FROM chat c WHERE ?1 = '' OR c.guid = ?1 ORDER BY last DESC, c.ROWID DESC
-      """, [.text(p.chat ?? "")]
+      FROM chat c WHERE (?1 = '' OR c.guid = ?1) AND (?2 < 0 OR c.ROWID > ?2)
+      ORDER BY CASE WHEN ?2 >= 0 THEN c.ROWID END, last DESC, c.ROWID DESC
+      """, [.text(p.chat ?? ""), .number(p.evidenceAfter ?? -1)]
     ) { row in
       guard let one = try chat(line, row), !one.members.isEmpty,
         wanted.map({ $0 == Set(one.members) }) ?? true
@@ -145,10 +172,12 @@ public struct TextStore: Sendable {
         TextChat(
           chat: one.id, group: one.isGroup, members: one.members, name: one.name,
           service: .init(rawValue: one.service.rawValue), lastAt: Self.millis(row.int(5)),
-          own: !one.isGroup && mine.isSuperset(of: one.members)))
+          own: !one.isGroup && mine.isSuperset(of: one.members),
+          ownerWrote: p.evidenceAfter != nil && one.isGroup ? try ownerWrote(line, in: one) : nil))
+      if out.count == p.limit && p.evidenceAfter != nil { nextRow = one.row }
       return out.count < p.limit
     }
-    return TextChats(chats: out)
+    return TextChats(chats: out, nextRow: nextRow)
   }
 
   // MARK: Texts

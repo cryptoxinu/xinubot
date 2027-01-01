@@ -1,3 +1,4 @@
+import type { Json } from '@xinu/proto';
 import { Quoted, XinuError } from '../errors.ts';
 import { isSeenAlong } from './along.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
@@ -123,14 +124,22 @@ export function requireAsSigned(
     given: Given;
     ref: string;
     is: 'step' | 'final';
+    /** What the owner has allowed on the sheet of this very press: that it orders or signs, and the words about money. */
+    ordered: { orders?: Json | undefined; money?: Json | undefined };
   },
 ): void {
   const { map, record } = o;
   requireSamePlace(e, record, map);
+  if (map.wants === 'card') stop('the page now asks for a card, which only the owner can give');
   const hidden = untold(map);
   if (hidden !== null) stopNaming(hidden);
   const control = map.controls.find((c) => c.ref === o.ref);
-  if (control?.class !== o.is) stop('this control is not what it was when the owner signed');
+  const { orders, money } = o.ordered;
+  if (control?.class !== (orders === undefined ? o.is : 'order') || control.orders !== orders)
+    stop('this control is not what it was when the owner signed');
+  // Also when the page has come to say nothing of it.
+  if (orders !== undefined && map.money.digest !== money)
+    stop('the page says something else of money than on the card that the owner has allowed');
 
   const kept = keptOn(e.plan, map.page);
   // One button is signed for: its word, what it adds and where it sends the page. Any other is not pressed, whatever it does.

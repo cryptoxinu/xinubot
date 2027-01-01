@@ -76,7 +76,7 @@ export class ChromePages implements Pages {
 
   async #opened(o: OpenTab, chrome: Chrome): Promise<PageView> {
     await this.#stand(chrome);
-    const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId)) : chrome.profile;
+    const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId), o.home) : chrome.profile;
     this.#watch(context);
     const page = await this.#own(context, async () => {
       const made = await context.newPage();

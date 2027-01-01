@@ -107,6 +107,16 @@ final class End: Sendable {
   private let names = Mutex<[String]>([])
   /// The writes in their order.
   var log: [String] { names.withLock { $0 } }
+  /// The same without what only writes the present step anew: a workspace keeps what it knows of the Mac in the record of
+  /// the pairing, and may do so at any moment until the next one is there. `standing`: the step from before.
+  func steps(after standing: String) -> [String] {
+    var standing = standing
+    return log.filter { name in
+      guard ["paired", "refreshing", "moving"].contains(name) else { return true }
+      defer { standing = name }
+      return name != standing
+    }
+  }
   func forget() { names.withLock { $0 = [] } }
   func after(_ steps: Int) { left.withLock { $0 = steps } }
   var came: Bool { left.withLock { $0.map { $0 < 0 } ?? false } }

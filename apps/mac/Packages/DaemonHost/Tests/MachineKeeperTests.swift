@@ -71,7 +71,7 @@ struct MachineBench {
       keepLogin: { space, password in
         if around.locked.withLock({ $0 }) { throw CancellationError() }
         around.logins.withLock { $0[space] = password }
-      })
+      }, log: { _ in })
     parts.hostOS = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
     parts.launcher = { [launcher] box in
       around.boxes.withLock { $0.append(box) }
@@ -165,6 +165,74 @@ func eventually(_ holds: () async throws -> Bool) async throws {
 func code(_ work: () async throws -> Void) async -> ErrorCode? {
   do { try await work() } catch { return (error as? HelperFailure)?.code }
   return nil
+}
+
+@Suite("machine.log", .timeLimit(.minutes(2))) struct MachineLogTests {
+  /// As the framework writes it: the path is that of a disk, and what lies below the fault is what helps.
+  private static let fault =
+    #"the guest did not start: Error Domain=VZErrorDomain Code=1 "It failed." "#
+    + #"UserInfo={NSFilePath=/private/a b/disk.img, NSUnderlyingError=0x1 {Error Domain=NSPOSIXErrorDomain Code=13 "No"}}"#
+  private static let kept =
+    #"the guest did not start: Error Domain=VZErrorDomain Code=1 "It failed." (NSPOSIXErrorDomain 13)"#
+
+  /// The real launcher and the sandbox, with a program that writes what `xinu-vm` and the framework do.
+  @Test("why a guest failed reaches the log of Xinu Host, and nothing else that its program writes")
+  func reachesTheLog() async throws {
+    let (scratch, lines) = (try Scratch(), Lines())
+    let said = "the framework opens /private/a b/disk.img\n\(Self.fault)\nand it ends\n"
+    let bytes = said.utf8.map(String.init).joined(separator: ",")
+    try scratch.write(
+      "vm.c",
+      """
+      #include <unistd.h>
+      static const char said[] = {\(bytes)};
+      int main(void) { return write(2, said, sizeof said) == sizeof said ? 0 : 1; }
+      """)
+    let program = Disk.path(scratch.url.appending(path: "vm"))
+    let built = await SystemCommands(patience: 90)
+      .run("/usr/bin/cc", ["-o", program, Disk.path(scratch.url.appending(path: "vm.c"))])
+    try #require(built?.status == 0, "\(built?.output ?? "no answer")")
+    let keeper = MachineKeeper(
+      .init(
+        program: program, data: scratch.url, isOurs: { true }, run: RunFolder(data: scratch.url),
+        table: SystemProcesses(), clock: SystemClock(), kit: { _ in nil }, keepLogin: { _, _ in },
+        log: { lines.add($0) }))
+    let box = MachineSandbox(work: .run(way: Disk.path(scratch.url.appending(path: "web.sock"))))
+    let process = try await keeper.launcher(in: box).launch()
+    #expect(await process.ended().code == 0)
+    #expect(lines.text == Self.kept + "\n")
+  }
+
+  @Test("a line that comes in pieces is one line") func pieces() {
+    let lines = Lines()
+    let log = MachineLog { lines.add($0) }
+    for byte in Data("\(Self.fault)\n".utf8) { log.take(Data([byte])) }
+    #expect(lines.text == Self.kept + "\n")
+  }
+
+  @Test("no path is kept, wherever it stands, and a slash between two words is none") func paths() {
+    func words(_ text: String) -> String? { MachineLog.words(Data(text.utf8)) }
+    #expect(words("the guest did not rest: “/opt/a b/c” is gone") == "the guest did not rest: “…")
+    #expect(words("the guest did not rest: file:///a") == "the guest did not rest: file:…")
+    #expect(words("the guest did not rest: ~/a") == "the guest did not rest: ~…")
+    #expect(
+      words("the guest did not wake: Input/output error")
+        == "the guest did not wake: Input/output error")
+    #expect(words("the guest did not wake: a\u{1B}[2Jb\r") == "the guest did not wake: a[2Jb")
+    #expect(words("a note of the guest /a") == nil)
+  }
+
+  @Test("a program that writes without end gets a few short lines") func bounded() {
+    let lines = Lines()
+    let log = MachineLog { lines.add($0) }
+    let long = Data(repeating: 97, count: MachineLog.longest)
+    log.take(Data("the guest ".utf8))
+    for _ in 0..<10 { log.take(long) }
+    log.take(Data("\n".utf8))
+    #expect(lines.text.count == MachineLog.mostWords + 1)
+    for _ in 0..<100 { log.take(Data("the guest failed\n".utf8)) }
+    #expect(lines.text.split(separator: "\n").count == MachineLog.mostLines)
+  }
 }
 
 @Suite("machine.recorded", .timeLimit(.minutes(1))) struct MachineRecordedTests {

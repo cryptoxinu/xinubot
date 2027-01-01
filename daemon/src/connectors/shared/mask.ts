@@ -56,6 +56,21 @@ function hiddenAs(url: string, around: string): string | null {
   return SIGN_IN.test(own) || SIGN_IN.test(around) ? SIGN_IN_HIDDEN : null;
 }
 
+/** Without the links that let somebody in, and how many those were. */
+export function withoutLinks(text: string): { text: string; links: number } {
+  let links = 0;
+  const without = text.replaceAll(LINK, (url: string, at: number) => {
+    const around = `${text.slice(Math.max(0, at - NEAR), at)} ${text.slice(at + url.length, at + url.length + NEAR)}`;
+    // Of the links beside it only their words count, and not what stands in their addresses.
+    const hidden = hiddenAs(url, around.replaceAll(LINK, ' '));
+    if (hidden === null) return url;
+    links += 1;
+    const end = /[.,;:!?)\]]*$/.exec(url)?.[0] ?? '';
+    return `${hidden}${end}`;
+  });
+  return { text: without, links };
+}
+
 /**
  * Takes out of a text from outside whatever lets somebody in (rule 16). Codes, passwords, tokens and keys are found by the
  * redactor that everything else goes through, so there is one set of patterns for them; here only the two kinds of link
@@ -64,16 +79,7 @@ function hiddenAs(url: string, around: string): string | null {
 export const masker =
   (redactor: Pick<Redactor, 'redact'>): MaskSecrets =>
   (text) => {
-    let links = 0;
-    const without = text.replaceAll(LINK, (url: string, at: number) => {
-      const around = `${text.slice(Math.max(0, at - NEAR), at)} ${text.slice(at + url.length, at + url.length + NEAR)}`;
-      // Of the links beside it only their words count, and not what stands in their addresses.
-      const hidden = hiddenAs(url, around.replaceAll(LINK, ' '));
-      if (hidden === null) return url;
-      links += 1;
-      const end = /[.,;:!?)\]]*$/.exec(url)?.[0] ?? '';
-      return `${hidden}${end}`;
-    });
+    const { text: without, links } = withoutLinks(text);
     // A mail is of no conversation. What a tool brings of one is cleaned as its result, with the talk that asked.
     const { text: clean, hits } = redactor.redact(without, 'store', { thread: null });
     const count = (of: typeof hits): number => of.reduce((n, h) => n + h.count, 0);

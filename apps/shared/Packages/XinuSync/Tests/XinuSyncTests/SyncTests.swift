@@ -296,7 +296,13 @@ import XinuVerify
   @Test func aMessageThatNeedsTheOwnersFaceGoesAfterIt() async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
-    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn { $0.lock = FakeLock() }
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    // Without a lock there is no face to wait for, and the app sends it again at once.
+    try await eventually("it knows of the lock") { workspace.lock?.isOn == true }
+    // The owner puts the question away, should it come.
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
     let route = "/threads/\(thread)/messages"
     let closed = ErrorBody(
       code: .needsApproval, message: "", retryable: false,
@@ -306,6 +312,7 @@ import XinuVerify
     try await eventually("it waits") {
       try await workspace.store.outbox().map(\.waitsForOwner) == [true]
     }
+    #expect(await daemon.messages.isEmpty)
     await daemon.turn { $0.refusals = [:] }
     try await workspace.store.ownerIsHere()
     await workspace.engine.flush()
@@ -1409,6 +1416,50 @@ func botMessage(
     #expect(live.byThread[thread] != nil)
     live.end(thread, message: "msg_1")
     #expect(live.byThread[thread] == nil)
+  }
+
+  /// Only what is whole and clean is there to be read aloud, and it is there before it is drawn.
+  @Test func whatHasAGapOrASecretIsNotOfferedToBeRead() throws {
+    let live = LiveTexts(frame: .seconds(60))
+    func add(_ text: String, _ from: Int?, of id: String = "msg_1", block: Int = 0) {
+      live.add(
+        MessageDelta(messageId: id, blockIndex: block, text: text, cleanFrom: from), thread: thread)
+    }
+    add("Größe 👩‍🚀. ", 0)
+    add("Two.", "Größe 👩‍🚀. ".utf16.count)
+    let view = try #require(live.byThread[thread])
+    #expect(view.clean == [0: "Größe 👩‍🚀. Two."] && live.steps == 2)
+    add("The key is", 0, block: 1)
+    add(" hidden", nil, block: 1)
+    #expect(view.clean.keys.sorted() == [0])
+    // It joined in the middle, or a piece was dropped on the way.
+    add("at noon.", 9, of: "msg_2")
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+    // An older daemon says nothing about it.
+    add("At noon.", nil, of: "msg_3")
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+    live.add(
+      MessageDelta(messageId: "msg_3", blockIndex: 0, text: "", restart: true), thread: thread)
+    #expect(live.restarts[thread] == 1)
+  }
+
+  /// The daemon cannot say yet of a piece that it stays. Once it can, its word holds for all that came until then.
+  @Test func whatWasOpenIsOfferedOnceItIsSettled() throws {
+    let live = LiveTexts(frame: .seconds(60))
+    func add(_ text: String, _ from: Int?, of id: String = "msg_1") {
+      live.add(
+        MessageDelta(messageId: id, blockIndex: 0, text: text, cleanFrom: from), thread: thread)
+    }
+    add("Listen. ", 0)
+    #expect(live.byThread[thread]?.clean == [0: "Listen. "])
+    add("The heron sleeps.", nil)
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
+    add(" Over the lake.", "Listen. The heron sleeps.".utf16.count)
+    #expect(live.byThread[thread]?.clean == [0: "Listen. The heron sleeps. Over the lake."])
+    // Whoever has missed a piece never has the length that is named, so nothing with a gap comes back.
+    add("Two.", 5, of: "msg_2")
+    add(" Three.", 9, of: "msg_2")
+    #expect(live.byThread[thread]?.clean.isEmpty == true)
   }
 
   @Test func wordsThatDoNotCountGoAtOnce() async throws {

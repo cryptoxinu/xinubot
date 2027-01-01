@@ -15,7 +15,7 @@ const gives = (r) => writeFileSync('out/result.json', JSON.stringify({ v: 1, ...
 export const cron = (hour: number): JsonObject => ({ kind: 'cron', expr: `0 ${hour} * * *`, tz: 'owner' });
 
 /** The page of a shop: what each thing costs on this day. */
-export const pricesOf = (date: string, prices: Record<string, number>): string =>
+export const pricesOf = (date: string, prices: Record<string, number | string>): string =>
   JSON.stringify({ date, rows: Object.entries(prices).map(([name, price]) => ({ name, price })) });
 
 /** "Pull this every morning and tell me only when something matters" (OJ75). */

@@ -9,9 +9,15 @@ import { withoutGone } from '../../src/bots/import/chats/names.ts';
 import { Keys } from '../../src/bots/import/keys.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import type { ImportReport } from '../../src/bots/import/types.ts';
-import type { PurgeEntry } from '../../src/ports.ts';
-import { type ImportLab, bringAgain, ended, importStart, isKept, purge } from '../support/import-lab.ts';
-import { until } from '../support/model-lab.ts';
+import {
+  type ImportLab,
+  bringAgain,
+  ended,
+  importStart,
+  isKept,
+  purge,
+  replay,
+} from '../support/import-lab.ts';
 import { oldFolder, oldZip } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
@@ -129,22 +135,6 @@ test('chats.branches: a shorter copy crosses a blank left by an earlier message 
 });
 
 /** Reapply the line as written before 0176, with only the original short keys and positions. */
-async function replay(x: ImportLab, ref: string, keys: string[], span = '0-'): Promise<void> {
-  const line: PurgeEntry = {
-    v: 1,
-    kind: 'purge',
-    tombstoneId: 'tmb_01JZ0000000000000000000001',
-    at: x.d.host.clock.now(),
-    refs: [ref],
-    digests: [`imported_chats:${keys.map(shortOf).sort().join('')}:${span}`],
-    gitObjects: [],
-    keepOldSets: false,
-  };
-  await x.d.host.port('revocationLedger').append(line);
-  await x.d.host.port('purger').reapply(line);
-  assert.equal(x.count('SELECT count(*) FROM imported_chats_gone'), keys.length);
-}
-
 for (const [when, before, middle] of [
   ['after the first answer', true, [sibling]],
   ['before both imports', false, [sibling]],
@@ -322,22 +312,6 @@ test('chats.branches: a sorted count leaves a gap before a retained ledger key',
   assert.equal(offered, undefined);
 });
 
-test('chats.branches: an unresolved older key still leaves room for ten unrelated dated ids', async (t) => {
-  const x = await importStart(t);
-  const removed = ordinal(x, 2);
-  await replay(x, 'och:' + removed, [removed]);
-  const conversations = Array.from({ length: 10 }, (_, id) => ({
-    id,
-    messages: [{ role: 'user', content: 'Q', timestamp: time }],
-  }));
-  const root = oldFolder(t, { [path]: JSON.stringify({ conversations }) });
-  const { id, report } = await x.bring({ root });
-  assert.equal(report.chats?.leftOut, 0);
-  assert.equal((await x.list(id)).conversations?.count, 10);
-  await x.keepChats(id);
-  assert.equal(history(x).length, 10);
-});
-
 test('chats.branches: matching shorter answers does bounded work per branch', async (t) => {
   const x = await importStart(t);
   const size = 180;
@@ -476,36 +450,6 @@ test('chats.branches: a fresh answer uses the gap before a removed ordinal', asy
   writeFileSync(join(root, path), later);
   await bringAgain(x, { root });
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text = 'Midnight.'"), 0);
-});
-
-test('chats.branches: eleven untimed ids in a dated file fit beside an unresolved key', async (t) => {
-  const x = await importStart(t);
-  const removed = ordinal(x, 2);
-  await replay(x, 'och:' + removed, [removed]);
-  const conversations = Array.from({ length: 11 }, (_, id) => ({
-    id,
-    messages: [{ role: 'user', content: 'Q' }],
-  }));
-  const root = oldFolder(t, { 'sessions/2026-05-02.json': JSON.stringify({ conversations }) });
-  // Each pass exhaustively checks three families of keys for every opening.
-  const finish = (id: string): Promise<void> =>
-    until(
-      'the sparse import ends',
-      () => x.count("SELECT count(*) FROM imports WHERE id = ? AND state = 'reading'", id) === 0,
-      180_000,
-    );
-  const count = await x.d.phone.change('POST', '/imports', {
-    kind: 'folder',
-    input: { space: 'work', root },
-  });
-  const id = count['importId'];
-  assert.ok(typeof id === 'string');
-  await finish(id);
-  assert.equal((await x.list(id)).conversations?.count, 11);
-  const tap = await x.d.phone.change('POST', `/imports/${id}/keep`, { proposalIds: [], conversations: true });
-  assert.ok(typeof tap['importId'] === 'string');
-  await finish(tap['importId']);
-  assert.equal(history(x).length, 11);
 });
 
 test('chats.branches: an opening alone cannot claim a different ending past a protected prefix', async (t) => {

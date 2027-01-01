@@ -46,23 +46,31 @@ export interface About {
   /** The page takes the password of a new account. */
   makesAccount?: boolean;
 }
-const say = (kind: ControlKind, why: string): Pick<Control, 'class' | 'why'> => ({ class: kind, why });
+type Class = Pick<Control, 'class' | 'why' | 'orders'>;
+const say = (kind: ControlKind, why: string): Class => ({ class: kind, why });
+const orders = (what: NonNullable<Control['orders']>, why: string): Class => ({
+  ...say('order', why),
+  orders: what,
+});
 /** One spelling for the word on a control. */
 export const labelKey = (label: string): string => (plainWords(label) ?? [label]).join(' ').slice(0, 200);
 
-/** What a press does is known, or it is asked (rule 6). An order is never pressed by a bot. */
-export function classOf(c: FormFacts['controls'][number], o: About): Pick<Control, 'class' | 'why'> {
+/** What a press does is known, or it is asked (rule 6). One that orders or signs has a sheet of its own (R-711). */
+export function classOf(c: FormFacts['controls'][number], o: About): Class {
   const { name } = c;
-  if (c.class === 'order' || c.class === 'sign' || (c.class === 'password_change' && o.makesAccount !== true))
-    return say('order', 'it orders, pays, signs or changes a password');
+  if (c.class === 'password_change' && o.makesAccount !== true) return say('order', 'it changes a password');
+  if (c.class === 'sign') return orders('sign', 'it signs in the name of the owner');
+  if (c.class === 'order') return orders('purchase', 'it orders or pays');
   if (books(name))
     return o.obligation === 'none' && c.submits
       ? say('final', 'it books, and the page says that nothing is charged')
-      : say('order', 'it books, and nothing proves that it is free');
-  if (o.obligation === 'payment' && c.submits) return say('order', 'it sends a page that asks for money');
+      : orders('purchase', 'it books, and nothing proves that it is free');
   const told = Object.hasOwn(o.known, labelKey(name)) ? o.known[labelKey(name)] : undefined;
   const [isStep, isFinal] = [isStepWord(name), isFinalWord(name)];
   const follows = o.step !== null && o.step.at < o.step.of;
+  // Each page of a shop names the price. What only leads to the next one orders nothing yet.
+  if (o.obligation === 'payment' && c.submits && !(isStep && follows))
+    return orders('purchase', 'it sends a page that asks for money');
   // What the page says of its last step counts more than what was said of the button.
   if (o.step !== null && !follows && c.submits && (isStep || isFinal || told !== undefined))
     return say('final', 'it sends the last step');

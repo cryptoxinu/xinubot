@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { noteUpload } from '../../src/gateway/files.ts';
+import { addLines, addMeeting, readMeeting } from '../../src/meetings/rows.ts';
 import { digests } from '../../src/memory/tombstones.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { DAY_MS } from '../../src/retention/night.ts';
@@ -292,6 +293,40 @@ function inWorkspace(x: MemoryTest, run: string, files: Record<string, string>):
 }
 const runIn = (x: MemoryTest, thread: string): string =>
   x.store.readTx((r) => String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']));
+
+test('purge.meeting: copies of the transcript in files are offered even when the notes omit the words', async (t) => {
+  const x = await memoryStart(t);
+  const threadId = x.chat();
+  const id = 'mtg_01JZ0000000000000000000001';
+  x.tx((tx) => {
+    addMeeting(
+      tx,
+      {
+        id,
+        threadId,
+        deviceId: DEVICE,
+        bot: 'primary',
+        space: 'work',
+        title: 'Monday',
+        sound: 'both',
+        startedAt: 1,
+      },
+      1,
+    );
+    const meeting = readMeeting(tx, id);
+    assert.ok(meeting);
+    addLines(tx, meeting, [{ n: 1, at: 0, who: 'mac', text: SAID }], 2);
+  });
+  const at = inWorkspace(x, 'run_1', { 'copy.txt': HOLDS, 'other.txt': 'Leave this one.' });
+  const blob = stored(x, SAID);
+  const { places } = await x.port('purger').card([id], '');
+  const files = places.filter((p) => p.place === 'workspaces/' || p.place === 'blobs/');
+  assert.deepEqual(files.map((p) => p.place).sort(), ['blobs/', 'workspaces/']);
+  await purge(x, [id, ...files.map((p) => p.ref)]);
+  assert.equal(existsSync(at('copy.txt')), false);
+  assert.equal(existsSync(join(x.dir.blobs, blob)), false);
+  assert.equal(existsSync(at('other.txt')), true);
+});
 
 test('purge.long_files: a text of more than eight megabytes is searched to its end (ME-22)', async (t) => {
   const { x, message } = await told(t);

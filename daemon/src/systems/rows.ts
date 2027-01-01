@@ -1,9 +1,12 @@
 import type { Json, Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Given } from '../scheduler/rows.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
 import { type Entry, type Ledger, ONE, type Order, bookOf } from './book.ts';
-import type { BookPlan, Draft, System } from './manifest.ts';
+import { BOOK_STREAM } from './book-labels.ts';
+import { type BookPlan, type Draft, PACKAGES, type System } from './manifest.ts';
+import type { Reach } from './reach.ts';
 import type { KeptRow, Reason } from './result.ts';
 
 export interface SystemId {
@@ -11,8 +14,12 @@ export interface SystemId {
   slug: string;
 }
 export type State = 'on' | 'paused' | 'held' | 'stopped' | 'removed';
-/** By what right it runs. `inputs`: the addresses that stood on the sheet that the owner signed. */
-export type Right = { by: 'free' } | { by: 'signed'; keyId?: string; inputs: string[] };
+/**
+ * By what right it runs. `access`: full access, as long as it is on. `inputs` and `reach`: the addresses, and what else
+ * stood on the sheet that the owner signed.
+ */
+export type Right =
+  { by: 'free' } | { by: 'access' } | { by: 'signed'; keyId?: string; inputs: string[]; reach?: Reach };
 /** A row of `systems`. */
 export interface Stored extends SystemId {
   space: string;
@@ -142,6 +149,14 @@ export function newestVersion(r: Reader, { bot, slug }: SystemId): Version | nul
     .get([bot, slug]);
   return row === undefined ? null : versionOf(row);
 }
+/** The digests of the packages that any version stands on. */
+export const packagesNamed = (r: Reader): Set<string> =>
+  new Set(
+    r
+      .prepare(`SELECT DISTINCT json_extract(files, '$."${PACKAGES}"') AS pinned FROM system_versions`)
+      .all()
+      .flatMap(({ pinned }) => (typeof pinned === 'string' ? [sha256Hex(pinned)] : [])),
+  );
 export const versionsOf = (r: Reader, { bot, slug }: SystemId): Version[] =>
   r.prepare('SELECT * FROM system_versions WHERE bot = ? AND slug = ?').all([bot, slug]).map(versionOf);
 /**
@@ -184,6 +199,13 @@ export const runsWhere = (r: Reader, where: string, p: readonly SqlValue[], most
     .prepare(`SELECT * FROM system_runs WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ${most}`)
     .all(p)
     .map(runOf);
+
+/** What stands in any run of it that is kept. */
+export const labelsOfRuns = (r: Reader, { bot, slug }: SystemId): Labels[] =>
+  r
+    .prepare('SELECT DISTINCT labels FROM system_runs WHERE bot = ? AND slug = ?')
+    .all([bot, slug])
+    .map((x) => parsed(x['labels']) as unknown as Labels);
 
 const big = (v: SqlValue | undefined): bigint => BigInt(Number(v));
 /** The plans of the versions of a system, by their digests. */
@@ -298,7 +320,10 @@ export function putPosted(
 export function dropRows(t: Tx, { bot, slug }: SystemId): void {
   for (const table of ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'])
     t.prepare(`DELETE FROM ${table} WHERE bot = ? AND slug = ?`).run([bot, slug]);
-  t.prepare("DELETE FROM cursors WHERE account_id = ? OR (account_id GLOB ? AND stream = 'state')").run([
-    ...[`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`],
-  ]);
+  // With the labels of its books. The names of its keys stay until the helper has let go of them.
+  t.prepare(
+    `DELETE FROM cursors WHERE (account_id = ? AND stream NOT GLOB 'key:*')
+       OR (account_id GLOB ? AND stream IN ('state', 'state_labels'))
+       OR (account_id = ? AND stream GLOB '${BOOK_STREAM}*')`,
+  ).run([`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`, `aut:${bot}/sys-${slug}-`]);
 }

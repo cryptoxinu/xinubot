@@ -91,6 +91,9 @@ public final class Workspace {
   @ObservationIgnored var isAskingOwner = false
   /// Nil in a try-out, where nobody signs and nothing is done.
   public let lock: AppLock?
+  /// An owner can always inspect and stop an existing order. Signing waits for the joint review.
+  public let textOrders: TextOrders
+  public var textSigning: TextOrders? { textOrders.signingEnabled && !isTryOut ? textOrders : nil }
 
   /// The stage of a sign-in at a site that still waits for something of this device (`SiteSignIn.swift`).
   @ObservationIgnored var openSignIn: String?
@@ -209,6 +212,7 @@ public final class Workspace {
     alarms = platform.alarms
     self.clock = clock
     deviceId = identity.deviceId
+    textOrders = TextOrders(device: identity.deviceId)
     self.hasHost = hasHost
     approving =
       isTryOut ? .tryOut : Approving(platform.keys, identity.keys, isBarred: hasHost())
@@ -223,7 +227,8 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, tryOut: tryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      notes: platform.notes, files: isTryOut ? nil : platform.files, clock: clock,
+      notes: platform.notes, meetings: isTryOut ? nil : platform.meetings,
+      files: isTryOut ? nil : platform.files, clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked, onTryOutEnd: onTryOutEnd)
     nearMe = NearMe(
@@ -368,15 +373,32 @@ public final class Workspace {
     await engine.whenPlaceIsAsked { [weak nearMe] in await nearMe?.answer($0, at: $1) }
   }
 
+  /// What became of something that was put into the outbox.
+  enum Outcome: Sendable, Equatable {
+    /// The Mac has it.
+    case arrived
+    /// The Mac did not take it, or it is too late. It stays in the app, with the reason.
+    case refused
+    /// It is on this device and goes by itself.
+    case waits
+  }
+
   /// Whether the item was on the Mac, or refused there, before the limit.
   func sent(_ id: UUID, within limit: Duration) async -> Bool {
+    await outcome(of: id, within: limit) != .waits
+  }
+
+  func outcome(of id: UUID, within limit: Duration) async -> Outcome {
     let id = id.uuidString.lowercased()
-    let waiting = Task { [store] in
+    let waiting = Task { [store] () async -> Outcome in
       for await items in store.observeOutbox() {
-        let item = items.first { $0.id == id }
-        if item == nil || ![.queued, .sending].contains(item?.state) { return true }
+        switch items.first(where: { $0.id == id })?.state {
+        case .queued, .sending: continue
+        case nil, .accepted: return .arrived
+        case .refused, .expired, .held, .kept: return .refused
+        }
       }
-      return false
+      return .waits
     }
     let watch = Task { [clock] in
       try? await clock.sleep(for: limit)
@@ -911,6 +933,13 @@ public final class Workspace {
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }
 
+  /// What the owner said outside the app. The same id twice is one thing.
+  func keep(_ mutation: Mutation, as id: UUID) async throws {
+    guard try await !store.knows(op: id) else { return }
+    try await store.enqueue(mutation, id: id, at: now().millis)
+    Task { await engine.flush() }
+  }
+
   /// Into the field of another talk, in front of what is there. Only a tap on Send sends it.
   public func move(_ left: LeftOver, into thread: ThreadId) async throws {
     guard try await store.move(left, into: thread) else { return }
@@ -1156,6 +1185,12 @@ public final class Workspace {
     }
   }
 
+  func signText(_ order: TextWorkOrder, keepsLook: Bool, ifStill asked: StillAsked) async throws
+    -> SignedTextWork
+  {
+    try await signing(ifStill: asked, keepsLook: keepsLook) { try await $0.signText(order) }
+  }
+
   private func asking<T>(_ work: () async throws -> T) async throws -> T {
     isAskingOwner = true
     defer { isAskingOwner = false }
@@ -1394,6 +1429,9 @@ public final class Workspace {
             stillHeld = nil
           }
         }
+        if case .automation(let routine) = asked, allCount {
+          textSigning?.approved(routine.items)
+        }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
     return allCount
@@ -1487,6 +1525,7 @@ public final class Workspace {
     case .houseChoice(let thing): ("POST /house/parts/\(thing.part)/choice", [:])
     case .houseCamera(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
     case .houseCameraSound(let camera): ("POST /house/parts/\(camera.part)/camera", [:])
+    case .houseNetwork: ("POST /house/network", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .codeSource(let source): ("POST /accounts/\(source.account)/code-source", [:])
     case .linkRelay: ("PUT /link/relay", [:])
@@ -1532,6 +1571,8 @@ public final class Workspace {
     case .restart: ("POST /host/restart/prepare", [:])
     case .hostedNotice: ("POST /installation/notice", [:])
     case .retire: ("POST /installation/retire", [:])
+    case .restore(let copy):
+      (copy.step == .place ? "POST /restore/staging/place" : "POST /restore/staging", [:])
     }
   }
 

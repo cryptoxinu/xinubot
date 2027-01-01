@@ -95,21 +95,32 @@ const LEFT_OUT = new Set(['bin', 'cli.js', 'index.d.ts', 'types', 'lib/vite', 'l
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
 
-const LANE = '.github/workflows/lane.yml';
-/** A trial on GitHub's machines is a commit with a workflow of its own, and keeps the real one here meanwhile. */
-const KEPT_LANE = '.lane-own.yml';
+/** A trial on GitHub's machines is a commit with workflows of its own, and keeps the real ones here meanwhile. */
+const KEPT = [
+  ['.github/workflows/lane.yml', '.lane-own.yml'],
+  ['.github/workflows/pushed.yml', '.pushed-own.yml'],
+] as const;
+/** What only the trial reads. It takes this away with them. */
+const OF_THE_TRIAL = '.lane-scan.mjs';
 
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
 export function commitAt(root: string): string {
   try {
     const git = (...args: string[]) =>
       execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    // That the trial has put the real workflow back is no change of ours: this very move and nothing beside it.
-    const isPutBack = (): boolean =>
-      git('ls-files', '--others', '--exclude-standard') === '' &&
-      git('diff', '--name-only', 'HEAD') === `${LANE}\n${KEPT_LANE}` &&
-      !existsSync(join(root, KEPT_LANE)) &&
-      git('hash-object', LANE) === git('rev-parse', `HEAD:${KEPT_LANE}`);
+    // That the trial has put the real workflows back is no change of ours: this very move and nothing beside it.
+    const isPutBack = (): boolean => {
+      const own = git('ls-tree', '--name-only', 'HEAD', '--', OF_THE_TRIAL, ...KEPT.map(([, kept]) => kept));
+      const away = own.split('\n').filter(Boolean);
+      const back = KEPT.filter(([, kept]) => away.includes(kept));
+      return (
+        back.length > 0 &&
+        git('ls-files', '--others', '--exclude-standard') === '' &&
+        git('diff', '--name-only', 'HEAD') === [...back.map(([real]) => real), ...away].sort().join('\n') &&
+        !away.some((path) => existsSync(join(root, path))) &&
+        back.every(([real, kept]) => git('hash-object', real) === git('rev-parse', `HEAD:${kept}`))
+      );
+    };
     return git('status', '--porcelain') === '' || isPutBack() ? git('rev-parse', 'HEAD') : 'uncommitted';
   } catch {
     return 'uncommitted';

@@ -15,6 +15,7 @@ import {
   endOfHold,
   claimsAgain,
   hasAsked,
+  isBudgetWait,
   hold,
   isOverdue,
   limitReason,
@@ -214,8 +215,8 @@ export class Workers {
         until: waiting.waitUntil ?? null,
       };
       // The wait for a sign-in that the owner uses is the plan's own, also of a run in legs (R-637).
-      const isLong = waiting.leg !== undefined && !isPlanWait(wait.ref);
-      if (wait.needs === 'limit' && (isLong || wait.ref === PROVIDER)) {
+      const isLong = waiting.leg !== undefined && isBudgetWait(wait);
+      if (isLong || (wait.needs === 'limit' && wait.ref === PROVIDER)) {
         const became = endOfHold(e, t, waiting, wait);
         if (became === null) return null;
         if ('end' in became) {
@@ -233,7 +234,9 @@ export class Workers {
         endRun(e, t, waiting, { state: 'out_of_budget', reason: this.#limitName(t, waiting) });
         return null;
       }
-      if (isPlanWait(wait.ref) && isReplaced(t, waiting))
+      // What an automation began without a firing has no other look at whether its order still stands.
+      const isTrial = waiting.automation !== undefined && waiting.occurrenceId === undefined;
+      if ((isPlanWait(wait.ref) || isTrial) && isReplaced(t, waiting))
         return { stopped: cancelTree(e, t, waiting, 'outdated') };
       const lane = this.#laneOn(t, waiting, wait, by);
       if (lane === 'stop') {
@@ -261,8 +264,8 @@ export class Workers {
     const e = this.#e;
     e.store.tx((t) => {
       const waiting = readRun(t, runId);
-      if (waiting.state === 'needs_owner' && !isPlanWait(waiting.waitRef) && !isPaused(t))
-        lookAgain(e, t, waiting);
+      const wait = { needs: waiting.needs ?? 'question', ref: waiting.waitRef ?? '' };
+      if (waiting.state === 'needs_owner' && isBudgetWait(wait) && !isPaused(t)) lookAgain(e, t, waiting);
     });
   }
 
@@ -459,7 +462,7 @@ export class Workers {
       // A firing that never got further than its first leg ends as every firing does, and its automation hears of that.
       if (outcome.state === 'out_of_budget' && (run.attended || legOf(run) > 1) && !isRoutine)
         return this.#hold(t, h, run, { ref: 'budget', until: null });
-      if (outcome.state === 'needs_owner' && outcome.needs === 'limit' && !isPlanWait(outcome.ref)) {
+      if (outcome.state === 'needs_owner' && isBudgetWait(outcome)) {
         const over = endOfFiring(e, t, run, outcome.ref);
         if (over !== null) {
           endRun(e, t, run, over);

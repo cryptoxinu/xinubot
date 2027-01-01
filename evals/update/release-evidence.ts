@@ -30,7 +30,7 @@ import { scanText } from '../../tools/src/leaks.ts';
 import { isMain } from '../../tools/src/lib.ts';
 import { type ResolvedPackage, checkLicences } from '../../tools/src/licences.ts';
 import { ENVIRONMENTS, RULESETS, holds } from '../../tools/src/owner-setup/github.ts';
-import { checkAudit, checkRelay } from '../../tools/src/vulns.ts';
+import { checkAudit, checkMakers } from '../../tools/src/vulns.ts';
 import { checkWorkflow, parsed } from '../../tools/src/workflows.ts';
 import {
   APPS,
@@ -311,7 +311,7 @@ function dependencies(c: Case, id: string): void {
 }
 
 const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical'] as const;
-/** { audit, relay }: what `pnpm audit --prod --json` printed, and the list of advisories of the relay's maker. */
+/** { audit, makers }: what `pnpm audit --prod --json` printed, and the notices of the makers of the relay and the library. */
 function faults(c: Case, id: string): void {
   const record = c.record(id);
   const audit = fieldsOf(record['audit']);
@@ -322,10 +322,12 @@ function faults(c: Case, id: string): void {
     if (listOf(advisory['findings']).length === 0) throw new Unproven('an advisory names no version');
   }
   const [known, day] = [c.tree.faultExceptions(), dayOf(c.now)];
-  const relay = JSON.stringify(listOf(record['relay']));
+  const makers = fieldsOf(record['makers']);
+  const said = (name: string): string => JSON.stringify(listOf(makers[name]));
+  const given = { iroh: said('iroh'), noq: said('noq'), 'iroh-ffi': said('iroh-ffi') };
   const found = [
     ...checkAudit(JSON.stringify(audit), known, day),
-    ...checkRelay(relay, c.tree.relay(), known, day),
+    ...checkMakers(given, c.tree.makers(), known, day),
   ];
   if (found[0] !== undefined) throw new Refused(`${found[0].file} has a known fault of high severity`);
 }

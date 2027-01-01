@@ -17,6 +17,9 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_cameras:
     'only once the owner has switched on the picture of a camera, which no driver that ships has',
   house_presence: 'only once a phone of the owner says whether it is at home',
+  house_homes: 'only once a further Mac stands in another house of the owner',
+  house_whereabouts: 'only once a phone of the owner says in which of them it is',
+  house_waiting: 'only while such a Mac is away and the owner has asked something of it',
   house_habits: 'only once the owner has done the same by hand on three days in a row',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',
@@ -27,6 +30,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   owner_pin: 'only once the owner has set a PIN, which no kept installation has',
   noted_tries: 'only once somebody tried, and with the switch of the marks on',
   standing_orders: 'only once the owner has ordered a routine that sends something, in their open app',
+  text_orders: 'only once the owner has ordered a text in their open app, which is switched off',
   blocked_ways: 'only once the owner has blocked an address',
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',
@@ -52,6 +56,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   way_presses: 'only once the owner has pressed Undo or taken over, and it is one more line about that act',
   way_past: 'only once the owner has asked for the look at their past mail',
   vault_uses: 'only once a bot has used something of the vault, which is switched off',
+  purchases: 'only once a bot has paid with a card of the vault, which is switched off',
   vault_asks: 'only until that device is let into the vault',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

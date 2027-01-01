@@ -42,7 +42,7 @@ public struct RoomsPage: View {
       TitlePill("Rooms")
     } trailing: {
       RoundButton("Add a device", "plus", id: "rooms.add") { model.isAdding = true }
-      if home != nil || model.hasDevices || !model.connected.isEmpty {
+      if home != nil || model.hasDevices || !model.connected.isEmpty || model.homeMark != nil {
         Menu {
           if home != nil {
             Button("When I am home", systemImage: "house") { model.showsHome = true }
@@ -51,6 +51,12 @@ public struct RoomsPage: View {
             Button("Rooms and scenes", systemImage: "square.split.2x2") {
               model.arranging.isOpen = true
             }
+          }
+          if let mark = model.homeMark {
+            Button("Forget this network", systemImage: "wifi.slash", role: .destructive) {
+              model.forgetHome(mark)
+            }
+            .disabled(model.isSayingHome).accessibilityIdentifier("rooms.forgetNetwork")
           }
           if !model.connected.isEmpty {
             Button("What is connected", systemImage: "wifi.router") { model.showsConnected = true }
@@ -109,6 +115,17 @@ struct RoomsList: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Self.words).padding(.top, Space.l)
       .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
+    if let network = model.network, network.asks == .changed {
+      HomeQuestion(model: model, network: network)
+        .padding(.horizontal, Compat.isPhone ? Space.l : Self.words).padding(.top, Space.l)
+    } else if let network = model.network, network.asks == .no {
+      HomeAfterAll(model: model, network: network)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if model.network == nil, let problem = model.homeProblem {
+      Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
     if let part = model.unconfirmed {
       CheckAgain(model: model, part: part)
         .padding(.horizontal, Self.words).padding(.top, Space.m)
@@ -120,7 +137,11 @@ struct RoomsList: View {
     if model.hasDevices {
       SceneRow(arranging: model.arranging)
         .padding(.horizontal, Self.words).padding(.top, Space.m)
-      if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
+      rooms(in: nil)
+      ForEach(model.elsewhere, id: \.id) { home in
+        head(home)
+        rooms(in: home.id)
+      }
       Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
         .frame(maxWidth: .infinity).padding(.top, Space.xl)
         .accessibilityIdentifier("rooms.count")
@@ -135,6 +156,26 @@ struct RoomsList: View {
   /// Words begin a little inside the tiles on the phone, and at their edge in the window.
   private static var words: CGFloat { Compat.isPhone ? Space.page : Size.House.side }
 
+  @ViewBuilder private func rooms(in home: DeviceId?) -> some View {
+    let rooms = model.rooms(in: home)
+    if Compat.isPhone { ForEach(rooms) { room($0) } } else if !rooms.isEmpty { wide(rooms) }
+  }
+
+  /// The name of a house elsewhere, and how it is there.
+  private func head(_ home: HouseElsewhere) -> some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Text(verbatim: home.name).font(Letters.heading).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.house.\(home.name)")
+      Text(verbatim: model.sentence(of: home)).font(Letters.second).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("rooms.house.line")
+      if let part = model.sum(of: home)?.unknown.first {
+        CheckAgain(model: model, part: part).padding(.top, Space.s)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.horizontal, Self.words).padding(.top, Space.xxl)
+  }
+
   @ViewBuilder private func room(_ room: RoomsModel.Room) -> some View {
     head(room).padding(.horizontal, Size.House.side)
     TileGrid(
@@ -145,11 +186,11 @@ struct RoomsList: View {
     .padding(.horizontal, Size.House.side)
   }
 
-  private var wide: some View {
+  private func wide(_ rooms: [RoomsModel.Room]) -> some View {
     RoomGrid(
       across: Size.House.across, least: Size.House.leastTile, spacing: Size.House.gap
     ) {
-      ForEach(model.rooms) { room in
+      ForEach(rooms) { room in
         head(room).headOfRoom()
         tiles(room)
       }

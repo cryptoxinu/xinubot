@@ -118,5 +118,13 @@ export function sharedRule({ a }: Case): 'store.shared' | 'store.unknown' | null
   return a.store?.access === 'shared' ? 'store.shared' : 'store.unknown';
 }
 
+/**
+ * It has a Mac of the owner listen to the room. That stays in here and is no small thing all the same: whoever is there is
+ * written down, and macOS asks for the microphone only once (R-680). To end it takes nothing from anybody.
+ */
+export const listens = ({ tool, operation }: Pick<Call, 'tool' | 'operation'>): boolean =>
+  tool === 'meeting' && operation === 'start';
+
 /** It reaches somebody or changes something outside, and is not one of the owner's own small things (R-155). */
-export const hasWeight = (c: Case): boolean => c.external && c.a.effect !== 'read' && freeRule(c) === null;
+export const hasWeight = (c: Case): boolean =>
+  listens(c.a) || (c.external && c.a.effect !== 'read' && freeRule(c) === null);

@@ -37,6 +37,8 @@ const TELEGRAM =
   'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
 const TEXTS = 'Search and read your texts in Messages on the Mac on which Xinu Bot lives';
 const NOTES = "Search and read the notes in Apple's Notes on the Mac you connected";
+const MEETINGS =
+  'Take notes of a meeting on your Mac when you ask, with a sign in its menu bar for as long as it listens, read what was said, and keep a summary of it';
 const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
@@ -46,6 +48,8 @@ const PEOPLE =
 const FIND =
   'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
 const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
+const MAIL_TRASH =
+  'Move mail of yours to the Trash of its mailbox, up to 100 a day with what goes to the Trash elsewhere. Undo puts it back until your mail service empties the Trash';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const WIKI = 'Read the wiki that it keeps of your people, matters and subjects, and where each line is from';
 const WIKI_ORDERS =
@@ -54,13 +58,23 @@ const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
+const OWN_MAC_ACTS =
+  'Sending, paying, deleting for good, signing in or agreeing to something in a program of its own Mac, and using Terminal, System Settings or its passwords there. Everything else there it does without asking';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
-const OWN_MAC =
+const OWN_MAC_HANDS =
+  'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
+const OWN_MAC_WORK =
   'Work in its own Mac, which holds nothing of yours: run programs, build things, try out what others wrote and start Codex on your plan while you are there';
+const OTHER_MAC =
+  'Work in the one program, the screen or the folder of another Mac of yours that you have lent it for that work';
+const OTHER_MAC_ACTS =
+  'Using another Mac of yours: one sheet for each work, and then again whatever sends, pays, deletes for good, signs in or agrees to something there';
 const ANSWERING =
   'Put one sheet before you to answer one conversation for you until it is done, tell you of it, and stop. Nothing is answered without your signature on it';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_LOOK =
+  'Look through a camera whose picture you have switched on, when you ask for it or a routine of yours names it';
 const HOME_RULE =
   'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
 const HOME_PLACE =
@@ -177,6 +191,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'browse.picture': BROWSE,
   'browse.save': BROWSE,
   'browse.close': BROWSE,
+  'browse.sites': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'health.read': NUMBERS,
@@ -197,6 +212,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'notes.folders': NOTES,
   'notes.choose': 'Ask you to sign which folders in Notes your bots may read',
   'notes.hand_over': 'Hand you a text that you save in Notes yourself',
+  'meetings.list': MEETINGS,
+  'meetings.read': MEETINGS,
+  'meetings.start': MEETINGS,
+  'meetings.stop': MEETINGS,
+  'meetings.write_up': MEETINGS,
   'slack.channels': SLACK,
   'slack.history': SLACK,
   'slack.thread': SLACK,
@@ -212,10 +232,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'contacts.same': PEOPLE,
   'mail.label': MAIL_ORDER,
   'mail.archive': MAIL_ORDER,
+  'mail.trash': MAIL_TRASH,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.picture': BOTS,
   'bots.export': BOTS,
+  'bots.take_task': BOTS,
   'bots.bring_over':
     'Turn the text of an old bot that you put into the chat into a draft, which makes no bot by itself',
   'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
@@ -234,6 +256,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'vault.catch':
     'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
   'vault.find': 'See the names of what is in your vault, never a value',
+  'vault.show': 'Put a line in the chat that opens something in your vault on your own device',
   'connections.state': CONNECTIONS,
   'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
@@ -260,9 +283,22 @@ const ROWS: Readonly<Record<string, string>> = {
   'errands.listen': 'Read what a support desk answers in a chat that you signed for',
   'calls.propose': CALLS,
   'calls.status': CALLS,
+  'computer.see': OWN_MAC_HANDS,
+  'computer.programs': OWN_MAC_HANDS,
+  'computer.files': OWN_MAC_HANDS,
+  'computer.stop': OWN_MAC_HANDS,
   ...Object.fromEntries(
-    ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [`ownmac.${x}`, OWN_MAC]),
+    ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [
+      `ownmac.${x}`,
+      OWN_MAC_WORK,
+    ]),
   ),
+  'other_mac.macs': OTHER_MAC,
+  'other_mac.see': OTHER_MAC,
+  'other_mac.programs': OTHER_MAC,
+  'other_mac.run': OTHER_MAC,
+  'other_mac.job': OTHER_MAC,
+  'other_mac.stop': OTHER_MAC,
   'answers.start': ANSWERING,
   'answers.status': ANSWERING,
   'answers.stop': ANSWERING,
@@ -272,6 +308,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,
+  'house.look': HOME_LOOK,
   'house.name': HOME,
   'house.room': HOME,
   'house.group': HOME,
@@ -312,6 +349,8 @@ const NEVER: Readonly<Record<string, string>> = {
     'Using a login, card or paper in your vault that is set to "Ask me". One that is set to "Never" stays closed',
   'vault.use':
     'Sending something out of your vault to a service, a person or a command. Each item has its own choice',
+  'vault.read': 'Letting an AI model read something in your vault. Each item has its own choice',
+  'buy.checkout': 'Paying with a card in your vault. Each card has its own choice and its own limits',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
   files: 'Opening a Mac folder you have not chosen and signed for this space',
@@ -335,6 +374,12 @@ const NEVER: Readonly<Record<string, string>> = {
   'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
   'browser.act': `Pressing and filling in on websites, except for ${LOOKING_UP}`,
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
+  'sign_in.sign_out': 'Ending a login of yours at a website',
+  'computer.open': OWN_MAC_ACTS,
+  'computer.act': OWN_MAC_ACTS,
+  'other_mac.lend': OTHER_MAC_ACTS,
+  'other_mac.open': OTHER_MAC_ACTS,
+  'other_mac.act': OTHER_MAC_ACTS,
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
@@ -350,7 +395,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.enable': PLANNING,
   'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
-  'mail.leave_list': 'Asking a mailing list to take you off',
+  'mail.leave_list': 'Asking a mailing list to take you off, where you did not order it',
   'slack.react': 'Putting a reaction on a Slack message in your name',
   'slack.delete_own': 'Taking back something you wrote in Slack',
   'x.delete_own': 'Deleting a post of yours on X',

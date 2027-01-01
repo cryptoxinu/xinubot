@@ -2,9 +2,10 @@ import type { Labels } from '@xinu/proto';
 import { OLD_SOURCE, isSourceOf } from '../../connections/registry.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
+import { holdsLabels } from '../../systems/book-labels.ts';
 import { HEALTH } from '../../tools/labels.ts';
 import type { Reader } from '../types.ts';
-import { type Digest, type RowPlace, refsWhere } from './rows.ts';
+import { type Digest, type RowPlace, leavesNone, refsWhere } from './rows.ts';
 
 /**
  * What came from a source of the owner's, by its name: an account, or the numbers of Apple Health. A purge of the source
@@ -17,6 +18,12 @@ const isNamed = (labels: string): string =>
   WHERE substr(s.value, 1, length(a.value)) = a.value
     OR substr(s.value, 1, length(a.value) + ${String(OLD_SOURCE.length)}) = '${OLD_SOURCE}' || a.value)`;
 const NAMES = isNamed('x.labels');
+/**
+ * What the step of a system has saved has its labels in a row beside it, and they only ever grow: a step that saved later, and
+ * was given this one's, names the source too. A book on paper has its own, of the runs that wrote in it. The state and the book
+ * go with them (`goes`). Nothing else that stands in a position is read, as not all of it is JSON.
+ */
+const KEPT_FROM = isNamed(`iif(${holdsLabels('x')}, x.position -> '$.labels', '{}')`);
 /** What the owner wrote down themselves stays theirs. */
 const NOT_THEIRS = `${NAMES} AND x.origin <> 'owner'`;
 /** Runs in which a model had something from there before it, also those whose steps a night has taken since. */
@@ -42,7 +49,8 @@ export const CAME: Readonly<Record<string, string>> = {
     AND NOT ${isNamed('h.labels')}))`,
   // What was said there of somebody's try.
   owner_attempts: `x.id IN (SELECT attempt_id FROM noted_tries WHERE account_id IN (SELECT value FROM json_each(?1)))`,
-  ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
+  ...{ telegram_messages: of('account_id'), contacts_sent: of('account_id') },
+  cursors: `(${of('account_id')} OR ${KEPT_FROM})`,
   ...{ contact_times: of('account_id'), extracted_items: of('account_id') },
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
@@ -51,6 +59,7 @@ export const CAME: Readonly<Record<string, string>> = {
   finds: `(${NAMES} OR ${of('account_id')})`,
   // The address of a request can hold what the run had read there.
   vault_uses: `(${of('account_id')} OR x.run_id IN ${READ})`,
+  purchases: `(${of('account_id')} OR x.run_id IN ${READ})`,
   // Its lines and what it proves go with the form.
   errands: NAMES,
   calls: NAMES,
@@ -71,6 +80,7 @@ export const CAME: Readonly<Record<string, string>> = {
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   // The order that a routine acts by. Without the account it can do nothing.
+  text_orders: of('account'),
   standing_orders: of('account'),
   house_devices: of('account_id'),
   // As the maker calls it, also when a thing of another one stands in it by now.
@@ -122,16 +132,17 @@ export function letGoOfThreads(t: Tx, accounts: readonly string[]): void {
   }
 }
 
-/** The rows that came from these, by the refs of a purge. */
+/** The rows that came from these, by the refs of a purge. `isNew`: none of them is one that a purge has taken before. */
 export const rowsFrom = (
   r: Reader,
   sources: readonly string[],
   o: { places: readonly RowPlace[]; digest: Digest },
-): { table: string; refs: string[] }[] => {
+): { table: string; refs: string[]; isNew: boolean }[] => {
   const ids = JSON.stringify(sources);
   return o.places.flatMap((p) => {
     const where = CAME[p.table];
-    return where === undefined ? [] : [{ table: p.table, refs: refsWhere(r, p, where, ids, o.digest) }];
+    if (where === undefined) return [];
+    return [{ table: p.table, refs: refsWhere(r, p, where, ids, o.digest), isNew: leavesNone(p) }];
   });
 };
 /** The files that came from these alone. */

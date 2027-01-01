@@ -8,6 +8,8 @@ struct RestoreStatus: Decodable, Equatable {
 
 public struct RestoreReport: Decodable, Sendable, Equatable {
   let kind: String
+  /// The name of the backup.
+  let set: String?
   let setAt: Int
   let epoch: Int
   let ledgerCopy: String
@@ -110,7 +112,7 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
     if !isWayBack {
       add(
         "pencil",
-        "What you changed by hand in the files of your bots, and had not said yes to yet, is not in a backup."
+        "What you changed by hand in the files of your bots, or put there, may not be in a backup until you have said yes to it."
       )
     }
     return lines

@@ -34,6 +34,8 @@ public enum LinkWay: Sendable, Equatable { case direct, own, free, none }
 
 /// A way to the host that can take one relay or another.
 public protocol RelayedTransport: Transport {
+  /// The paired daemon's signing key for checks made on a candidate connection.
+  func pinDaemon(_ publicKey: String)
   var way: LinkWay { get }
   /// The present one, then each change.
   var wayChanges: AsyncStream<LinkWay> { get }
@@ -41,4 +43,12 @@ public protocol RelayedTransport: Transport {
   func follow(_ plan: LinkPlan)
   /// Another way to the same host by this plan. It shares nothing with this one, and whoever asked for it closes it.
   func apart(_ plan: LinkPlan) -> any Transport
+}
+
+/// A fresh signed greeting on one candidate stream, without dialling the transport again.
+public func checkLinkGreeting(
+  pinned: String?, send: (WireRequest) async throws -> WireAnswer
+) async throws {
+  let answer = try await Daemon.greeting(send)
+  if let pinned, answer.daemonPub != pinned { throw DaemonError.notVerified }
 }

@@ -12,7 +12,10 @@ import {
   onPolicyChange,
   onPolicyConfirm,
   registerFacts,
+  registerFloor,
   registerSubjectRule,
+  signature,
+  siteOfDevice,
   siteOfLookup,
 } from '../policy/index.ts';
 import { Registry } from '../registry.ts';
@@ -116,6 +119,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
         browserTool({
           ...{ browser: made, store, addresses: () => h.port('addressRecord') },
           citations: () => h.optional('citations'),
+          deviceAt: (url, isNamed) => h.port('egressProxy').deviceAt(url, isNamed),
           ...{ workspace: () => h.port('workspace'), guard: () => h.port('pathGuard') },
         }),
         signInTool({
@@ -128,7 +132,14 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       registerFacts(BROWSER_TOOL, 'open', ['address']);
       registerFacts(BROWSER_TOOL, '*', []);
       registerSubjectRule(BROWSER_TOOL, 'act', null, siteOfLookup);
+      registerSubjectRule(BROWSER_TOOL, 'open', null, siteOfDevice);
       registerFacts(SIGN_IN_TOOL, '*', []);
+      registerFloor(SIGN_IN_TOOL, 'sign_in', null, ({ target }) =>
+        target['isNew'] === true ? [signature('new_site')] : [],
+      );
+      registerFloor(SIGN_IN_TOOL, 'sign_out', null, ({ target }) =>
+        target['ends'] === true ? [signature('ends_login')] : [],
+      );
       registerLinks(BROWSER_TOOL, outlineLinks);
 
       const refuse = (runId: string, account: string, query: string, reason: string): void =>

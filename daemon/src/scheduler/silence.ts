@@ -6,7 +6,7 @@ import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Run } from '../engine/types.ts';
 import { forRun } from '../policy/mandates/audience.ts';
 import { everydayOf, readMandate } from '../policy/mandates/rows.ts';
-import { isFromOwner } from '../policy/steps.ts';
+import { doubtOf, isBegunByOwner } from '../policy/steps.ts';
 import type { Tx } from '../store/index.ts';
 import { findAutomation } from './rows.ts';
 
@@ -36,9 +36,12 @@ function limitOf(r: Reader, run: Run): number {
   return Math.min(SILENCE_MS, ...sheets.flatMap((m) => (m === null ? [] : [m.awayDays * DAY_MS])));
 }
 
-/** Whether the owner's own order stands behind it: a message of theirs, or a routine that they have put in force. */
+/**
+ * Whether the owner's own order stands behind it: a message of theirs that began it, or a routine that they have put in
+ * force. A word that only joined work which began by itself orders none of it.
+ */
 function isOrdered(r: Reader, root: Run): boolean {
-  if (root.automation === undefined) return isFromOwner(r, root);
+  if (root.automation === undefined) return isBegunByOwner(r, root) && doubtOf(r, root) === null;
   const by = findAutomation(r, { bot: root.bot, slug: root.automation })?.authority?.by;
   return by === 'signed' || by === 'full_access';
 }

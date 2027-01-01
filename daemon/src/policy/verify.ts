@@ -18,8 +18,9 @@ import { checkSigned } from './keys.ts';
 import { isOver } from './mandates/rows.ts';
 import { readPayload } from './payload.ts';
 import { readsStore } from './free-list.ts';
+import { serverToolsRule } from './registries.ts';
 import { checkSeries, useMember } from './series.ts';
-import { blockOf } from './steps.ts';
+import { blockOf, onSheet } from './steps.ts';
 import { UNKNOWN_STORE, isWider } from './store-access.ts';
 import { record, traceOf } from './trace.ts';
 import {
@@ -96,7 +97,8 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
     throw new XinuError('stale_policy', 'nothing allows this action');
 
   // Under the policy no grant may help now, and under a grant only that one.
-  const judged = judge(c, { dataRoot: o.dataRoot, grant });
+  const sheet = onSheet(a.decision);
+  const judged = judge(c, { dataRoot: o.dataRoot, grant, ...(sheet.length === 0 ? {} : { sheet }) });
   const { decision } = judged;
   if (copies.some((x) => x.rule === 'dup.unresolved')) throw duplicate(o, c, judged);
   if (decision.answer !== 'allow') throw new StricterAnswer(decision, traceOf(o, c, judged));
@@ -139,12 +141,12 @@ function byApproval(
   const despite = new Set(body.despite ?? []);
   const { c, dataRoot } = o;
   if (!o.copies.every((x) => despite.has(x.id)))
-    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined }));
+    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) }));
 
-  mustNotBeBlocked(o, c);
+  mustNotBeBlocked(o, c, onSheet(a.decision));
   // The owner signed for a place that others could not read, or not these others (R-269), and for these people.
   if (o.isForOthers || isWider(a.facts.store, c.a.store)) {
-    const judged = judge(c, { dataRoot, grant: undefined });
+    const judged = judge(c, { dataRoot, grant: undefined, sheet: onSheet(a.decision) });
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
   }
   if (isSeries) useMember(t, a.id, o.now);
@@ -166,8 +168,8 @@ function byAnswer(
   if (o.isForOthers || isWider(a.facts.store, c.a.store) || !isEnoughSaid(judged.decision, c.a))
     throw new StricterAnswer(askedStill(judged.decision), traceOf(o, c, judged));
 }
-function mustNotBeBlocked(o: VerifyParts, c: Case): void {
-  const block = blockOf(c, { dataRoot: o.dataRoot, signed: true });
+function mustNotBeBlocked(o: VerifyParts, c: Case, sheet: ReturnType<typeof onSheet> = []): void {
+  const block = blockOf(c, { dataRoot: o.dataRoot, signed: true, sheet });
   if (block === null) return;
   const blocked = blockedBy(block);
   throw new RefusedNow(
@@ -210,6 +212,21 @@ function use(t: Tx, sql: string, p: (string | number)[]): void {
     throw new XinuError('superseded', 'the authority was used up meanwhile');
 }
 
+/**
+ * What is known now of a tool that may move money counts, and not what was written down before: an action can be older than
+ * the list that names it (SEC-194). Without the sheet for a payment it is blocked then.
+ */
+function moneyNow(
+  r: Reader,
+  { tool, facts }: Pick<Action, 'tool' | 'facts'>,
+): Partial<Pick<ProposedAction, 'effect' | 'reach' | 'risks'>> {
+  if (serverToolsRule()?.movesMoney(r, tool) !== true) return {};
+  return {
+    ...{ effect: 'external_effect', reach: 'money' },
+    risks: [...new Set([...facts.risks, 'purchase' as const])],
+  };
+}
+
 /** The stored action as a case of this moment: its labels are those of then and those of its threads or draft now. */
 export function judgedAgain(
   t: Tx,
@@ -224,6 +241,7 @@ export function judgedAgain(
     ...{ runId: a.runId, stepId: a.stepId, actionId: a.id, tool: a.tool, operation: a.operation },
     ...{ effect: a.facts.effect ?? 'external_effect', target: a.target, account: a.account ?? null },
     ...{ machine: a.machine, payload },
+    ...moneyNow(t, a),
     ...(a.intentId === undefined ? {} : { intentId: a.intentId }),
   };
   return caseOf(t, p, now, labels, sendIdOf(a));

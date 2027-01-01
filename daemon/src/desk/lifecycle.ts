@@ -64,6 +64,7 @@ export interface MacParts {
   /** Persist Shut Down before talking to the guest, including when the guest is already gone. */
   onShutdown?(): void;
   onDemand?(runId?: string): void;
+  control?(): 'owner' | 'returning' | null;
 }
 
 export interface Refusal {
@@ -132,9 +133,14 @@ const isUnknown = (e: unknown): boolean =>
  */
 export class MacLife {
   #copyNext = false;
+  /** A start during the shutdown for a copy joins the replacement, never the retiring guest. */
+  #copyShutdown: PromiseWithResolvers<void> | null = null;
   #shutdowns = 0;
   get shutdowns(): number {
     return this.#shutdowns;
+  }
+  get control(): 'owner' | 'returning' | null {
+    return this.#p.control?.() ?? null;
   }
   wanted(runId?: string): void {
     this.#p.onDemand?.(runId);
@@ -316,7 +322,21 @@ export class MacLife {
    * For a lease of a run and for the owner's tap. It answers at once; `state` says how far it is. `copyFirst`: code of
    * strangers is about to run, so one that is off is copied before it begins (L60, rule 52).
    */
-  start(space: string, copyFirst = false): Promise<StartAnswer> {
+  start(
+    space: string,
+    copyFirst = false,
+    waiting?: { signal?: AbortSignal; progress?(line: string): void },
+  ): Promise<StartAnswer> {
+    if (this.#copyShutdown !== null) {
+      const { promise } = this.#copyShutdown;
+      const cut = this.#cuts;
+      waiting?.progress?.("Waiting for the copy of the bot's Mac");
+      return promise.then(() => {
+        if (this.#cuts !== cut) return this.#cutBy;
+        if (waiting?.signal?.aborted) return refuse('superseded', 'the request ended');
+        return this.start(space, copyFirst, waiting);
+      });
+    }
     const now = this.#now;
     if (now !== null && !isStill(now)) {
       if (now.leaves !== null || (now.state !== 'starting' && now.state !== 'awake'))
@@ -441,8 +461,12 @@ export class MacLife {
   /** It is shut down in order, and whoever keeps it ready starts it again. */
   async restart(copyFirst = false): Promise<void> {
     // Always Ready can be the first caller of start after this guest ends.
-    if (copyFirst) this.#copyNext = true;
+    if (copyFirst && this.#copyShutdown !== null) return this.#copyShutdown.promise;
     this.#cut(GOING);
+    if (copyFirst) {
+      this.#copyNext = true;
+      if (this.#now !== null) this.#copyShutdown = Promise.withResolvers<void>();
+    }
     if (this.#now !== null) await this.#shutDown(this.#now, false);
   }
 
@@ -873,6 +897,7 @@ export class MacLife {
   #over(of: Attempt): void {
     const { state } = of;
     this.#now = null;
+    this.#releaseStarts();
     this.#tellState();
     of.limit?.cancel();
     of.look?.cancel();
@@ -889,7 +914,13 @@ export class MacLife {
     keeper?.ended(of.isFault || state !== 'stopping');
   }
 
+  #releaseStarts(): void {
+    this.#copyShutdown?.resolve();
+    this.#copyShutdown = null;
+  }
+
   #cut(why: Refusal): void {
+    this.#releaseStarts();
     this.#cuts++;
     this.#cutBy = why;
   }

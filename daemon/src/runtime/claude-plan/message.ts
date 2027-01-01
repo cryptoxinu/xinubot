@@ -28,6 +28,8 @@ export const STILL_OPEN =
 export interface MessageDeps {
   redactor: Redactor;
   log: Logger;
+  /** The last hand on the answer of a call: a value of the vault that this provider alone may read (R-728). */
+  fill?: (text: string) => string;
   /** The copy of a picture that this model may see (L48); absent, or null, means the picture cannot be passed (N12). */
   image: ((blob: string) => Promise<PlanPicture | null>) | undefined;
 }
@@ -47,6 +49,7 @@ export async function buildUserMessage(
   const content: SdkUserMessage['message']['content'] = [];
   const redact = (s: string, isOwner = false): string =>
     deps.redactor.redact(s, 'provider', { thread: o.thread, isOwners: isOwner }).text;
+  const { fill = (s: string): string => s } = deps;
   const tell = async (entries: readonly Entry[]): Promise<void> => {
     for (const p of entries.flatMap((e) => e.parts)) {
       const b = inWords(p);
@@ -78,7 +81,7 @@ export async function buildUserMessage(
     const text = plainText(r.result.content) || '(the action is done)';
     content.push({
       type: 'text',
-      text: redact(`[news of a call of yours that was waiting (${r.callId}): ${text}]`),
+      text: fill(redact(`[news of a call of yours that was waiting (${r.callId}): ${text}]`)),
     });
   }
   await tell(o.input);

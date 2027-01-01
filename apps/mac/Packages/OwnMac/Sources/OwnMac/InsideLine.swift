@@ -45,6 +45,12 @@ import MacCore
     }
   }
 
+  /// Only a counted write can still give its answer after cancellation.
+  func stopTyping() {
+    guard isProven, case .write? = row.first?.ask else { return close(.conflict) }
+    channel.finishSending()
+  }
+
   /// Whoever still waits gets this for an answer.
   func close(_ why: DeskFault) {
     guard ended == nil else { return }

@@ -24,6 +24,7 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   vault_kept: { why: 'what is in the vault' },
   vault_takes: { why: 'what is in the vault' },
   vault_uses: { why: 'what the real bots have used out of the vault' },
+  purchases: { why: 'what the real bots have paid with a card of the owner’s' },
   vault_versions: { why: 'what is in the vault, sealed', blob: 'blob' },
   vault_items: { why: 'what is in the vault' },
   vault_keys: { why: 'what opens the vault, sealed for each device' },
@@ -38,6 +39,8 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   calls: { why: 'the sheets and calls of the real line, with what the owner signed' },
   call_callbacks: { why: 'where the owner is reached by phone, and a code that is on its way' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
+  house_waiting: { why: 'orders for a house elsewhere, whose Mac calls the real daemon alone' },
+  house_whereabouts: { why: 'in which house a phone is, which it tells the real daemon alone' },
   house_presence: { why: 'who is at home, which the phones tell the real daemon alone' },
   host_state: { why: 'how this Mac is and what it was asked, which a try-out does not hear' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },
@@ -54,7 +57,7 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
  */
 const META = [
   ...['host_calls', 'former_identity_keys', 'update_offer', 'update_night', 'update_state'],
-  ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
+  ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches', 'ledger_let_on'],
   // A try-out has no pause of its own: only a signature of the owner ends one, and none goes in.
   'expected_back_at',
   // Where the owner is, their phone says to the real bots alone.

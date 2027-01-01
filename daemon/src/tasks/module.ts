@@ -1,3 +1,4 @@
+import { available, pathOfTask } from './pick/available.ts';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { onLegOver, onRunOver } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
@@ -30,10 +31,10 @@ import {
 } from './inputs/resolve.ts';
 import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
-import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
+import { askedByName, startTask, taskOfRun, taskRunsOf, writeInputs } from './pick/runs.ts';
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
-import { taskOf, tasksOf } from './teach/files.ts';
+import { spaceOf, taskOf, tasksOf } from './teach/files.ts';
 import { callParts } from './teach/call-parts.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
@@ -126,7 +127,7 @@ export function tasksModule(): DaemonModule {
       onTaskEnd();
       const ready = (): Promise<unknown> => h.need(NAME);
 
-      const view = (r: Reader) => home().view(r);
+      const view = (r: Reader) => available(r, home());
       onRunOver((t, runId, over) => {
         closeRunOf(t, view, runId, over, clock.now());
       });
@@ -140,6 +141,7 @@ export function tasksModule(): DaemonModule {
         }
       });
       h.extend('homeRepo', (repo) => repo.addCheck('bots/*/skills/*/task.json', checkTask));
+      h.extend('homeRepo', (repo) => repo.addCheck('skills/*/task.json', checkTask));
       h.extend('memoryService', (m) => m.onTeaching(teacher.heard, teacher.elsewhere));
       // What it said is read by the memory pass now, which hands on what teaches. Its answers on cards wait here.
       h.extend('devices', (d) =>
@@ -173,11 +175,11 @@ export function tasksModule(): DaemonModule {
           }
           const answer = await teacher.first(m, ctx);
           if (answer !== 'pass') return answer;
-          const task = ctx.read((r) => askedByName(home().view(r), m.bot, m.space, m.words));
+          const task = ctx.read((r) => askedByName(available(r, home()), m.bot, m.space, m.words));
           if (task === null) return 'pass';
           return {
             also(t) {
-              const at = { id: newId('trn'), at: clock.now(), view: home().view(t) };
+              const at = { id: newId('trn'), at: clock.now(), view: available(t, home()) };
               startTask(t, { ...at, bot: m.bot, task: task.name, threadId: m.threadId, runId: m.runId });
             },
           };
@@ -258,13 +260,13 @@ export function tasksModule(): DaemonModule {
       const open = (r: Reader, runId: string) => {
         const run =
           taskRunsOf(r, runId).find((x) => x.missing.length > 0 || x.asked) ?? taskRunsOf(r, runId)[0];
-        const task = run === undefined ? null : taskOf(home().view(r), run.bot, run.task);
+        const task = run === undefined ? null : taskOfRun(available(r, home()), run);
         return run === undefined || task === null ? null : { run, task };
       };
       h.provide('tasks', {
         close(ctx, said) {
           h.store.tx((t) => {
-            h.port('taskRules').close(t, ctx.runId, said, clock.now());
+            h.optional('taskRules')?.close(t, ctx.runId, said, clock.now());
           });
         },
         async teach(ctx, ask) {
@@ -284,15 +286,22 @@ export function tasksModule(): DaemonModule {
           const id = replies.find((x) => x.task !== undefined)?.task;
           // The model calls a task by its folder, as the index of the skills does.
           const name =
-            id === undefined ? undefined : h.store.readTx((r) => taskOf(home().view(r), ctx.bot, id)?.name);
+            id === undefined
+              ? undefined
+              : h.store.readTx((r) => taskOf(available(r, home()), ctx.bot, id)?.name);
           return {
             ...(name === undefined ? {} : { task: name }),
             ...{ messageId, said: replies.map((x) => x.text || (x.ask?.prompt ?? '')) },
           };
         },
-        loaded(ctx, name) {
+        loaded(ctx, name, origin) {
           const row = h.store.tx((t) => {
-            const at = { id: newId('trn'), at: clock.now(), view: home().view(t) };
+            const at = { id: newId('trn'), at: clock.now(), view: available(t, home()) };
+            if (
+              spaceOf(at.view, ctx.bot, name) !== ctx.space ||
+              (origin === 'shared') !== pathOfTask(at.view, ctx.bot, name).startsWith('skills/')
+            )
+              return null;
             return startTask(t, {
               ...at,
               bot: ctx.bot,
@@ -306,7 +315,13 @@ export function tasksModule(): DaemonModule {
             row.inputs.map((i) => [i.name, { value: i.value, ...provenanceOf(i) }]),
           );
           const labels = labelsOfInputs(row.inputs, ctx.space);
-          return { head: headOf(row.json.title, row.inputs), inputs, missing: row.missing, labels };
+          return {
+            head: headOf(row.json.title, row.inputs),
+            inputs,
+            missing: row.missing,
+            labels,
+            ...(row.asItWas === undefined ? {} : { pinned: row.asItWas }),
+          };
         },
         question(runId, prompt) {
           return h.store.tx((t) => {
@@ -369,7 +384,7 @@ export function tasksModule(): DaemonModule {
       /** Reads the answer to the one question: by code where it can, by one call for the rest (rule 24). */
       function tasksIn(r: Reader, thread: string): ReturnType<typeof tasksOf> | null {
         const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
-        return x === undefined ? null : tasksOf(home().view(r), String(x['bot']), String(x['space']));
+        return x === undefined ? null : tasksOf(available(r, home()), String(x['bot']), String(x['space']));
       }
       async function answered(ctx: ToolContext, answer: string): Promise<TaskAnswer | null> {
         const now = h.store.readTx((r) => open(r, ctx.runId));

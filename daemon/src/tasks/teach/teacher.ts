@@ -23,6 +23,7 @@ import { mayTakeBack } from '../route/taking-back.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
 import { holdsTask, sentencesAsked } from './asked.ts';
+import { isEvident } from './evident.ts';
 import { leftOver, saysNothingElse } from './items.ts';
 import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
@@ -198,7 +199,7 @@ export class Teacher {
         s.act === undefined &&
         !said.some((x) => x.messageId === s.messageId && x.hasUnread === true),
     );
-    const making = this.#p.store().readTx((r) => tasks.filter((s) => !isAskedFirst(r, w, s)));
+    const making = tasks.filter((s) => !isAskedFirst(w, s));
     if (making.length === 0) return new Map<Placed, Proposal | null>();
     const names = await this.#p.names(w.bot, w.space);
     const found = await Promise.all(
@@ -363,6 +364,22 @@ export class Teacher {
 
   /** What code is sure of is written before a model is asked; a message that only teaches needs no model at all. */
   readonly first = async (m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> => {
+    if (/^all my bots can do this[.!]?$/iu.test(m.words.trim())) {
+      const deviceId = ctx.read((r) => {
+        if (isInQuestion(r, m.id)) return null;
+        const [said] = saidBy(r, m.threadId, [m.id]);
+        return said !== undefined &&
+          said.announced === undefined &&
+          !said.hasMore &&
+          said.words.trim() === m.words.trim()
+          ? deviceOf(r, m.id)
+          : null;
+      });
+      if (deviceId !== null) {
+        const w = { ...m, deviceId };
+        return { handled: (t) => void this.#say(t, w, [this.#p.keep.share(t, w)]) };
+      }
+    }
     const seen = ctx.read((r) => {
       if (isInQuestion(r, m.id)) return null;
       const { said, statements } = this.read(r, m, [m.id]);
@@ -396,9 +413,9 @@ export class Teacher {
         const read = this.read(r, w, ask.messageIds);
         const { tasks } = this.#p.keep.around(r, w);
         holdsTask(ask, tasks);
-        const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
+        const taken = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) =>
-          meantIn(s, read.statements, known, ask, tasks).map((x): Placed =>
+          meantIn(s, read.statements, taken, ask, tasks.map(known)).map((x): Placed =>
             s.announced === 'sure' ? { ...x, asks: true } : x,
           ),
         );
@@ -444,7 +461,7 @@ export class Teacher {
       if (!OURS.has(s.home) || s.setting === true) continue;
       if (done.some((d) => d.start < s.end && s.start < d.end)) continue;
       // What code doubts counts when the reading of the memory pass says so too: it has read the same words. It never
-      // takes anything away so. Where text from outside was read, `carryOut` asks the owner first (R-529, R-709).
+      // takes anything away so. Only a doubt about the words warrants a question (R-709).
       const mayAgree = s.act === undefined && s.mayBeText !== true;
       const agreed =
         mayAgree &&
@@ -532,7 +549,9 @@ export class Teacher {
         };
         const task = tasks.find((y) => y.id === x.task)?.name;
         delete placed.task;
-        return task === undefined ? placed : { ...placed, task };
+        const now = task === undefined ? placed : { ...placed, task };
+        // Another reading has agreed with the doubt of code. What the owner's words do not say is still asked.
+        return x.isTapped || isClear(now, said, tasks.map(known), s?.task) ? now : { ...now, asks: true };
       });
       return { w: of.some((x) => x.isTapped) ? { ...w, tapped: true as const } : w, said, todo };
     });
@@ -619,7 +638,8 @@ export class Teacher {
         );
         return later(() => this.redo());
       }
-      const reply = isChosen ? this.#chosen(t, w, { wish, option: answer ?? '' }) : null;
+      const { messageId } = row;
+      const reply = isChosen ? this.#chosen(t, w, { wish, option: answer ?? '', messageId }) : null;
       markTaught(
         t,
         { ...row, state: reply === null ? 'left' : 'done', task: reply?.task ?? row.task },
@@ -636,9 +656,9 @@ export class Teacher {
       this.#tell(t, w, [reply], row.messageId);
     });
   }
-  #chosen(t: Tx, w: Where, on: { wish: Wish; option: string }): Reply | null {
+  #chosen(t: Tx, w: Where, on: { wish: Wish; option: string; messageId: string }): Reply | null {
     try {
-      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (id) => saidBy(t, w.threadId, [id])));
+      return t.savepoint(() => this.#p.keep.chosen(t, w, on, (ids) => saidBy(t, w.threadId, ids)));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
       return { text: notKept(e), home: 'task' };
@@ -698,6 +718,25 @@ function notKept(e: XinuError): string {
 }
 const SO_MANY = `I could not keep that: this bot has ${MAX_OWN} skills already. Forget one that you no longer need first.`;
 
+/**
+ * Whether the words of a teaching need no tap. Code was sure of them, or they say themselves that they teach, what it is
+ * for and that it lasts. What takes something away is looked at where that is done, and so is a value of the vault.
+ */
+const isClear = (
+  x: Placed,
+  said: readonly Said[],
+  tasks: readonly KnownTask[],
+  read: string | undefined,
+): boolean =>
+  x.sure ||
+  x.act !== undefined ||
+  x.gives !== undefined ||
+  isEvident(wordsAt(said, x), x, {
+    message: said.find((s) => s.messageId === x.messageId)?.words ?? '',
+    tasks,
+    read,
+  });
+
 /** What the model means in one message. What code was sure of stays as code read it. */
 function meantIn(
   s: Said,
@@ -725,8 +764,7 @@ function meantIn(
     as === undefined ||
     (x.home === HOME_OF[as].home && x.act === HOME_OF[as].act) ||
     (x.act !== undefined && x.act === HOME_OF[as].act);
-  // A page can talk a model into this call. It passes no words but the owner's own (SEC-362), and where text from outside
-  // was read, all that code is not sure of is a question to them before anything is kept (R-529, R-709: `carryOut`).
+  // One reading of the owner's words. Only uncertainty about their scope warrants a question.
   const read = (x: Placed): Placed => {
     if (x.sure) return x;
     if (as === undefined) {
@@ -749,7 +787,10 @@ function meantIn(
       ...(of === undefined ? {} : { task: of }),
     };
   };
-  if (ours.length > 0) return ours.map(read);
+  // An errand reads like a rule of the task that was spoken of last, or like one of the bot: "Call the garage and ask if
+  // the van is done.", "Keep the answer short." Whatever the call says that it is, only the owner's words make it one.
+  const asked = (x: Placed, was?: string): Placed => (isClear(x, [s], tasks, was) ? x : { ...x, asks: true });
+  if (ours.length > 0) return ours.map((x) => asked(read(x), x.home === 'task_rule' ? x.task : undefined));
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
   // between them that is left out, only the model can say which it means, and the one between is never kept with them.
   // "Change Rental car:" says which task is meant, and is no word of its rule. An undo may be found by that name.
@@ -761,12 +802,21 @@ function meantIn(
   if (first === undefined || last === undefined) return [];
   if (all.some((x) => x.start > first.start && x.end < last.end && !free.includes(x)))
     throw new XinuError('invalid_argument', 'say in "sentence" which sentence of that message teaches');
-  return [
-    read({
-      ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
-      ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
-    }),
-  ];
+  const found = read({
+    ...{ messageId: s.messageId, start: Math.max(first.start, opening), end: last.end, sure: false },
+    ...(task === undefined ? { home: 'task' as const } : { home: 'task_rule' as const, task }),
+  });
+  // Without a teaching statement or a named task, a bare call could turn an ordinary errand into a recurring one.
+  const isBare = as === undefined && found.task === undefined && found.act === undefined;
+  const meant: Placed = isBare ? { ...found, asks: true } : asked(found);
+  // "The password for the portal is ...": the vault has it, and the words say nothing that a task or a rule could hold.
+  const isOnlyGiven = (x: { start: number; end: number }): boolean => {
+    const items = s.items.filter((i) => i.start >= x.start && i.end <= x.end);
+    return items.length > 0 && saysNothingElse(s.words.slice(x.start, x.end), items);
+  };
+  const isOfVault =
+    found.act === undefined && found.task === undefined && s.hasUnread !== true && free.every(isOnlyGiven);
+  return meant.asks === true && isOfVault ? [] : [meant];
 }
 
 /** What stands in the vault already is of the vault, however little the words around it say of that. */

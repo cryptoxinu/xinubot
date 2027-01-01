@@ -19,6 +19,8 @@ public struct AppView: View {
   @State private var deskOfTryOut: Desk
   /// Out of a try-out the owner comes back to the page that led there.
   @State private var wasInTryOut = false
+  @Environment(\.meetingDesk) private var meetings
+  @Environment(\.wakeDesk) private var wake
   /// From the one who runs the computer of a bot. It waits here until this device knows whether it belongs to a Mac.
   @State private var invitation: Invitation?
   @State private var isNotFree = false
@@ -70,6 +72,8 @@ public struct AppView: View {
         guard isUnpaired else { return }
         desk.forget()
         TalkSettings.forget()
+        wake?.forget()
+        Task { await meetings?.wipe() }
       }
       .onOpenURL { url in
         if url.isFileURL {
@@ -359,8 +363,10 @@ struct WorkspaceView: View {
     .rereads(workspace, stage, on: workspace.news.today) { await roster.today.load() }
     .onChange(of: destination, initial: true) { follow(destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner, stage: stage))
+    .modifier(PointLayer())
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .modifier(KeptViewNaming(model: kept))
+    .modifier(BroughtLayer(workspace: workspace))
     .environment(rooms)
     .environment(kept)
     .modifier(ShowLayer(workspace: workspace))
@@ -449,7 +455,7 @@ struct HouseLayer: ViewModifier {
         RoomsArrange(model: rooms).sheetLook()
       }
       .sheet(isPresented: $rooms.showsHome) {
-        if let home = client?.home { RoomsHome(desk: home).sheetLook() }
+        if let home = client?.home { RoomsHome(desk: home, houses: rooms.elsewhere).sheetLook() }
       }
       .cover(item: adding) { _ in
         RoomsAdd(rooms: rooms, camera: Compat.isPhone ? scanner.view : nil) {
@@ -561,6 +567,47 @@ struct StageLayer: ViewModifier {
 
   private var hasProblem: Binding<Bool> {
     Binding(get: { stage.problem != nil }, set: { if !$0 { stage.problem = nil } })
+  }
+}
+
+/// The shell keeps the picture that was chosen, even while the live screen changes under it.
+struct PointRequest: Identifiable {
+  let picture: Pointing
+  let done: @MainActor (CGPoint) -> Void
+  var id: UUID { picture.id }
+}
+
+extension EnvironmentValues {
+  @Entry var showPoint: (@MainActor (PointRequest) -> Void)?
+}
+
+private struct PointLayer: ViewModifier {
+  @State private var request: PointRequest?
+
+  func body(content: Content) -> some View {
+    content
+      .environment(\.showPoint, { request = $0 })
+      .sheet(item: $request) { item in
+        PointSheet(item.picture) { item.done($0) }
+      }
+  }
+}
+
+extension EnvironmentValues {
+  /// Shows what came from another password manager, for the owner to choose from.
+  @Entry var bringOver: (@MainActor (BroughtList) -> Void)?
+}
+
+/// One sheet for what the app Passwords hands over and for what a file of another manager holds.
+struct BroughtLayer: ViewModifier {
+  let workspace: Workspace
+  @State private var list: BroughtList?
+
+  func body(content: Content) -> some View {
+    content
+      .modifier(BringsPasswords(workspace: workspace) { list = $0 })
+      .environment(\.bringOver, { list = $0 })
+      .sheet(item: $list) { its in BringOverSheet(list: its) { list = nil }.sheetLook() }
   }
 }
 

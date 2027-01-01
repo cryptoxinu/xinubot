@@ -7,7 +7,7 @@ extension Place {
   var isRealOnly: Bool {
     switch self {
     case .rooms, .vault, .vaultItem, .vaultAdd, .leftOver, .mac, .connection, .ownRelay, .device,
-      .setUp, .waiting, .folder, .kept,
+      .helper, .setUp, .waiting, .folder, .kept,
       .update, .export, .fromPhone, .nearMe:
       true
     case .surface(let route): route.isRealOnly
@@ -26,7 +26,7 @@ extension SurfaceRoute {
     PlanLeaveSurface.id,
     ComputersSurface.id, ImportSurface.id, Desk.vault, Desk.computer,
     SystemsSurface.id, SystemSurface.id,
-    HostedSurface.id, RecoverySurface.id,
+    HostedSurface.id, RecoverySurface.id, CopyBackSurface.id,
   ]
   var isRealOnly: Bool { Self.realOnly.contains(surface) }
 }

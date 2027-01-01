@@ -17,6 +17,9 @@ final class Booth {
   let model: ThreadModel
   let input = FakeSpeechInput()
   let output = FakeSpeechOutput()
+  /// The microphone and the voice of a live talk.
+  let room = FakeSpeechInput()
+  let aloud = FakeSpeechOutput()
   let audio = FakeAudio()
   let voice: Voice
   private var works: [Task<Void, Never>] = []
@@ -42,7 +45,7 @@ final class Booth {
     voice = Voice(
       TalkGear(
         input: input, output: output, voices: output, audio: audio, microphone: audio,
-        openSettings: {}),
+        openSettings: {}, live: LiveGear(input: room, output: aloud)),
       TalkSettings(device: workspace.deviceId, defaults: defaults), workspace.deviceId)
     works.append(Task { await model.follow() })
     try await eventually("loaded") { model.isLoaded && model.content.thread != nil }

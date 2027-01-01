@@ -49,10 +49,11 @@ enum LinkSandbox {
       // `::ffff:0.0.0.0` leads to 127.0.0.1 too, and only the address of this side shows it: the third rule. Before a
       // connection stands this side is still empty, which counts as "localhost", so the rule refuses every connection
       // that it speaks of. That is why it speaks of IPv6 alone, where that form belongs: over IPv4 the relay is reached.
-      // Nor does it speak of datagrams, or the direct way over IPv6 were gone (measured on macOS 27).
+      // Apply the same restriction to IPv6 datagrams. Direct traffic and relays use IPv4 (R-716).
       "(allow network-outbound (remote ip4 \"*:*\") (remote ip6 \"*:*\"))",
       "(deny network-outbound (remote ip4 \"localhost:*\") (remote ip6 \"localhost:*\"))",
       "(deny network-outbound (require-all (local tcp \"localhost:*\") (remote ip6 \"*:*\")))",
+      "(deny network-outbound (require-all (local udp6 \"localhost:*\") (remote udp6 \"*:*\")))",
       "(allow network-outbound \(each("literal", ["/private/var/run/mDNSResponder"] + sockets)))",
     ]
     if let loopback {

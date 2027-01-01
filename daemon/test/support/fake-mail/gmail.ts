@@ -135,12 +135,15 @@ export class FakeGmail {
     const listed = (v: Json | undefined): string[] => (Array.isArray(v) ? (v as string[]) : []);
     const [add, remove] = [listed(body['addLabelIds']), listed(body['removeLabelIds'])];
     const nameOf = (id: string): string | undefined => box.labels.find((l) => idOf(box, l) === id);
-    if ([...add, ...remove].some((id) => id !== 'INBOX' && nameOf(id) === undefined)) return badRequest();
+    const isKnown = (id: string): boolean => id === 'INBOX' || id === 'TRASH' || nameOf(id) !== undefined;
+    if (![...add, ...remove].every(isKnown)) return badRequest();
     const names = (ids: string[]): string[] => ids.flatMap((id) => nameOf(id) ?? []);
     m.labels = [...new Set([...m.labels, ...names(add)])].filter((l) => !names(remove).includes(l));
     // To Google a mail that comes back is a change of its labels and no new mail.
     if (add.includes('INBOX')) m.folder = 'inbox';
     if (remove.includes('INBOX') && m.folder === 'inbox') m.folder = 'archive';
+    if (remove.includes('TRASH') && m.folder === 'bin') m.folder = 'archive';
+    if (add.includes('TRASH')) m.folder = 'bin';
     return json({ id: m.id, threadId: m.thread, labelIds: labelsOf(box, m) });
   }
 

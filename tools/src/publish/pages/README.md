@@ -113,6 +113,7 @@ code yet.
 ## More
 
 - [How it is built](docs/architecture.md)
+- [Map of the code](docs/MAP.md)
 - [Running your own](docs/self-hosting.md)
 - [Contributing](CONTRIBUTING.md)
 - [Reporting a security problem](SECURITY.md)

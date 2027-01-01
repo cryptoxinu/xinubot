@@ -1,11 +1,13 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { ownWords } from '../../memory/pass/own-words.ts';
+import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
+import { ownWords, sentencesOf } from '../../memory/pass/own-words.ts';
 import { heldIn } from '../../vault/items.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
 import { announcesText } from '../route/dictated.ts';
+import { isSmallTalk } from '../route/sure.ts';
 import { DOUBTFUL } from './voice.ts';
 
 /** An item of the vault that stands in the owner's words in the place of its value. */
@@ -116,9 +118,8 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   const rows = r
     .prepare(
       `SELECT m.id, m.n, m.created_at, m.blocks FROM messages m
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
-         LEFT JOIN runs x ON x.id = m.run_id
-       WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
+         JOIN devices d ON d.id = m.device_id LEFT JOIN runs x ON x.id = m.run_id
+       WHERE m.thread_id = ? AND ${THEIR_MESSAGE}
          AND m.id IN (SELECT value FROM json_each(?))
          AND (m.run_id IS NULL OR x.source = 'owner' AND x.parent_id IS NULL AND x.automation IS NULL)
        ORDER BY m.n`,
@@ -137,6 +138,43 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
     };
   });
 }
+/** What the vault can hold of "Translate my next message into French.": all of it, or words that it held before. */
+const HELD_OF_IT = ['translate my next message', 'my next message', 'translate my', 'translate', 'message'];
+/** So many held places are filled in. An announcement is short and has no more. */
+const MOST_FILLED = 3;
+/** Whether the words around what the vault holds back can be those of an announcement. */
+function mayAnnounce(words: string, held: readonly KeptItem[]): boolean {
+  const [last, ...rest] = held;
+  if (last === undefined) return announcesText(words) === 'sure';
+  return HELD_OF_IT.some((x) => mayAnnounce(words.slice(0, last.start) + x + words.slice(last.end), rest));
+}
+/**
+ * The held items that can be of an announcement. One that is a whole sentence can be where nothing else is said. Beside
+ * other sentences no word speaks for it: "Find hotels in Porto. [the names to leave out]" is work.
+ */
+function mayBeOfOne({ words, items }: Said, held: readonly string[]): KeptItem[] {
+  const open = items.filter((i) => held.includes(i.item));
+  const left = open.reduce(
+    (w, { start, end }) => w.slice(0, start) + ' '.repeat(end - start) + w.slice(end),
+    words,
+  );
+  const speaking = sentencesOf(words).filter(
+    (s) => /\p{L}/u.test(left.slice(s.start, s.end)) && !isSmallTalk(s.text),
+  );
+  return speaking.length === 0
+    ? open
+    : open.filter((i) => speaking.some((s) => s.start < i.end && i.start < s.end));
+}
+/**
+ * Whether a message announces that the next one is a text for somebody else. What the vault holds back of it is not known
+ * yet, so where it may have said just that, it did. `held`: the items that nobody has read.
+ */
+export function announcedIn(said: Said, held: readonly string[]): 'sure' | 'maybe' | null {
+  if (said.hasMore === true) return null;
+  const open = mayBeOfOne(said, held).sort((a, b) => b.start - a.start);
+  if (open.length > 0 && mayAnnounce(said.words, open.slice(-MOST_FILLED))) return 'sure';
+  return announcesText(said.words);
+}
 /** So long after it, a message is no longer the text that the one before it spoke of. */
 const NEXT_MS = 60 * 60_000;
 /** "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. */
@@ -150,5 +188,5 @@ function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number
     .get([threadId, m.n, m.at - NEXT_MS]);
   if (before === undefined) return null;
   const said = saidIn(String(before['id']), JSON.parse(String(before['blocks'])) as MessageBlock[]);
-  return said.hasMore === true ? null : announcesText(said.words);
+  return announcedIn(said, said.items.length === 0 ? [] : heldIn(r, { messageId: said.messageId }));
 }

@@ -17,6 +17,14 @@ Apple's page for identifiers and profiles, as no key of Apple's interface can ma
 owner: it opens Apple's pages for the group and says what to choose. The variable stays to be set by hand, as it switches the
 three things on. Until then only the tables of the pushes and the line about "near me" can be tried.
 
+The app for an Apple Watch is the same kind of thing, and only for an owner who wears one. It costs nothing:
+
+1. On Apple's page for identifiers: a new App ID, "App", with the bundle ID `<prefix>.phone.watchkitapp`. No tick is needed.
+2. On its page for profiles: a new one of the kind "App Store Connect" for that App ID, with the certificate that the
+   iPhone's app has. Download it.
+3. At GitHub the secret `XINU_WATCH_PROFILE` with that file as base64, as the other profiles are, and the variable
+   `XINU_WATCH` with the value `YES`. For a build on the Mac the name of the profile goes into `Identity.local.xcconfig`.
+
 ## Pushes
 
 Each line once on Wi-Fi and once on mobile data, with a question, an approval and a finished task. The time that a push takes is
@@ -59,3 +67,19 @@ written down and fails nothing.
 | Ask a bot through Siri while the phone is locked                      | the phone has to be unlocked first                                              |        |
 | Ask "coffee near me", first allowing it once, then not allowing it    | an answer near you; then the question "Near which place?"                       |        |
 | Remove the phone at the Mac                                           | the widgets are empty, nothing is followed, and what was shared is gone         |        |
+
+## On the Watch
+
+With the app for the Watch installed from the iPhone's Watch app. Both stand near the Mac's network unless the line says otherwise.
+
+| Try                                                             | Passes when                                                                 | Result |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------- | ------ |
+| A reminder arrives while the iPhone is locked                   | the wrist offers "Done" and the two later times, and each does what it says |        |
+| Answer a finished task from its notice, by voice                | the words stand in that talk once                                           |        |
+| Say something in the Watch's app, the iPhone locked in a pocket | the words stand in the talk, and the answer is on the wrist                 |        |
+| The same with the iPhone in flight mode, then out of it         | "Goes when your iPhone is near", then the talk has it once                  |        |
+| The same with the Mac asleep or out of reach, then back         | "Goes when your iPhone reaches your Mac", then the talk has it once         |        |
+| Ask for something that needs a yes                              | "Waiting for you on your iPhone"; no button on the wrist gives it           |        |
+| Take the Watch off, then look at it                             | no name and no line can be read, also in the picture that the system kept   |        |
+| Put it on without the passcode                                  | it asks for the passcode and shows nothing before it                        |        |
+| Remove the iPhone at the Mac, then open the Watch's app         | "Open Xinu Bot on your iPhone", and no bot                                  |        |

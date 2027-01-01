@@ -25,6 +25,8 @@ import { owedHolds } from '../scheduler/holds-owed.ts';
 import { stopLeft } from '../scheduler/left-behind.ts';
 import { requireNoValue } from '../vault/file-text.ts';
 import { botAdmin, registerBotAdminFacts } from '../tools/bot-admin/index.ts';
+import { TASK_FORM } from '../tasks/share/out.ts';
+import { pageOfFile } from '../tasks/share/page.ts';
 import { registerFilePreview } from '../tools/files/previews.ts';
 import { readBot } from './bot-file.ts';
 import { applierOfBots } from './bot-proposals.ts';
@@ -257,7 +259,18 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       return there !== null && there.space === space && isInForce(r, there);
     },
   };
-  registerFilePreview(RECIPE_FORM, draftPreview({ ...draft, read: (fn) => h.store.readTx(fn) }));
+  registerFilePreview(TASK_FORM, ({ data }) =>
+    Promise.try(() => {
+      const page = pageOfFile(new TextDecoder().decode(data));
+      if (page === null)
+        throw new XinuError(
+          'invalid_argument',
+          'this is no task as bot_admin.export saves it, so save it with that',
+        );
+      return page;
+    }),
+  );
+  registerFilePreview(RECIPE_FORM, draftPreview({ ...draft, clock, read: (fn) => h.store.readTx(fn) }));
   onBotCreated((t, e) => {
     openTalk(t, { ...{ home: repo, roster, clock, newId }, labels: () => h.port('labels') }, e);
     askForAudiences(

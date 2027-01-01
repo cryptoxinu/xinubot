@@ -14,6 +14,7 @@ import type {
   MessageBlock,
   OwnerBody,
   RouteId,
+  TextBlock,
 } from '@xinu/proto';
 import { type BotsOptions, botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
@@ -28,7 +29,6 @@ import { offerOf } from '../../src/policy/approvals.ts';
 import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
-import type { ReadOrder } from '../../src/policy/order-reader.ts';
 import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import type { SecondLook } from '../../src/policy/second-look.ts';
 import { modeOf } from '../../src/policy/settings.ts';
@@ -51,6 +51,7 @@ import { Counting } from './counting.ts';
 import { type AtWork, type EngineTest, GB, atWork, queueRun, rest } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { takeOut } from './joins.ts';
 import { signEveryday, signSheet } from './mandates.ts';
 import { quickStore } from './quick-store.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
@@ -133,10 +134,20 @@ export interface PolicyTest {
   child(of: string): string;
   /**
    * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
-   * `words`: what the owner typed to begin it. `proof`: how it was shown that they did, as `messages.proof` has it.
+   * `words`: what began it, typed unless `heard` says how the app heard it, or the message as it is kept. `proof`: how it
+   * was shown that they did, as `messages.proof` has it. `itself`: it began by itself, and the words are those of the
+   * routine or the program.
    */
   atWork(
-    o?: { thread?: string; device?: string; words?: string; proof?: string } & Record<string, SqlValue>,
+    o?: {
+      thread?: string;
+      device?: string;
+      words?: string | MessageBlock[];
+      proof?: string;
+      heard?: NonNullable<TextBlock['heard']>;
+      itself?: 'automation' | 'system';
+      mode?: string;
+    } & Record<string, SqlValue | MessageBlock[]>,
   ): Promise<AtWork>;
   /** The same for work that a time began: nobody watches it, and the owner has said nothing in it. */
   onTime(thread?: string): Promise<AtWork>;
@@ -220,8 +231,6 @@ export async function policyStart(
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
     /** Plays the model that reads an order of the owner. */
-    readOrder?: ReadOrder;
-    /** The same for what they order in their open app. */
     readOwner?: ReadOwner;
     /** Plays the second model that looks at an act before it goes. */
     secondLook?: SecondLook;
@@ -296,7 +305,6 @@ export async function policyStart(
       {
         module: policyModule({
           dir: f.dir,
-          ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
           ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
           ...(o.secondLook === undefined ? {} : { secondLook: o.secondLook }),
         }),
@@ -382,19 +390,46 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), device = p.phone.deviceId, words = 'Go on', proof, mode, ...set } = runOf;
+      const {
+        thread = p.thread(),
+        device = p.phone.deviceId,
+        words = 'Go on',
+        heard,
+        proof,
+        itself,
+        mode,
+        ...set
+      } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
             ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
-            blocks: typed(words),
+            blocks:
+              typeof words !== 'string'
+                ? words
+                : heard === undefined
+                  ? typed(words)
+                  : [{ type: 'text', text: words, inputKind: 'spoken', heard }],
             ...(proof === undefined ? {} : { proof }),
           });
+          if (itself !== undefined) {
+            // Give takeOut the seed message too. Left pending, it would join the program's run as an order (R-699).
+            t.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([made.runId, made.messageId]);
+            t.putMessage({
+              ...{ threadId: thread, runId: made.runId, role: 'system', source: itself, origin: 'system' },
+              blocks: typeof words === 'string' ? typed(words) : words,
+            });
+            t.prepare('UPDATE runs SET source = ? WHERE id = ?').run([itself, made.runId]);
+          }
           for (const [column, value] of Object.entries(set))
-            t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([value ?? null, made.runId]);
+            t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([
+              (value as SqlValue | undefined) ?? null,
+              made.runId,
+            ]);
           return made;
         });
+        if (itself !== undefined) takeOut(p, p.run(runId));
         engine().notify(thread);
         return runId;
       });

@@ -36,7 +36,9 @@ struct XinuMacApp: App {
     .windowStyle(.hiddenTitleBar)
     .windowResizability(.contentMinSize)
     .defaultSize(Size.Mac.window)
-    .commands { MacCommands(desk: desk, own: presence.own) }
+    .commands {
+      MacCommands(desk: desk, own: presence.own, meetings: presence.meetings)
+    }
     Window("Today", id: "today-connections") {
       if DayServices.enabled, let workspace = presence.around.open?.workspace, !workspace.isTryOut {
         TodayChoices(day: MacDay(device: workspace.deviceId)).id(workspace.deviceId)
@@ -90,6 +92,8 @@ private struct MacRoot: View {
       .environment(\.workJournal, { [delegate] in AnyView(JournalCard(journal: delegate.journal)) })
       .environment(\.saidHere, { [presence] in presence.said($0) })
       .environment(\.talkGear, .mac)
+      .environment(\.meetingDesk, presence.meetings)
+      .environment(\.wakeDesk, presence.wake)
       .environment(\.takesFile, { [presence] in presence.take(files: [$0]) })
       .onAppear {
         presence.mainWindow { [openWindow] in openWindow(id: "main") }

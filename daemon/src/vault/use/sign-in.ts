@@ -122,6 +122,8 @@ export class VaultSignIn implements SignInTier {
         },
         over: (d) => {
           this.#over(use, d);
+          // The owner is asked in this tab whether it is them, and what they say is about this use alone.
+          if (!d.result.ok && d.result.reason === 'to_confirm') tab.typed = use.id;
         },
       });
       for (let n = 0; 'code' in done; n++) {
@@ -272,7 +274,8 @@ export class VaultSignIn implements SignInTier {
       const { result } = done;
       // The site may show no name. The owner has confirmed this very login there before, so it is them again.
       if (way !== null && (result.ok || u.login.way !== null)) {
-        const seen = 'seen' in done ? done.seen : { account: u.account, binding: u.binding, who: null };
+        const seen =
+          'seen' in done ? done.seen : { account: u.account, binding: u.binding, who: null, same: true };
         const claimed = this.#p.claim(t, seen);
         if (claimed === null) return this.#endIn(t, u, 'account_changed');
         writeLink(t, u.account, { loginUrl: u.address, flow: way.flow, binding: claimed.to });
@@ -281,7 +284,7 @@ export class VaultSignIn implements SignInTier {
       }
       if (result.ok) return;
       const { reason } = result;
-      if (way !== null) noteWay(t, u.account, 'tried', { ...way, binding: u.binding });
+      if (way !== null) noteWay(t, u.account, 'tried', { ...way, binding: u.binding, attempt: u.id });
       if (reason === 'rejected') noteRefused(t, u.account, { item, version });
       if (reason === 'flow_changed') forgetWay(t, u.account);
       this.#endIn(t, u, u.gaveUp ? 'needs_code' : reason);

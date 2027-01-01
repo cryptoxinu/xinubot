@@ -51,7 +51,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
   case find, findNext, stop, notNow, pause
   case bigger, smaller, usualSize, unread, sidebar, computer, closePanel
   case pinBot, botUp, botDown
-  case inbox, rooms, write, talk, nextBot, previousBot
+  case inbox, rooms, write, talk, liveTalk, meeting, nextBot, previousBot
 
   public enum Menu: CaseIterable, Sendable {
     case app, file, edit, view, go
@@ -77,7 +77,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .find, .findNext, .stop, .notNow, .pause: .edit
     case .bigger, .smaller, .usualSize, .unread, .sidebar, .computer, .closePanel: .view
     case .pinBot, .botUp, .botDown: .view
-    case .inbox, .rooms, .write, .talk, .nextBot, .previousBot: .go
+    case .inbox, .rooms, .write, .talk, .liveTalk, .meeting, .nextBot, .previousBot: .go
     }
   }
 
@@ -108,6 +108,8 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .rooms: "Rooms"
     case .write: "Write"
     case .talk: "Start or Stop Talking"
+    case .liveTalk: "Start or End Live Talk"
+    case .meeting: "Start or End Meeting Notes"
     case .nextBot: "Next Bot"
     case .previousBot: "Previous Bot"
     }
@@ -141,6 +143,9 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .rooms: MacKey("r")
     case .write: MacKey("l")
     case .talk: MacKey("t", [.command, .shift])
+    case .liveTalk: MacKey("t", [.command, .option])
+    // With the option key the letter M puts away every window.
+    case .meeting: MacKey("m", [.command, .shift])
     case .nextBot: MacKey(KeyEquivalent.downArrow.character, [.command, .option])
     case .previousBot: MacKey(KeyEquivalent.upArrow.character, [.command, .option])
     }
@@ -188,7 +193,7 @@ extension Desk {
       return command.needsOpenApp ? "Xinu Bot is not open" : nil
     }
     switch command {
-    case .newTalk, .write, .talk: return isInTalk ? nil : "Open a talk first"
+    case .newTalk, .write, .talk, .liveTalk: return isInTalk ? nil : "Open a talk first"
     case .find, .findNext: return reasonNotToFind(command)
     case .newWindow: return ownWindow == nil ? "Open a talk or Needs You first" : nil
     case .addDevice, .rooms: return hasRooms ? nil : "There are no rooms yet"

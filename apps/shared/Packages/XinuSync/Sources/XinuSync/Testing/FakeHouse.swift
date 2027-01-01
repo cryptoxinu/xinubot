@@ -130,7 +130,7 @@
         set(id, request, .assumed)
       }
       try? await Task.sleep(for: house?.delay ?? .zero)
-      if isLocking, let ended = lockEnds(id, part.name) { return ended }
+      if isLocking, let ended = lockEnds(part) { return ended }
       if house?.silent.contains(id) == true {
         tell(id) {
           $0 = before
@@ -194,14 +194,18 @@
     }
 
     /// How a lock ends that does not lock, in the words of the house.
-    private func lockEnds(_ id: PartId, _ name: String) -> HouseActAnswer? {
-      let name = name.prefix(1).lowercased() + name.dropFirst()
+    private func lockEnds(_ part: HousePart) -> HouseActAnswer? {
+      let id = part.id
+      let plain = part.name.prefix(1).lowercased() + part.name.dropFirst()
+      // A name that the lock gave itself stands in quotation marks.
+      let isOwn = part.nameBy == .device
+      let name = isOwn ? "“\(part.name)”" : "the \(plain)"
       if house?.jams.contains(id) == true {
         tell(id) {
           $0.state = [HouseState(ability: .lock, value: .string("jammed"), at: $1, source: .told)]
           $0.asked = nil
         }
-        let words = "The \(name) is jammed. It did not lock."
+        let words = "\(isOwn ? name : "The \(plain)") is jammed. It did not lock."
         return HouseActAnswer(
           outcomes: [HouseActOutcome(part: id, result: .failed, at: time, words: words)],
           code: .houseRefused, words: words)
@@ -218,7 +222,7 @@
       return HouseActAnswer(
         outcomes: [
           HouseActOutcome(
-            part: id, result: .init(rawValue: "sent"), at: time, words: "Locking the \(name) ...")
+            part: id, result: .init(rawValue: "sent"), at: time, words: "Locking \(name) ...")
         ])
     }
 
@@ -309,6 +313,10 @@
         try choose(words[2], fields, device)
         return Data("{}".utf8)
       }
+      if words.dropFirst().first == "network" {
+        try network(words.last == "no", fields, device)
+        return Data("{}".utf8)
+      }
       let id = words.last?.removingPercentEncoding ?? ""
       if words.last == "scenes" { return try encodedHouse(saveScene(fields)) }
       if words.dropFirst().first == "groups" || words.dropFirst().first == "rooms" {
@@ -330,12 +338,42 @@
       return Data("{}".utf8)
     }
 
+    /// A yes is signed, and counts for the network that the server is in.
+    private func network(_ isNo: Bool, _ fields: JSONObject, _ device: DeviceId) throws {
+      if isNo, fields["forget"] == .bool(true) {
+        guard let mark = house?.view.homeMark, fields["mark"] == .string(mark) else {
+          throw refusal(.conflict)
+        }
+        return houseChanged {
+          $0.homeMark = nil
+          $0.place = .away
+          $0.network = HouseNetwork(mark: mark, link: .wifi, since: $0.asOf, asks: .no)
+        }
+      }
+      guard !isNo else { return houseChanged { $0.network?.asks = .no } }
+      guard case .houseNetwork(let body) = try owner(fields, [.houseNetwork], device) else {
+        throw refusal(.approvalMismatch)
+      }
+      let now = house?.view.network
+      guard let now, now.mark == body.mark, now.passing == body.passing else {
+        throw refusal(.conflict)
+      }
+      houseChanged { ($0.place, $0.network, $0.homeMark) = (.here, nil, now.mark) }
+    }
+
     private func saveScene(_ fields: JSONObject) throws -> HouseSceneAnswer {
       guard case .string(let name)? = fields["name"] else { throw refusal(.invalidArgument) }
+      var home: DeviceId?
+      if case .string(let id)? = fields["home"] { home = id }
       let view = house!.view
-      guard !view.rooms.contains(where: { $0.name == name }) else { throw refusal(.conflict) }
-      let old = view.groups.first { $0.name == name }
-      let lights = view.parts.filter { $0.kind == .light && $0.reach == .ok }
+      guard !view.rooms.contains(where: { $0.home == home && $0.name == name }) else {
+        throw refusal(.conflict)
+      }
+      let there = view.parts.filter { $0.home == home }
+      let old = view.groups.first { group in
+        group.name == name && group.members.contains { one in there.contains { $0.id == one.part } }
+      }
+      let lights = there.filter { $0.kind == .light && $0.reach == .ok }
       let group = HouseGroup(
         id: old?.id ?? "grp_\(view.groups.count + 1)", name: name, kind: .scene,
         members: lights.map { part in

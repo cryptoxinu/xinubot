@@ -28,7 +28,7 @@ struct MacVault: MirrorVault {
     return StoreLocation(folder: place(of: pairing), key: try key())
   }
 
-  private func key() throws -> Data {
+  func key() throws -> Data {
     if let key = try keys.read() { return key }
     // Nothing can open what was sealed with a key that is gone.
     try removeFolder()

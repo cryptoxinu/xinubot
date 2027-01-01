@@ -37,6 +37,7 @@ import {
   called,
   cannot,
   cardOf,
+  failure,
   fieldsOf,
   neverRan,
   refOf,
@@ -50,6 +51,7 @@ import {
   targetOf,
   told,
   waiting,
+  Unfitting,
   wayless,
   withoutWait,
 } from './outcome.ts';
@@ -59,6 +61,7 @@ import { argsFault, argsText } from './schema.ts';
 import { TOOL_SEARCH } from './search.ts';
 import { type StoredCall, heldBy, readBlob, readJson } from './stored.ts';
 import type {
+  ActionFacts,
   BotCards,
   Called,
   LabelStore,
@@ -121,6 +124,13 @@ interface Ready {
   tool: Tool;
   op: Operation;
   effect: Effect;
+}
+/** What is judged. `unfit`: why it cannot be done as it was called, which only whoever may do it is told. */
+interface Stated {
+  p: ProposedAction;
+  binding: number;
+  epoch: number;
+  unfit?: XinuError;
 }
 
 /**
@@ -286,9 +296,9 @@ export class Executor implements ToolExecutor {
   }
 
   /** Finds the tool and checks the call, before the policy hears of it (rule 16). */
-  async #prepare(at: At, c: ToolCall): Promise<Ready | Outcome> {
+  async #prepare(at: At, c?: ToolCall): Promise<Ready | Outcome> {
     const { name, operation, args } = at;
-    if (c.name === TOOL_CALL) {
+    if (c?.name === TOOL_CALL) {
       const envelope = this.#p.tools.all().find((t) => t.name === TOOL_CALL)?.operations['call'];
       const { op, rest } = fieldsOf(c.args);
       if (envelope === undefined || op !== 'call')
@@ -352,11 +362,25 @@ export class Executor implements ToolExecutor {
     }
   }
 
-  /** The facts, as they are now. Whatever goes wrong on the way is a refusal. */
-  async #state(
+  async #factsOf(
     at: At,
-    { tool, effect }: Ready,
-  ): Promise<{ p: ProposedAction; binding: number; epoch: number } | Outcome> {
+    tool: Tool,
+    signal: AbortSignal,
+  ): Promise<{ stated: ActionFacts | undefined; unfit?: XinuError }> {
+    try {
+      return {
+        stated: await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at, signal)),
+      };
+    } catch (e) {
+      if (e instanceof Unfitting) return { stated: e.facts, unfit: e.why };
+      throw e;
+    }
+  }
+
+  /** The facts, as they are now. Whatever goes wrong on the way is a refusal. */
+  async #state(at: At, ready: Ready): Promise<Stated | Outcome> {
+    const { tool } = ready;
+    let { effect } = ready;
     const { store, labels } = this.#p;
     const { run } = at.ctx;
     // As they were before the facts were read, so that a sign-in meanwhile refuses the action (R-128).
@@ -370,20 +394,37 @@ export class Executor implements ToolExecutor {
       ),
     }));
     let p: ProposedAction;
+    let unfit: XinuError | undefined;
     try {
       if (tool.facts === undefined && effect === 'external_effect')
         return refused(
           'policy_blocked',
           'this tool cannot say what it would do outside (rule tool.no_facts)',
         );
-      const stated = await at.limits.run(
-        async (signal) =>
-          await tool.facts?.(at.operation, structuredClone(at.args), this.#context(at, signal)),
-      );
+      const beforeFacts = tool.beforeFacts?.bind(tool);
+      if (beforeFacts !== undefined) {
+        if (ready.op.recordInput) {
+          const wait = await this.#room(at, ready);
+          if (wait !== null) return wait;
+        }
+        const fresh = await at.limits.run((signal) =>
+          beforeFacts(at.operation, at.args, this.#context(at, signal)),
+        );
+        if (fresh !== null) return fresh;
+      }
+      const found = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
+      const { stated } = found;
+      unfit = found.unfit;
       const facts = stated ?? {
         ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
         payload: new TextEncoder().encode(argsText(at.args)),
       };
+      if (stated?.risks.includes('desktop_commit') === true && effect === 'internal_write') {
+        effect = 'external_effect';
+        ready.effect = effect;
+        const beyond = refusedTo(at.ctx.run, { tool: tool.name, operation: at.operation, effect });
+        if (beyond !== null) return refused('policy_blocked', beyond.text);
+      }
       const { deletes } = tool.operations[at.operation] ?? {};
       p = {
         ...facts,
@@ -398,16 +439,13 @@ export class Executor implements ToolExecutor {
       if (again !== null) return again;
     } catch (e) {
       if (e instanceof CannotDo) return cannot(tool, e.row);
-      return this.#unprepared(at, e, 'tools.facts');
+      return this.#metOwner(at, e, false) ?? this.#unprepared(at, e, 'tools.facts');
     }
     const binding = p.account === null ? 0 : (before.bindings.get(p.account) ?? 0);
-    return { p, binding, epoch: before.epoch };
+    return { p, binding, epoch: before.epoch, ...(unfit === undefined ? {} : { unfit }) };
   }
   /** The facts and the answer of the policy. */
-  async #judge(
-    at: At,
-    ready: Ready,
-  ): Promise<{ p: ProposedAction; binding: number; epoch: number; decision: Decision } | Outcome> {
+  async #judge(at: At, ready: Ready): Promise<(Stated & { decision: Decision }) | Outcome> {
     const { policy, log } = this.#p;
     const stated = await this.#state(at, ready);
     if (!('p' in stated)) return stated;
@@ -418,7 +456,7 @@ export class Executor implements ToolExecutor {
       if (decision.answer !== 'allow' && decision.answer !== 'ask') {
         const rule = decision.rules.at(-1)?.ruleId ?? 'unknown';
         const why =
-          policy().refusalText(decision) ??
+          policy().refusalText(decision, p.tool) ??
           `a rule stops this, so say in one sentence what is left out (${rule})`;
         return refused(policy().refusalCode(decision), why);
       }
@@ -430,6 +468,10 @@ export class Executor implements ToolExecutor {
         'this could not be judged just now, so it was not done. Try it once more later (hard.error)',
       );
     }
+    // Nobody is asked about what cannot be done, once they have ordered it. Before that the bot hears of it what it hears of
+    // any other such call, and the tool says what is wrong when they have signed.
+    if (stated.unfit !== undefined && (decision.answer === 'allow' || decision.hasOrder === true))
+      return this.#unprepared(at, stated.unfit, 'tools.facts');
     return { ...stated, decision };
   }
 
@@ -466,7 +508,19 @@ export class Executor implements ToolExecutor {
   ): Promise<Outcome> {
     const { ctx } = at;
     let { decision, p } = j;
-    if (decision.answer === 'allow' && ready.effect !== 'external_effect') return this.#attempt(at, ready);
+    // What another bot is told by the owner's order has a row like what they allow on a card: the tool looks at it when it
+    // tells, and "Undo" finds it.
+    // Record the site a run may open, or the particular login it may end.
+    const changesLogin = p.tool === 'sign_in' && (p.target['isNew'] === true || p.target['ends'] === true);
+    const isPlain = ready.effect !== 'external_effect' && p.tells === undefined && !changesLogin;
+    if (decision.answer === 'allow' && isPlain) {
+      if (ready.tool.ready !== undefined) {
+        const wait = await this.#room(at, ready);
+        if (wait !== null) return wait;
+      }
+      if (ready.op.recordInput) this.#steps.pend(at, true);
+      return this.#attempt(at, ready);
+    }
     if (decision.answer === 'ask' && this.#view.flush === true)
       return refused('policy_blocked', 'nothing can be asked now');
     // What came of a read says its result; an effect has a row that does.
@@ -564,8 +618,39 @@ export class Executor implements ToolExecutor {
     return waiting(action.expiresAt);
   }
 
-  /** An approved action. The tool runs inside the dispatch and never beside it, and its row says what came of it. */
+  /** A resource shortage before dispatch can wait without an uncertain outcome. */
+  async #room(at: At, { tool }: Ready): Promise<Outcome | null> {
+    const prepare = tool.ready?.bind(tool);
+    if (prepare === undefined) return null;
+    try {
+      await at.limits.run((signal) => prepare(at.operation, this.#context(at, signal)));
+      return null;
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      if (
+        this.#view.flush !== true &&
+        e instanceof XinuError &&
+        (e.code === 'host_busy' || e.code === 'disk_low')
+      )
+        return {
+          content: [],
+          origin: 'system',
+          labels: NONE,
+          wait: { needs: 'limit', shown: 'mac_room', expiresAt: this.#p.clock.now() + 60_000 },
+        };
+      const held = this.#metOwner(at, e, false);
+      // Only a shell call parked here, before dispatch, can start unchanged after hand-back.
+      if (at.name === 'own_mac' && held?.wait?.needs === 'owner_takeover')
+        return { ...held, wait: { ...held.wait, retry: 'mac_work' } };
+      return held ?? neverRan(e);
+    }
+  }
+
   async #dispatch(at: At, ready: Ready, actionId: string): Promise<Outcome> {
+    if (ready.tool.ready !== undefined) {
+      const parked = await this.#room(at, ready);
+      if (parked !== null) return parked;
+    }
     const { clock, store } = this.#p;
     const row = (id: string): Action => store().readTx((r) => readAction(r, id));
     const outside = ready.effect === 'external_effect';
@@ -578,7 +663,10 @@ export class Executor implements ToolExecutor {
         };
         // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
         const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
-        ran = await this.#attempt(at, ready, { signal, effect });
+        const isSignedAsNot = facts.asCalled !== undefined && target['cannot'] === true;
+        ran = isSignedAsNot
+          ? await this.#asSigned(at, ready.tool, payload)
+          : await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
         if (ran.isError !== true)
@@ -607,6 +695,25 @@ export class Executor implements ToolExecutor {
       if (a.state === 'approved' && goesByItself(a)) return sendsItself();
       return told(a, ran, this.#standing(a));
     }
+  }
+
+  /**
+   * The owner has signed a sheet which says that this cannot be done. So it is not done, also where something has come there
+   * since: that takes a sheet which shows it. The bot hears why as they have read it. Any other reason tells of what has
+   * come since, which nobody has signed for.
+   */
+  async #asSigned(at: At, tool: Tool, sheet: Uint8Array): Promise<Outcome> {
+    try {
+      const { stated, unfit } = await at.limits.run((signal) => this.#factsOf(at, tool, signal));
+      const isAsRead = stated !== undefined && Buffer.from(sheet).equals(stated.payload);
+      if (unfit !== undefined && isAsRead) return { ...failure(unfit), applied: false };
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      if (!(e instanceof XinuError) || e.code === 'timeout') return neverRan(e);
+    }
+    const why =
+      'what stands there has changed since the owner was asked, and their sheet said that this cannot be done. Nothing was done; call again, and they are asked about it as it is now';
+    return { ...refused('conflict', why), applied: false };
   }
 
   /**
@@ -790,6 +897,24 @@ export class Executor implements ToolExecutor {
       const { id } = action;
       action = this.#p.store().readTx((r) => readAction(r, id));
     }
+    if (
+      action === undefined &&
+      !ending &&
+      !late &&
+      !stored.inputStarted &&
+      at.name === 'own_mac' &&
+      stored.wait?.needs === 'owner_takeover' &&
+      stored.wait.retry === 'mac_work'
+    ) {
+      if (this.#stands(at.ctx)) return this.#settle(at, null, { ...standsStill(), wait: stored.wait });
+      const ready = await this.#prepare(at);
+      if (!('tool' in ready)) return this.#settle(at, null, ready);
+      const judged = await this.#judge(at, ready);
+      if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
+      // Consume the retry before the first side effect. A crash must never send a job twice.
+      this.#steps.pend(at);
+      return this.#settle(at, ready.op, await this.#act(at, ready, judged));
+    }
     // The wait of an effect is noted before its receipt. Without one the row says what became of it.
     if (stored.wait !== undefined && (action === undefined || action.state === 'confirmed')) {
       if (late) at.late = 'over';
@@ -802,6 +927,12 @@ export class Executor implements ToolExecutor {
       at.ctx.commit((t) => {
         this.#steps.withdraw(t, left);
       });
+    if (action === undefined && stored.inputStarted)
+      return this.#settle(
+        at,
+        null,
+        refused('outcome_unknown', 'Input may have gone through. Look again before another step.'),
+      );
     if (action === undefined)
       return this.#settle(
         at,
@@ -825,6 +956,7 @@ export class Executor implements ToolExecutor {
     // What was allowed before the owner took the computer goes out after it was given back, and is judged again then.
     if (this.#stands(at.ctx)) return this.#settle(at, null, standsStill());
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
+    if (action.facts.risks.includes('desktop_commit')) ready.effect = 'external_effect';
     if (ready.effect === 'read') {
       const { runId, stepId, tool, operation, target, machine, account = null } = action;
       const given = { runId, stepId, tool, operation, target, machine, account };
@@ -843,7 +975,7 @@ export class Executor implements ToolExecutor {
     if (ready.effect === 'read' || !byOwner(action) || clock.now() - action.createdAt < LATE_MS) return null;
     const stated = await this.#state(at, ready);
     delete at.judged;
-    if (!('p' in stated)) return null;
+    if (!('p' in stated) || stated.unfit !== undefined) return null;
     const payload = await readBlob(blobs(), action.payloadBlob);
     const changed = changedSince(action, payload, stated.p, {
       ...{ now: clock.now(), varies: ready.tool.varies ?? [] },
@@ -929,6 +1061,11 @@ export class Executor implements ToolExecutor {
       return this.#settle(at, null, { ...said(''), wait });
     const found = await this.#find(at);
     if (!('tool' in found)) return this.#settle(at, null, found);
+    if (wait.needs === 'limit' && wait.shown === 'mac_room' && by === 'limit') {
+      const ready = { ...found, effect: this.#effectOf(at, found.op) };
+      const judged = await this.#judge(at, ready);
+      return this.#settle(at, ready.op, 'decision' in judged ? await this.#act(at, ready, judged) : judged);
+    }
     const waiter = found.tool;
     if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(wait, by));
     const end = { stepId: at.stepId, by, wait, asked: at.asked ?? [] };

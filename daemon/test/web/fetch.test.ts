@@ -186,6 +186,48 @@ test('fetch.text: long pages in pieces, every piece inside a mark that the page 
   assert.match(noteOf(past.pages[0]), /ends before/);
 });
 
+test('fetch.arxiv: the page of a paper gives its summary, and its PDF the words of the paper, each with its own source', async (t) => {
+  const x = await webLab(t);
+  const w = await task(x, ['arxiv.org']);
+  const id = '2601.01234';
+  const summary =
+    'We measure the noise of forty heat pumps in old houses over two winters. ' +
+    'A slower fan at night lowers it by six decibels, and the houses stay as warm as before. ' +
+    'We give all measurements and the program that we used.';
+  // As arXiv builds it: the summary in a quote, what else is known in a table, and scripts around them.
+  x.web.set(`arxiv.org/abs/${id}`, {
+    body: `<!doctype html><html lang="en"><head><title>[${id}] Quiet Pumps in Old Houses</title>
+      <meta name="citation_title" content="Quiet Pumps in Old Houses"><meta name="citation_pdf_url" content="https://arxiv.org/pdf/${id}">
+      <script src="/static/js/cite.js"></script></head><body><header><a href="/search">Search</a></header>
+      <main><div id="abs"><div class="dateline">[Submitted on 5 Jan 2026]</div>
+      <h1 class="title mathjax"><span class="descriptor">Title:</span>Quiet Pumps in Old Houses</h1>
+      <div class="authors"><span class="descriptor">Authors:</span><a href="/search/?query=Canary" rel="nofollow">Robin Canary</a></div>
+      <a class="mobile-submission-download" href="/pdf/${id}">View PDF</a>
+      <blockquote class="abstract mathjax"><span class="descriptor">Abstract:</span>${summary}</blockquote>
+      <div class="metatable"><table><tr><td>Subjects:</td><td>Sound (cs.SD)</td></tr></table></div></div></main></body></html>`,
+  });
+  x.web.set(`arxiv.org/pdf/${id}`, {
+    body: pdfOf(['1 Introduction. Old houses carry sound.', '2 Results. The mean was 31.4 decibels.']),
+    type: 'application/pdf',
+  });
+  const both = await open(x, w, [`https://arxiv.org/abs/${id}`, `https://arxiv.org/pdf/${id}`]);
+  assert.deepEqual(
+    both.pages.map((p) => p['status']),
+    ['ok', 'ok'],
+    words(both.called),
+  );
+  assert.equal(both.pages[0]?.['title'], `[${id}] Quiet Pumps in Old Houses`);
+  assert.ok(both.text(0).includes(summary), both.text(0));
+  assert.match(both.text(1), /Old houses carry sound\.[^]*The mean was 31\.4 decibels\./);
+  assert.equal(both.called.labels?.untrusted, true, "a paper is a stranger's text");
+  assert.notEqual(both.pages[0]?.['ref'], both.pages[1]?.['ref']);
+  assert.equal(
+    x.web.asked.filter((a) => a.host !== 'arxiv.org').length,
+    0,
+    'no reader and no other site is asked',
+  );
+});
+
 test('fetch.not_read: who does not let us in is not asked again by another way', async (t) => {
   const x = await webLab(t);
   x.list('jina', { kind: 'reader' });

@@ -48,8 +48,12 @@ final class HandClock: Clock {
     let id = UUID()
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { go in
-        state.withLock { $0.waits.append(Wait(id: id, until: deadline.at, go: go)) }
-        if Task.isCancelled { cancel(id) }
+        let due = state.withLock { state in
+          guard deadline.at > state.at else { return true }
+          state.waits.append(Wait(id: id, until: deadline.at, go: go))
+          return false
+        }
+        if due { go.resume() } else if Task.isCancelled { cancel(id) }
       }
     } onCancel: {
       cancel(id)
@@ -81,10 +85,13 @@ final class FakeField: TurnSink {
   private(set) var text: String
   private(set) var kept = ""
   var work = TurnWork.nothing
+  var workId: String? = "run_1"
+  private(set) var stopSource: TextBlock.Heard?
   var hasLink = true
   /// The place for what is to be sent cannot be written.
   var isFull = false
   private(set) var sent: [String] = []
+  private(set) var heard: [TextBlock.Heard] = []
   private(set) var stopped: [String] = []
   private(set) var written: [String] = []
   private(set) var set: [SaidSetting] = []
@@ -104,21 +111,27 @@ final class FakeField: TurnSink {
 
   var isUntouched: Bool { wasEmpty && edits == editsBefore }
   func begin() { (wasEmpty, editsBefore) = (text.isEmpty, edits) }
-  func keep(_ words: String) { kept = words }
+  var onKeep: (() -> Void)?
+  func keep(_ words: String) {
+    kept = words
+    onKeep?()
+  }
   func drop() { kept = "" }
   func write(_ words: String) {
     text = text.isEmpty ? words : text + " " + words
     written.append(words)
     kept = ""
   }
-  func send(_ words: String) async -> Bool {
+  func send(_ words: String, heard: TextBlock.Heard) async -> Bool {
     guard !isFull else { return false }
     sent.append(words)
+    self.heard.append(heard)
     kept = ""
     return true
   }
-  func stop(_ word: String) async throws {
+  func stop(_ word: String, heard: TextBlock.Heard) async throws {
     guard hasLink else { throw CancellationError() }
+    stopSource = heard
     stopped.append(word)
   }
   func took(setting words: String) -> Bool {

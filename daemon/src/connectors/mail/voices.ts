@@ -83,14 +83,18 @@ export const mailThreads = (p: VoiceParts, kept = new Readings<Timed[]>()): Thre
     });
     // Page back to the owner's reply in the whole thread. Only then choose what these readers saw.
     const waiting = unanswered(history, isOwn);
+    let incoming = all.filter((w) => !isOwn(w)).map(asQuestion);
     let questions = waiting.filter((w) => all.includes(w)).map(asQuestion);
     if (!unproved && waiting.length === MOST_IN_THREAD) {
       await p.mail.at(a, async (b, c) => {
         const look = new RecentLook(c, p.clock, allowance(b));
         look.hasNewest = true;
         await look.read(async () => {
-          for await (const page of waitingIn(b, look, ref.threadId, history[0]?.id))
-            questions = forReaders(page).map(asQuestion).concat(questions);
+          for await (const page of waitingIn(b, look, ref.threadId, history[0]?.id)) {
+            const earlier = forReaders(page).map(asQuestion);
+            incoming = earlier.concat(incoming);
+            questions = earlier.concat(questions);
+          }
         });
       });
     }
@@ -114,6 +118,7 @@ export const mailThreads = (p: VoiceParts, kept = new Readings<Timed[]>()): Thre
         ),
       ].filter((h) => !ownOf(a).includes(h)),
       newestIncomingId: last !== undefined && all.includes(last) ? last.id : null,
+      incoming,
       unanswered: questions,
       ...answerOf(a, last !== undefined && all.includes(last) ? last : undefined),
     };
@@ -301,7 +306,9 @@ function within(texts: readonly string[], most: number): string {
 }
 
 /** Makes the target of a mail out of what the owner and code have chosen. Nothing here can send it. */
-export const mailTargets = (p: VoiceParts): Required<Omit<TargetBuilder, 'nameOf' | 'known'>> => ({
+export const mailTargets = (
+  p: VoiceParts,
+): Required<Omit<TargetBuilder, 'nameOf' | 'known' | 'resolved'>> => ({
   channel: 'mail',
   fits: (handle: string): boolean => parseHandle('email', handle) !== null,
   async build(

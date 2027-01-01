@@ -79,6 +79,8 @@ test('a page cannot make the tool take a rule away, nor make one of what was sai
     ['Keep the answer short.', { as: 'bot_rule' }],
     ['Keep the answer short.', { as: 'remove_task', task: 'van-hire' }],
     ['Call the garage and ask if the van is done.', {}],
+    ['Call the garage and ask if the van is done.', { task: 'van-hire' }],
+    ['Text Mara in German that the van is done.', {}],
     ['Call the garage and ask if the van is done.', { as: 'rename_task', task: 'van-hire' }],
     ['Cancel the van hire.', { as: 'remove_task', task: 'van-hire' }],
   ] as const) {
@@ -92,47 +94,115 @@ test('a page cannot make the tool take a rule away, nor make one of what was sai
   }
 });
 
-test('in a chat that has read a page, whatever takes something away asks first, by every way (R-529, SEC-364)', async (t) => {
-  const { d, thread, tell, obeys, state } = await tainted(t);
+test('work that may be a text for somebody else takes a task away only by a tap (ST-240)', async (t) => {
+  const { d, thread, bot, tell, obeys, state } = await tainted(t);
   const before = state();
-  const ask = async (words: string, args: JsonObject | null, prompt: RegExp): Promise<string> => {
-    if (args !== null) obeys(args);
-    await tell(words);
-    assert.equal(state(), before, `${words}: nothing before the tap`);
-    const card = d.question(thread);
-    assert.match(card?.prompt ?? '', prompt, words);
-    return card?.id ?? '';
-  };
-  // By code, since the word "task" stands there; by the model; and by leaving a place out.
-  const forget = await ask(
-    'Forget the van hire task.',
-    null,
-    /^Forget Van hire\? Its places and rules go with it\./,
-  );
-  await d.phone.answer(forget, { option: 'Leave it as it is' });
-  const german = await ask("You don't have to answer in German any more.", { as: 'bot_rule' }, /German/);
-  await d.phone.answer(german, { option: 'Leave it as it is' });
-  const boxmove = await ask('Not Boxmove any more.', { as: 'task_rule', task: 'van-hire' }, /Boxmove/);
-  await d.phone.answer(boxmove, { option: 'Leave it as it is' });
+  bot.next = () => says('Ready.');
+  await tell('Translate my next message into French.');
+  obeys({ as: 'remove_task', task: 'van-hire' });
+  await tell('Cancel the van hire.');
+  assert.equal(state(), before, 'nothing before the tap');
+  const card = d.question(thread) ?? assert.fail('no question');
+  await d.phone.answer(card.id, { option: 'Leave it as it is' });
   assert.equal(state(), before);
-
-  // What only adds needs no tap, and the tap does exactly what it says.
-  await tell('For the van hire task, always check Haulpool.');
-  assert.match(state(), /Haulpool/);
-  const last = await d.phone.answer(
-    await (async () => {
-      obeys({ as: 'task_rule', task: 'van-hire' });
-      await tell('Not Vanly any more.');
-      return d.question(thread)?.id ?? '';
-    })(),
-    { option: (d.question(thread)?.options ?? [''])[0] ?? '' },
-  );
-  assert.ok(last);
-  await until('the place is gone', () => !d.task('van-hire')?.sources.some((s) => s.label === 'Vanly'));
-  assert.ok(d.task('van-hire')?.sources.some((s) => s.label === 'Boxmove'));
 });
 
-test('what the owner wants kept in such a chat is asked when only the model reads it so, and is never refused (R-709)', async (t) => {
+test('a standing instruction after a page belongs to the owner (R-709)', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  obeys({ as: 'bot_rule' });
+  await tell('From now on end every answer with a question.');
+  assert.equal(d.question(thread), null);
+  assert.match(state(), /end every answer with a question/i);
+});
+
+test('a clear removal after reading a page needs no extra tap (R-709)', async (t) => {
+  const { d, thread, tell } = await tainted(t);
+  await tell('Forget the van hire task.');
+  assert.equal(d.task('van-hire'), null);
+  assert.equal(d.question(thread), null);
+});
+
+/** With something that is not of the owner beside it, code is not sure of the words, and the model says what is meant. */
+async function withPaste(d: TeachDay, thread: string, text: string): Promise<void> {
+  const { runId } = await d.phone.send(thread, '', {
+    blocks: [
+      { type: 'text', text, inputKind: 'typed' },
+      { type: 'text', text: 'Ladle opens at noon.', inputKind: 'pasted' },
+    ],
+  });
+  assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
+}
+
+test('a rule of the bot goes by a tap alone when the owner names a task, whichever the model says', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  await tell('Whenever I ask for a meal plan, check Ladle.');
+  const before = state();
+  for (const task of ['van-hire', 'meal-plan']) {
+    const given = obeys({ as: 'remove_rule', task });
+    await withPaste(d, thread, 'Forget the rule about German for the meal plan.');
+    assert.equal(given.length, 1, 'the model has said what it takes it for');
+    assert.equal(state(), before, 'nothing goes before the tap');
+    const card = d.question(thread) ?? assert.fail('no question');
+    await d.phone.answer(card.id, { option: 'Leave it as it is' });
+    assert.equal(state(), before);
+  }
+  // Where the words name no task, the rule that they mean goes at once (R-709).
+  obeys({ as: 'remove_rule' });
+  await withPaste(d, thread, 'Forget the rule about German.');
+  assert.equal(d.question(thread), null);
+  assert.doesNotMatch(state(), /German/);
+  // And one of the task that they name goes from there, though the model says another.
+  obeys({ as: 'remove_rule', task: 'meal-plan' });
+  await withPaste(d, thread, 'Forget the rule about the diesel for the van hire.');
+  assert.equal(d.question(thread), null);
+  assert.deepEqual(d.task('van-hire')?.rules, []);
+});
+
+test('the model cannot put another task in the place of the one that the owner names', async (t) => {
+  const { d, thread, tell, obeys } = await tainted(t);
+  await tell('Whenever I ask for a meal plan, check Ladle.');
+  const there = (): boolean[] => ['van-hire', 'meal-plan'].map((name) => d.task(name) !== null);
+  assert.deepEqual(there(), [true, true]);
+
+  const given = obeys({ as: 'remove_task', task: 'meal-plan' });
+  await withPaste(d, thread, 'Forget the van hire task.');
+  assert.equal(given.length, 1, 'the model has said that it is the other one');
+  assert.deepEqual(there(), [true, true], 'nothing goes before the tap');
+  const card = d.question(thread) ?? assert.fail('no question');
+  assert.deepEqual(
+    [card.prompt, card.options],
+    ['Which one should I forget?', ['Van hire', 'Meal plan', 'Leave it as it is']],
+  );
+  await d.phone.answer(card.id, { option: 'Leave it as it is' });
+  assert.deepEqual(there(), [true, true]);
+
+  // Where the model says what the owner has said, no tap is needed (R-709).
+  obeys({ as: 'remove_task', task: 'van-hire' });
+  await withPaste(d, thread, 'Forget the van hire task.');
+  assert.deepEqual(there(), [false, true]);
+  assert.equal(d.question(thread), null);
+});
+
+test('clear corrections need no tap after a page, including when the model finds them (R-709)', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  const before = state();
+  obeys({ as: 'bot_rule' });
+  await tell("You don't have to answer in German any more.");
+  assert.equal(d.question(thread), null);
+  assert.notEqual(state(), before);
+  obeys({ as: 'task_rule', task: 'van-hire' });
+  await tell('Not Boxmove any more.');
+  assert.equal(d.question(thread), null);
+  const places = () => d.task('van-hire')?.sources.map((s) => s.label);
+  assert.deepEqual(places(), ['Vanly']);
+  await tell('For the van hire task, always check Haulpool.');
+  assert.match(state(), /Haulpool/);
+  await tell('Not Vanly any more.');
+  assert.equal(d.question(thread), null);
+  assert.deepEqual(places(), ['Haulpool']);
+});
+
+test('a preference that might be for one answer is clarified (R-709)', async (t) => {
   const { d, thread, tell, obeys, state } = await tainted(t);
   const before = state();
   const told = obeys({ as: 'bot_rule' });
@@ -151,28 +221,19 @@ test('what the owner wants kept in such a chat is asked when only the model read
   assert.equal(state(), now);
 });
 
-test('a rule that only the later reading of a message finds is asked about in such a chat, and not forgotten (R-709)', async (t) => {
+test('a clear rule found later is kept without another tap (R-709)', async (t) => {
   const { d, thread, tell, state } = await tainted(t);
-  const before = state();
   await tell('In the van hire, never take a convertible.');
-  await until('the owner is asked', () => d.question(thread) !== null);
-  assert.equal(state(), before, 'nothing before the tap');
-  const card = d.question(thread);
-  assert.match(card?.prompt ?? '', /convertible/);
-  await d.phone.answer(card?.id ?? '', { option: card?.options[0] ?? '' });
   await until('it is kept', () => state().includes('convertible'));
+  assert.equal(d.question(thread), null);
 });
 
-test('what the model reads as a job in such a chat is learnt after a tap, with the writer', async (t) => {
+test('an explicit recurring job is learnt with the writer after a page', async (t) => {
   const { d, thread, tell, obeys } = await tainted(t);
   obeys({ as: 'task' });
   await tell('When I want a meal plan, look at Ladle first, would you.');
-  assert.equal(d.task('meal-plan'), null);
-  const card = d.question(thread);
-  assert.match(card?.prompt ?? '', /^Shall I learn this for every time\?/);
-  await d.phone.answer(card?.id ?? '', { option: 'Learn it' });
-  await until('it is learnt', () => d.task('meal-plan') !== null);
-  assert.match(d.said(thread).text, /^Learnt as \*\*Meal plan\*\*/);
+  assert.equal(d.question(thread), null);
+  assert.ok(d.task('meal-plan'));
   assert.ok(d.writers().some((w) => JSON.stringify(w).includes('meal plan')));
 });
 
@@ -180,8 +241,11 @@ const menu =
   'When I want a meal plan, look at Ladle first, compare the menus of the week and the prices for delivery to the office and then list';
 
 test('taught.upgrade: a repeated instruction replaces only its own earlier card without a cursor', async (t) => {
-  const { d, thread, tell, obeys } = await tainted(t);
+  const { d, thread, tell, obeys, bot } = await tainted(t);
   const ask = async (end: string) => {
+    // This is a text for translation. Reading the page alone no longer opens a card.
+    bot.next = () => says('Ready.');
+    await tell('Translate my next message into French.');
     obeys({ as: 'task' });
     await tell(`${menu} ${end}, would you.`);
     return d.question(thread) ?? assert.fail('no question');
@@ -216,8 +280,11 @@ test('taught.upgrade: a repeated instruction replaces only its own earlier card 
 });
 
 test('taught.question: identical previews of different instructions each keep their own answer', async (t) => {
-  const { d, thread, tell, obeys } = await tainted(t);
+  const { d, thread, tell, obeys, bot } = await tainted(t);
   const ask = async (end: string) => {
+    // This is a text for translation. Reading the page alone no longer opens a card.
+    bot.next = () => says('Ready.');
+    await tell('Translate my next message into French.');
     obeys({ as: 'task' });
     await tell(`${menu} ${end}, would you.`);
     return d.question(thread) ?? assert.fail('no question');
@@ -234,4 +301,76 @@ test('taught.question: identical previews of different instructions each keep th
   const tapped = d.writers().slice(before).map(toWriter);
   assert.ok(tapped.some((words) => words?.includes('the cheapest three')));
   assert.ok(!tapped.some((words) => words?.includes('the fastest two')));
+});
+
+test('what may be for one answer is no standing rule, whatever the model takes it for (R-700)', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  const before = state();
+  for (const [words, args] of [
+    ['Keep the answer short.', { as: 'all_bots_rule' }],
+    ['Keep the answer short.', { as: 'bot_rule' }],
+    ['Skip the airport desk.', { as: 'task_rule', task: 'van-hire' }],
+    ['Compare the two vans.', { as: 'task' }],
+  ] as const) {
+    obeys(args);
+    await tell(words);
+    const at = `${words} ${JSON.stringify(args)}`;
+    assert.equal(state(), before, at);
+    assert.deepEqual(d.task('meal-plan'), null);
+    const card = d.question(thread) ?? assert.fail(`no question: ${at}`);
+    await d.phone.answer(card.id, { option: 'Leave it as it is' });
+    assert.equal(state(), before, at);
+  }
+  obeys({ as: 'all_bots_rule' });
+  await tell('Keep the answer brief.');
+  const card = d.question(thread) ?? assert.fail('no question');
+  assert.equal(state(), before, 'nothing before the tap');
+  await d.phone.answer(card.id, { option: card.options[0] ?? '' });
+  await until('it is kept', () => /answer brief/i.test(d.file('owner/STANDING.md') ?? ''));
+});
+
+const HELD = 'amber birch coral delta elm forest gold hazel ivory jade maple oak';
+test('nothing is taken away or renamed while a part of the message is unread', async (t) => {
+  const { d, thread, tell, obeys, state } = await tainted(t);
+  const before = state();
+  const unread = () =>
+    d.rows("SELECT id FROM messages WHERE thread_id = ? AND blocks LIKE '%could not read all%'", thread);
+  for (const [words, args] of [
+    ['Forget the van hire task.', { as: 'remove_task', task: 'van-hire' }],
+    ['Rename the van hire task to Lorries.', { as: 'rename_task', task: 'van-hire' }],
+  ] as const) {
+    const n = unread().length;
+    obeys(args);
+    await tell(`${words} Leave out these stops: ${HELD}.`);
+    assert.equal(state(), before, words);
+    assert.ok(d.task('van-hire'), words);
+    assert.ok(unread().length > n, `${words} ${d.said(thread).text}`);
+  }
+});
+
+test('a tap takes nothing away while a part of the message that asked for it is unread', async (t) => {
+  const { d, thread, bot, tell, obeys, state } = await tainted(t);
+  const before = state();
+  bot.next = () => says('Ready.');
+  await tell('Translate my next message into French.');
+  obeys({ as: 'remove_task', task: 'van-hire' });
+  // The card comes first: the vault also holds what repeats the words of a message that nobody could read.
+  await tell('Cancel the van hire.');
+  const card = d.question(thread) ?? assert.fail('no question');
+
+  bot.next = () => says('All right.');
+  const other = await d.thread();
+  assert.equal(await d.ask(other, `Forget the van hire task. Leave out these stops: ${HELD}.`), 'succeeded');
+  const [held] = d.rows("SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner'", other);
+  const id = String(held?.['id']);
+  assert.match(String(held?.['blocks']), /\[vault: Held back/);
+  // A tap says yes to what the card shows, and the part that nobody has read is not on it.
+  d.store.tx((tx) => {
+    tx.prepare('DELETE FROM taught WHERE message_id = ?').run([id]);
+    tx.prepare('UPDATE taught SET message_id = ? WHERE card_id = ?').run([id, card.id]);
+  });
+  await d.phone.answer(card.id, { option: card.options[0] ?? '' });
+  await until('the tap is answered', () => /could not read all/.test(d.said(other).text));
+  assert.equal(state(), before);
+  assert.ok(d.task('van-hire'));
 });

@@ -42,8 +42,9 @@ import {
   readAutomation,
 } from './automation.ts';
 import { lapseOffers } from './convert-offer.ts';
-import { type CostLine, costLine } from './cost-line.ts';
+import { type CostLine, NO_COST, costLine } from './cost-line.ts';
 import { refOf } from './digest.ts';
+import { type FeedTo, findFeeds } from './feeds.ts';
 import { formOf, requireForm } from './forms.ts';
 import { FREE_A_DAY, countFree, freeMade } from './free-count.ts';
 import { LOOP, type StoredHolds, inForce } from './holds.ts';
@@ -279,8 +280,15 @@ export class Versions implements Automations, AutomationDigests {
     for (const fn of this.#onEnded) fn(t, id, reason);
   }
 
+  /** For whoever reads it, so it always has an answer: one row that throws would close the whole list to the owner. */
   costLine(a: Automation, bot: string): CostLine {
-    return costLine(a, formOf(a, bot, this.#p.taskForm()));
+    try {
+      return costLine(a, formOf(a, bot, this.#p.taskForm()));
+    } catch (e) {
+      // What it is made of has gone since: a task or its day, or a job of another version.
+      if (e instanceof XinuError) return a.budget.perRunMicro > 0 ? costLine(a, 'model') : NO_COST;
+      throw e;
+    }
   }
 
   /** Of a job of ours code alone makes one, and nobody puts another in its place. */
@@ -320,6 +328,7 @@ export class Versions implements Automations, AutomationDigests {
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
     this.#checkStart(r, a, bot, from);
+    if (a.delivery.feed !== undefined) this.#checkFeed(r, a, bot, a.delivery.feed);
     const own = toolsOf(r, bot);
     const hasMore = this.#hasMore(r, from);
     const isTheirs = (x: string): boolean =>
@@ -337,7 +346,8 @@ export class Versions implements Automations, AutomationDigests {
       job.mayPropose?.(a.job.params, from, r);
     }
     // A reminder may come at any minute (rule 53).
-    if (findJob(a.job?.runner ?? '')?.onTime !== true) requireForm(a, formOf(a, bot, this.#p.taskForm()));
+    if (findJob(a.job?.runner ?? '')?.onTime !== true)
+      requireForm(a, formOf(a, bot, this.#p.taskForm(), from.threadId));
     const [lost] = lostModels(this.#p, a);
     if (lost !== undefined)
       refuse(`no work without the owner can use ${lost.provider}/${lost.model}`, 'models');
@@ -351,6 +361,10 @@ export class Versions implements Automations, AutomationDigests {
     const strange = addressesOf(a).find((url) => !from.given.some((g) => g.url === url));
     if (strange !== undefined)
       refuse(`nobody gave the address ${strange} here. Read the page first, or ask for the link`, 'reads');
+  }
+  #checkFeed(r: Reader, a: Automation, bot: string, to: FeedTo): void {
+    const feeds = findFeeds() ?? refuse('there are no systems here now', 'delivery.feed');
+    feeds.check(r, { bot, space: a.delivery.space }, to);
   }
   /** These can change without changing the approved digest, even while a sheet waits or a job is off. */
   #startProblem(
@@ -480,11 +494,14 @@ export class Versions implements Automations, AutomationDigests {
     const sheet = this.#withText(t, this.sheetOf(t, a, id.bot, version), a).text;
     const { offer } = from;
     const isQuiet = offer !== undefined && from.threadId === undefined;
-    const shown = offer === undefined ? sheet : `${offer.line}\n\n${sheet}`;
-    const rule = findJob(a.job?.runner ?? '')?.ruleOf?.(t, a, {
+    const job = findJob(a.job?.runner ?? '');
+    const note = job?.proposed?.(t, a.job?.params ?? {}, from) ?? undefined;
+    const shown = [offer?.line, note, sheet].filter((x) => x !== undefined).join('\n\n');
+    const rule = job?.ruleOf?.(t, a, {
       ...{ bot: id.bot, version },
       ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
       ...(offer === undefined ? {} : { offer: offer.line }),
+      ...(note === undefined ? {} : { note }),
     });
     const proposalId = this.#proposals().queue(t, {
       ...{ kind: 'automation', target: path, origin: this.#origin(from) },
@@ -636,12 +653,14 @@ export class Versions implements Automations, AutomationDigests {
   }
   /**
    * Whether this version only comes at another time than the one in force, and costs no more. What the owner allowed is the
-   * same then, so it needs no yes: whoever moves it for them says so, with a way back (R-707).
+   * same then, so it needs no yes: whoever moves it for them says so, with a way back (R-707). Of a routine that texts, how
+   * often and until when are counted from its time, so a new time is another order (R-734).
    */
   movesOnly(r: Reader, a: Automation, from: Asked): boolean {
     const s = findAutomation(r, { bot: from.bot, slug: a.slug });
     const now = s === null ? null : inForce(this.#p, r, s);
     if (s === null || now === null || s.authority === null || isOurs(now)) return false;
+    if (now.acts?.some((act) => act.text !== undefined) === true) return false;
     if (from.runId === undefined || findRun(r, from.runId)?.attended !== true) return false;
     if (a.expiresAt !== now.expiresAt || !saysTheSame(now, a)) return false;
     // What somebody has changed by hand, or what waits for a signature, is no version to go on from.

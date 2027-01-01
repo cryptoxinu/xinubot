@@ -155,6 +155,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
           look: (pictures, x) => reader.look(pictures, x),
           sees: (at) => seesPictures(h.optional('modelControl'), at),
           redactor: h.port('redactor'),
+          fill: (text, by) => h.optional('vaultUse')?.fill(text, by) ?? text,
           labels: h.port('labels'),
           judging: h.port('judging'),
           names: { program: 'ChatGPT', log: 'codex_plan' },

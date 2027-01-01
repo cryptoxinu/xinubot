@@ -17,6 +17,9 @@ final class VoiceField: TurnSink {
   var didSend: () -> Void = {}
   var didBegin: () -> Void = {}
 
+  /// The owner's newest message when the last one went from here.
+  private(set) var askedBefore: MessageId?
+
   private var wasEmpty = false
   private var editsBefore = 0
   private let place: ThreadId
@@ -29,6 +32,8 @@ final class VoiceField: TurnSink {
   }
 
   private var composer: ComposerState { model.composer }
+
+  var workId: String? { model.content.run?.id }
 
   var work: TurnWork {
     guard let run = model.content.run, run.isActive else { return .nothing }
@@ -61,11 +66,12 @@ final class VoiceField: TurnSink {
   }
 
   /// In one step with emptying the place, and with nothing of what is in the field.
-  func send(_ words: String) async -> Bool {
+  func send(_ words: String, heard: TextBlock.Heard) async -> Bool {
     guard !composer.isLocked else { return false }
-    let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken))]
+    let blocks = [MessageBlock.text(TextBlock(text: words, inputKind: .spoken, heard: heard))]
     // The words are in their place in the store, and come into the field when this is not opened.
     guard await composer.isOpen(for: blocks, pin: model.pin) else { return false }
+    askedBefore = model.content.messages.last { $0.role == .owner && $0.beside != true }?.id
     let (id, place, isBeside) = (model.id, place, composer.isBeside)
     let isKept = await withCheckedContinuation { answer in
       composer.afterSaving { workspace in
@@ -101,12 +107,12 @@ final class VoiceField: TurnSink {
   }
 
   /// Not by the outbox: there it would wait, and stop something else later.
-  func stop(_ word: String) async throws {
+  func stop(_ word: String, heard: TextBlock.Heard) async throws {
     let (id, workspace) = (model.id, model.workspace)
     guard workspace.link.isLive else { throw Problem.noConnection }
     let block: JSONObject = [
       "type": .string("text"), "text": .string(word),
-      "inputKind": .string(TextBlock.InputKind.spoken.rawValue),
+      "inputKind": .string(TextBlock.InputKind.spoken.rawValue), "heard": .string(heard.rawValue),
     ]
     _ = try await workspace.now(
       Mutation(

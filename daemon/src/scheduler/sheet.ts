@@ -4,7 +4,9 @@ import { givesStanding } from '../policy/standing-order.ts';
 import { actWords } from './acts.ts';
 import { type Automation, accountsOf, isScript } from './automation.ts';
 import { dollars } from './cost-line.ts';
+import { watchWords } from './forms.ts';
 import { mindWords } from './minds.ts';
+import { findFeeds } from './feeds.ts';
 import { findJob } from './registries.ts';
 
 const NOTIFY = {
@@ -50,7 +52,10 @@ export function sheetText(
     if (spans !== undefined) say('Does', spans.map((x) => ('text' in x ? x.text : x.name)).join(''));
     long(`Job "${a.job.runner}" with`, JSON.stringify(a.job.params, null, 2));
   }
-  if (a.task !== undefined) long(`Task "${a.task.name}" with`, JSON.stringify(a.task.inputs, null, 2));
+  if (a.task !== undefined) {
+    long(`Task "${a.task.name}" with`, JSON.stringify(a.task.inputs, null, 2));
+    say('Tells you only when', a.task.watch === undefined ? undefined : watchWords(a.task.watch));
+  }
   say('Needs a model each time, because', a.why);
   if (isScript(a.gate)) long(`Only when this check says so (${a.gate.language})`, a.gate.source);
   else if (a.gate !== undefined)
@@ -67,6 +72,11 @@ export function sheetText(
     );
   say('Mode of its bot', about.mode);
   say('Space', a.delivery.space);
+  const { feed } = a.delivery;
+  if (feed !== undefined) {
+    const name = about.r === undefined ? null : findFeeds()?.nameOf(about.r, s.ref.bot, feed);
+    say('Hands its results to', `the system “${name ?? feed.system}” (${feed.system}), under ${feed.feed}`);
+  }
   say('Tells you', NOTIFY[a.delivery.notify] + (a.brief === true ? '; this is the morning card' : ''));
   if (a.budget.perDayMicro > 0) {
     say('Budget', `${dollars(a.budget.perRunMicro)} for each run, ${dollars(a.budget.perDayMicro)} a day`);

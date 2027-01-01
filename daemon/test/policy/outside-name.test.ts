@@ -106,7 +106,7 @@ test('names.outside: each sentence with such a name holds the quote marks that w
 
 /** Where the words of strangers come in and we speak of them. */
 const AREAS = [
-  ...['mcp', 'skills', 'house', 'policy', 'connectors', 'gateway', 'find', 'errands', 'vault'],
+  ...['mcp', 'skills', 'house', 'policy', 'connectors', 'gateway', 'find', 'errands', 'vault', 'checkout'],
   ...['tools/calendar', 'tools/tracker', 'tools/browser'],
 ];
 const SAFE = /^(?:outsideName|insideQuotes|called)\(/;
@@ -122,11 +122,16 @@ const KNOWN: Record<string, readonly string[]> = {
     `gateway/newcomers.ts Array.from(insideQuotes(name.replace(/[\\s\\p{C}]+/gu, ' '))) .slice(0, NAME_LENGTH) .join('') .trim()`,
     'gateway/push/words.ts name',
     'vault/lost.ts name',
+    'vault/sent.ts from',
     'vault/lost.ts one.name',
     'vault/lost.ts d.name',
     'tools/calendar/card.ts line(aim.calendar)',
     'tools/calendar/card.ts line(aim.title)',
     'tools/tracker/extract.ts plainName(n)',
+    'checkout/cart.ts x',
+    'checkout/cart.ts l',
+    'checkout/cart.ts clean(button)',
+    'checkout/cart.ts clean(b)',
   ],
   'letters, digits and a few signs are all that it can hold': [
     // A SQLite full-text prefix, never displayed. earlierOf passes aboutOf tokens, only letters and digits from wordsOf.

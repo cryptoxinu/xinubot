@@ -3,7 +3,7 @@ import { cueOf } from '../cues.ts';
 import type { Found, Kind } from '../kinds.ts';
 import { isListed } from '../listed.ts';
 import { isInDate, isMoment } from '../moment.ts';
-import { isBeside, opensNothing } from '../opens-nothing.ts';
+import { isBeside, isHowItLooks, opensNothing } from '../opens-nothing.ts';
 import { isNumberOfAThing, isThing } from '../reference.ts';
 import { NAMES_A_SERVICE } from '../suspect.ts';
 import { type Token, bare, endsClause, hasDigit, isAddress, tokens } from '../text.ts';
@@ -167,6 +167,7 @@ export function marks(
       // "Everybody gets into the room with walnut tree": a reference is a number.
       if (isNumberOfAThing(text, p, list) || isListed(text, { ...p, kind: 'code' })) continue;
       if (isInDate(text, p) || opensNothing(text, p) || isBeside(text, p, found, list)) continue;
+      if (isHowItLooks(text, p, list, before)) continue;
       own.push(p);
     }
   }

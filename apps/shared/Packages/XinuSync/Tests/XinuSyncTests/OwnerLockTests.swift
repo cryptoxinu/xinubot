@@ -4,7 +4,9 @@ import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
+import XinuSigning
 import XinuStore
+import XinuVerify
 
 @testable import XinuSync
 
@@ -237,6 +239,45 @@ private let route = "/threads/\(thread)/messages"
     #expect((sent.first?.session != nil) == (state == "open" || state == "forgotten"))
     #expect((sent.last?.session != nil) == (state == "open"))
     #expect(faces(device).count == (state == "off" ? 0 : 1))
+    await workspace.close()
+  }
+
+  /// "In which house?" goes at once and past the outbox, and is proved like typed words. No other button of the house is.
+  @Test(arguments: ["open", "closed", "forgotten", "undo"])
+  func theChoiceOfAHouseIsProvedByTheOpenApp(_ state: String) async throws {
+    let device = try await phone()
+    let card = "crd_1"
+    let path = "/cards/\(card)/answer"
+    let lake = "dev_01JZ0000000000000000000066"
+    let ask = HouseAsk(
+      kind: .house, message: "msg_1",
+      homes: [HouseAskHome(name: "Home"), HouseAskHome(home: lake, name: "Lake house")],
+      parts: [], set: [])
+    await daemon.add(
+      card: CardRecord(
+        id: card, threadId: thread, state: .open, createdBy: .engine,
+        body: .house(HouseCard(line: "In which house?", parts: [], ask: ask))))
+    let workspace = try await device.open()
+    try await eventually("opened") { await daemon.lock?.openings == 1 }
+    if state == "closed" { device.client.lock.close() }
+    if state == "forgotten" { await daemon.turn { $0.lock?.sessions = [:] } }
+    let answer: JSONValue =
+      state == "undo"
+      ? .object(["action": .string("undo")])
+      : .object(["action": .string("house"), "home": .string(lake)])
+    try await workspace.atHome(
+      Mutation(
+        kind: .answer, route: "POST \(path)", body: ["answer": answer], threadId: thread,
+        cardId: card))
+    let sent = try await daemon.seen.filter { $0.path == path }.map {
+      try JSONDecoder().decode(CardAnswerRequest.self, from: $0.body)
+    }
+    #expect(sent.allSatisfy { $0.answer == answer })
+    // An opening that the daemon does not know proves nothing, and the choice goes once more as it is.
+    let isProved = ["open": [true], "forgotten": [true, false]][state] ?? [false]
+    #expect(sent.map { $0.session != nil } == isProved)
+    #expect(Set(sent.map(\.clientOpId)).count == sent.count)
+    #expect(faces(device).count == 1)
     await workspace.close()
   }
 
@@ -761,7 +802,344 @@ private let route = "/threads/\(thread)/messages"
     await workspace.close()
   }
 
+  @Test(arguments: [
+    "once", "routine", "changed", "madeAgain", "closed", "wrongMessage", "wrongRun", "unapproved",
+    "lost",
+  ])
+  func aTextOrderNeedsTheSameProvedMessageAndWork(_ test: String) async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    #expect(workspace.textSigning == nil, "off pending audit")
+    let orders = workspace.textOrders
+    orders.signingEnabled = true
+    let words = "Text the time to the studio"
+    try await order(words, workspace)
+    try await arrives([words], workspace)
+    try await eventually("the proved order arrived") { orders.changes == 1 }
+    let message = try #require(await daemon.messages.first)
+    let run = try #require(message.runId)
+    let isRoutine = ["routine", "madeAgain", "unapproved"].contains(test)
+    let time = slept.date.millis
+    let ref = AutomationRef(bot: "sage", slug: "weekly", version: 3, digest: sha256Hex("plan"))
+    if test == "routine" || test == "madeAgain" { orders.approved([ref]) }
+    let work = TextWorkOrder(
+      orderId: "one", workId: isRoutine ? ref.slug : (test == "wrongRun" ? "another" : run),
+      revision: isRoutine ? ref.version : 1,
+      messageId: test == "wrongMessage" ? "another" : message.id,
+      workDigest: isRoutine ? ref.digest : sha256Hex(words), scope: isRoutine ? .routine : .once,
+      bot: ref.bot, space: "personal", account: "home", binding: 1, chat: "chat_1",
+      participants: ["studio@example.org"], group: false, purpose: words,
+      perRun: 1, perDay: 1, issuedAt: time, expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1",
+      ownId: isRoutine ? "own_1" : nil)
+    let card = TextWorkCard(ordered: true, order: work, state: .pending)
+    var returned = card
+    if test == "changed" { returned.order.participants = ["other@example.org"] }
+    if test == "madeAgain" { returned.order.ownId = "own_2" }
+    await daemon.turn { [returned] in
+      if test == "lost" { $0.lostRoutes["/text-orders"] = 1 }
+      $0.beside = { _, path, _ in
+        switch path {
+        case "/text-orders":
+          return try JSONEncoder().encode(TextWorkList(orders: [returned]))
+        case "/text-orders/one/sign": return try JSONEncoder().encode(TextWorkResult(active: true))
+        default: return nil
+        }
+      }
+    }
+    if test == "lost" {
+      await #expect(throws: TransportError.hostSilent) {
+        try await workspace.signTextOrder(card) { true }
+      }
+      try await workspace.signTextOrder(card) { true }
+      #expect(await daemon.seen.allSatisfy { $0.path != "/text-orders/one/sign" })
+      try await workspace.refreshTextOrders()
+      #expect(orders.cards == [card])
+      #expect(orders.needsReview(card))
+      #expect(orders.interrupted.contains(work.orderId))
+      await workspace.touched()
+      let before = faces(device).count
+      try await workspace.finishTextOrder(card)
+      #expect(faces(device).count == before + 1)
+      #expect(!orders.needsReview(card))
+    } else if test == "changed" || test == "madeAgain" {
+      await #expect(throws: WorkspaceError.askedNoLonger) {
+        try await workspace.signTextOrder(card) { true }
+      }
+    } else {
+      try await workspace.signTextOrder(card) { test != "closed" }
+    }
+    if test != "closed" { try await workspace.signTextOrder(card) { true } }
+    let sent = await daemon.seen.filter { $0.path == "/text-orders/one/sign" }
+    if test == "once" || test == "routine" || test == "lost" {
+      #expect(sent.count == 1)
+      let post = try #require(sent.first)
+      let request = try JSONDecoder().decode(SignTextWork.self, from: post.body)
+      let canonical = try canonicalJson(work)
+      #expect(request.signed.body == canonical)
+      let signed = try JSONDecoder().decode(
+        TextWorkOrder.self, from: Data(request.signed.body.utf8))
+      #expect(signed.ownId == (isRoutine ? "own_1" : nil))
+    } else {
+      #expect(sent.isEmpty)
+    }
+    await workspace.close()
+  }
+
+  @Test(arguments: [true, false]) func renewalNeedsTheExactSameTermsAndAnOwnerTap(expired: Bool)
+    async throws
+  {
+    let device = try await phone()
+    let workspace = try await device.open()
+    workspace.textOrders.signingEnabled = true
+    let time = slept.date.millis
+    let old = TextWorkOrder(
+      orderId: "first", workId: "weekly", revision: 2, messageId: "msg_1",
+      workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: time - 1_000,
+      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_1", ownId: "own_1")
+    var previous = old
+    if expired { previous.expiresAt = time - 1 }
+    let active = TextWorkCard(ordered: true, order: previous, state: .active)
+    var next = old
+    next.orderId = "next"
+    next.issuedAt = time
+    next.expiresAt = time + 180 * 86_400_000
+    let renewal = TextWorkCard(ordered: false, order: next, state: .pending, renewal: true)
+    #expect(workspace.renewal(of: active, among: [renewal]) == renewal)
+    for change in ["people", "words", "count", "binding", "work", "own", "scope", "exact", "date"] {
+      var other = renewal
+      switch change {
+      case "people": other.order.participants = ["two@example.org"]
+      case "words": other.order.purpose += " and place"
+      case "count": other.order.perDay += 1
+      case "binding": other.order.binding += 1
+      case "work": other.order.revision += 1
+      case "own": other.order.ownId = "own_2"
+      case "scope": other.order.scope = .once
+      case "exact": other.order.exactSha256 = sha256Hex("Ten")
+      default: other.order.expiresAt += 1
+      }
+      #expect(workspace.renewal(of: active, among: [other]) == nil)
+    }
+    // The routine before it had the same name. Its order is not the one that this renews.
+    var before = old
+    before.orderId = "before"
+    before.ownId = "own_0"
+    let other = TextWorkCard(ordered: true, order: before, state: .active)
+    let available = expired ? [other, renewal] : [other, active, renewal]
+    await daemon.turn {
+      $0.beside = { _, path, _ in
+        switch path {
+        case "/text-orders":
+          return try JSONEncoder().encode(TextWorkList(orders: available))
+        case "/text-orders/next/sign": return try JSONEncoder().encode(TextWorkResult(active: true))
+        default: return nil
+        }
+      }
+    }
+    try await workspace.signTextOrder(renewal) { true }
+    #expect(await daemon.seen.allSatisfy { $0.path != "/text-orders/next/sign" })
+    try await workspace.refreshTextOrders()
+    await workspace.touched()
+    let looks = faces(device).count
+    try await workspace.finishTextOrder(renewal)
+    #expect(faces(device).count == looks + 1)
+    #expect(workspace.textOrders.cards == [other])
+    #expect(await daemon.seen.count { $0.path == "/text-orders/next/sign" } == 1)
+    await workspace.close()
+  }
+
+  @Test(arguments: [true, false]) func anotherDeviceCanStopButNeverSign(pending: Bool) async throws
+  {
+    let device = try await phone()
+    await daemon.turn { $0.settings.isPaused = true }
+    let workspace = try await device.open()
+    #expect(workspace.link == .paused)
+    let orders = workspace.textOrders
+    let time = slept.date.millis
+    let work = TextWorkOrder(
+      orderId: "other", workId: "weekly", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: time,
+      expiresAt: time + 60_000, epoch: 1, deviceId: "dev_2", ownId: "own_1")
+    let foreign = TextWorkCard(ordered: true, order: work, state: pending ? .pending : .active)
+    var local = foreign
+    local.order.orderId = "local"
+    local.order.deviceId = workspace.deviceId
+    local.state = .pending
+    var renewal = foreign
+    renewal.order.orderId = "next"
+    renewal.state = .pending
+    renewal.ordered = false
+    renewal.renewal = true
+    renewal.order.issuedAt += 1
+    renewal.order.expiresAt += 60_000
+    let list = TextWorkList(orders: pending ? [foreign, local] : [foreign, renewal, local])
+    await daemon.turn {
+      $0.beside = { _, path, _ in
+        switch path {
+        case "/text-orders": return try JSONEncoder().encode(list)
+        case "/text-orders/other/revoke":
+          return try JSONEncoder().encode(TextWorkResult(active: false))
+        default: return nil
+        }
+      }
+    }
+    try await workspace.refreshTextOrders()
+    #expect(orders.cards == list.orders && !orders.needsReview(local))
+    let before = faces(device).count
+    orders.signingEnabled = true
+    #expect(!orders.needsReview(foreign) && orders.needsReview(local))
+    #expect(!orders.needsReview(renewal))
+    #expect(workspace.renewal(of: foreign, among: list.orders) == nil)
+    try await workspace.signTextOrder(foreign) { true }
+    await #expect(throws: WorkspaceError.askedNoLonger) {
+      try await workspace.finishTextOrder(foreign)
+    }
+    orders.signingEnabled = false
+    try await workspace.takeBackText(foreign)
+    #expect(orders.cards == [local])
+    #expect(faces(device).count == before)
+    let posts = await daemon.seen.filter {
+      $0.method == "POST" && $0.path.hasPrefix("/text-orders/")
+    }
+    #expect(posts.map(\.path) == ["/text-orders/other/revoke"])
+    await workspace.close()
+  }
+
+  @Test(arguments: [true, false]) func takeBackWaitsForTheHost(confirmed: Bool) async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    let orders = workspace.textOrders
+    let work = TextWorkOrder(
+      orderId: "one", workId: "run_1", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("Send the time"), scope: .once, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: slept.date.millis,
+      expiresAt: slept.date.millis + 60_000, epoch: 1, deviceId: "dev_1")
+    let card = TextWorkCard(ordered: true, order: work, state: confirmed ? .active : .pending)
+    await daemon.turn {
+      $0.holds = "/text-orders/one/revoke"
+      $0.beside = { method, path, _ in
+        if path == "/text-orders" { return try JSONEncoder().encode(TextWorkList(orders: [card])) }
+        guard method == "POST", path == "/text-orders/one/revoke" else { return nil }
+        return try JSONEncoder().encode(TextWorkResult(active: !confirmed))
+      }
+    }
+    try await workspace.refreshTextOrders()
+    let stopping = Task { try await workspace.takeBackText(card) }
+    do {
+      try await eventually("the stop is on its way") {
+        await daemon.seen.contains { $0.path == "/text-orders/one/revoke" }
+      }
+      try await workspace.refreshTextOrders()
+      #expect(orders.stopState(card) == .sending && orders.cards == [card])
+      if confirmed {
+        await daemon.turn {
+          $0.beside = { _, path, _ in
+            guard path == "/text-orders/one/revoke" else { return nil }
+            return try JSONEncoder().encode(TextWorkResult(active: false))
+          }
+        }
+        try await workspace.refreshTextOrders()
+        #expect(orders.cards.isEmpty && orders.unlistedStop == .sending)
+      }
+    } catch {
+      await daemon.letGo()
+      throw error
+    }
+    await daemon.letGo()
+    if confirmed {
+      try await stopping.value
+    } else {
+      await #expect(throws: DaemonError.unreadable) { try await stopping.value }
+      try await workspace.refreshTextOrders()
+      orders.signingEnabled = true
+      #expect(orders.stopState(card) == .retry && !orders.needsReview(card))
+      await daemon.turn {
+        $0.beside = { _, path, _ in
+          guard path == "/text-orders/one/revoke" else { return nil }
+          return try JSONEncoder().encode(TextWorkResult(active: false))
+        }
+      }
+      try await workspace.takeBackText(card)
+    }
+    #expect(orders.cards.isEmpty && orders.stopState(card) == nil && orders.unlistedStop == nil)
+    #expect(await daemon.seen.count { $0.path.hasSuffix("/revoke") } == (confirmed ? 1 : 2))
+    await workspace.close()
+  }
+
+  /// A purge takes the words of an order that still ends, and with them its row. `asked`: the stop was asked for here,
+  /// or the list only said that the order ends.
+  @Test(arguments: [true, false]) func aStopStaysUntilTheHostConfirmsIt(asked: Bool) async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    let orders = workspace.textOrders
+    let work = TextWorkOrder(
+      orderId: "one", workId: "weekly", revision: 1, messageId: "msg_1",
+      workDigest: sha256Hex("plan"), scope: .routine, bot: "sage", space: "personal",
+      account: "home", binding: 1, chat: "chat_1", participants: ["one@example.org"],
+      group: false, purpose: "Send the time", perRun: 1, perDay: 1, issuedAt: slept.date.millis,
+      expiresAt: slept.date.millis + 60_000, epoch: 1, deviceId: "dev_1", ownId: "own_1")
+    let card = TextWorkCard(ordered: true, order: work, state: asked ? .active : .ending)
+    func answers(_ list: [TextWorkCard], stopped: Bool) async {
+      await daemon.turn {
+        $0.beside = { _, path, _ in
+          switch path {
+          case "/text-orders": return try JSONEncoder().encode(TextWorkList(orders: list))
+          case "/text-orders/one/revoke":
+            return try JSONEncoder().encode(TextWorkResult(active: !stopped))
+          default: return nil
+          }
+        }
+      }
+    }
+    func stops() async -> Int { await daemon.seen.count { $0.path == "/text-orders/one/revoke" } }
+
+    await answers([card], stopped: false)
+    try await workspace.refreshTextOrders()
+    if asked {
+      await #expect(throws: DaemonError.unreadable) { try await workspace.takeBackText(card) }
+    }
+    let first = asked ? 1 : 0
+    #expect(orders.stopState(card) == .retry && orders.unlistedStop == nil)
+
+    await answers([], stopped: false)
+    for _ in 0..<2 {
+      try await workspace.refreshTextOrders()
+      #expect(orders.cards.isEmpty && orders.unlistedStop == .retry)
+    }
+    #expect(await stops() == first)
+    try await workspace.checkTextOrders()
+    #expect(orders.unlistedStop == .retry, "the Host has not confirmed it")
+    #expect(await stops() == first + 1)
+
+    await answers([], stopped: true)
+    try await workspace.checkTextOrders()
+    #expect(orders.unlistedStop == nil)
+    try await workspace.checkTextOrders()
+    #expect(await stops() == first + 2, "a confirmed stop is not asked for again")
+    await workspace.close()
+  }
+
   // MARK: One look for several signatures
+
+  /// Even in an open app, confirming the home network asks at the tap (R-464).
+  @Test func cancellingTheHomeNetworkSignatureLeavesItUnconfirmed() async throws {
+    let device = try await phone()
+    let workspace = try await device.open()
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    let home = OwnerHouseNetwork(
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", mark: "one", at: 5)
+    await #expect(throws: WorkspaceError.notSigned) {
+      try await workspace.submit(.houseNetwork(home), reason: "This is my home")
+    }
+    #expect(faces(device) == ["Open Xinu Bot", "This is my home"])
+    #expect(await daemon.seen.allSatisfy { $0.path != "/house/network" })
+    await workspace.close()
+  }
 
   @Test(arguments: [true, false]) func aSheetTakesTheLookThatOpenedTheApp(lasts: Bool) async throws
   {

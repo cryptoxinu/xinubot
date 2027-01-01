@@ -1,8 +1,11 @@
 import { join } from 'node:path';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerResumeGuard, registerSpaceGate, spaceOpened } from '../engine/registry.ts';
+import { XinuError } from '../errors.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { Ledger } from './ledger.ts';
+import { REMOVAL_OPEN } from './open-lines.ts';
 import { endTrust } from './trust.ts';
 
 /** Before the part that purges (L12) and before anything listens. */
@@ -39,6 +42,11 @@ export function ledgerModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModul
       h.provide('ledgerCopy', made);
       h.provide('ledgerReplay', made);
       registerSpaceGate('ledger', (space) => made.isClosed(space));
+      onNoticeAction(REMOVAL_OPEN, (t, _, action) => {
+        if (action !== 'go_on') throw new XinuError('unsupported', 'this notice has no such button');
+        made.goOn(t);
+        return 'final';
+      });
       registerResumeGuard('ledger', (r) => {
         const count = made.awaited(r).length;
         if (count === 0)

@@ -6,7 +6,8 @@ import { pathError } from '../paths/open.ts';
 import { bearing } from '../outcome.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { placeAttachments } from './attachments.ts';
-import { type FileParts, type InRun, bytes, isFree, readable, textAt } from './parts.ts';
+import { ofGuarded } from './guarded.ts';
+import { type FileParts, type InRun, bytes, isFree, pathsOf, readable, textAt } from './parts.ts';
 import { requireHost, placeOf } from './host-folder.ts';
 import { isDigest } from './read.ts';
 
@@ -31,6 +32,7 @@ export async function lookAt(
   const at = readable(p, path, ctx.runId);
   if (!isFree(at) && ctx.approved?.target['path'] !== at.real)
     throw new XinuError('policy_blocked', `${path} is in no folder that the owner has opened`);
+  if (at.unreached !== undefined) throw at.unreached;
   return at;
 }
 
@@ -45,14 +47,19 @@ export async function readFacts(
   await p.folders.refresh?.();
   await placeAttachments(p, ctx);
   const at = readable(p, path, ctx.runId);
-  try {
-    if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
-    else statSync(at.real);
-  } catch (e) {
-    throw pathError(e, path);
-  }
   // Without a subject: a grant can name a folder that the owner chose and nothing else on the Mac.
-  return { ...none, target: { path: at.real }, payload: bytes(`${says}: ${at.real}`) };
+  const sheet = `${says}: ${at.named === undefined ? '' : `${at.named}, which leads to `}${at.real}`;
+  const look = async (): Promise<ActionFacts> => {
+    try {
+      if (at.hostChoice) await requireHost(p.host)().call('files.stat', { place: placeOf(at) });
+      else statSync(at.real);
+    } catch (e) {
+      throw pathError(e, path);
+    }
+    return { ...none, target: { path: at.real }, paths: pathsOf([at]), payload: bytes(sheet) };
+  };
+  if (at.zone !== 'guarded') return look();
+  return ofGuarded(at, { path, text: `${says}: ${path}`, sheet, isWritten: false, facts: none }, look);
 }
 
 /** A read that failed has changed nothing, also one that the owner had to allow. */

@@ -7,6 +7,7 @@ import type { MailPort } from '../../src/connectors/mail/module.ts';
 import { mailModule } from '../../src/connectors/mail/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import type { Host } from '../../src/host.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
 import { type MailSwitch, mailKey } from '../../src/policy/mail-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { refOf } from '../../src/tools/outcome.ts';
@@ -56,11 +57,15 @@ export const textOf = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 
 /** The mail of made-up people, read by the real module through real Connections, policy, tools and store. */
-export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } = {}): Promise<MailTest> {
+export async function mailStart(
+  t: TestContext,
+  o: { more?: (h: Host) => void; readOwner?: ReadOwner } = {},
+): Promise<MailTest> {
   let got!: ReturnType<typeof wireTools>;
   const refusedSearches: Refused[] = [];
   const c = await connectionsStart(t, {
     mail: 'ships',
+    ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
     more(h) {
       got = wireTools(h);
       h.provide('refusedSearches', {
@@ -81,11 +86,13 @@ export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } 
   });
   let [calls, signed] = [0, 0];
   const again = c.restart.bind(c);
+  let starts = 0;
   const x: MailTest = Object.assign(c, {
     mails: new FakeMail(c.web, c.clock, { google: c.auth.google, microsoft: c.auth.microsoft }),
     refusedSearches,
     mailPort: c.port('mail'),
     async restart() {
+      starts += 1;
       await again();
       await c.f.host?.need('mail');
       Object.assign(x, { mailPort: c.port('mail') });
@@ -127,7 +134,11 @@ export async function mailStart(t: TestContext, o: { more?: (h: Host) => void } 
     async beginOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait === undefined ? called.stepId : refOf(called.stepId, wait);
-      const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));
+      const mine = starts;
+      const resumed = got.executor.resume({ ...w.ctx, resumed: { ref, by } });
+      const all = await inTime(c, resumed, () => mine === starts);
+      // The engine takes the run up again with a context of its own, in which no earlier call waits.
+      w.ctx = { ...w.ctx };
       return (
         all.find((r) => r.result.stepId === called.stepId)?.result ?? assert.fail('the call did not go on')
       );

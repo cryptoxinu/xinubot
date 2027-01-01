@@ -3,6 +3,7 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Helper } from '../../helper/client.ts';
 import { XinuError } from '../../errors.ts';
 import type { FileRecord, Workspace } from '../../engine/workspace.ts';
+import type { JudgedPath } from '../../policy/types.ts';
 import type { KnownFile } from '../../store/file-records.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -126,26 +127,33 @@ export async function ownIn(
 
 export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);
 
-/** The path of something that may be read, or why it may not. `outside` still needs the owner's word. */
+/** The path of something that may be read, or why it may not. `outside` and `guarded` still need the owner's word. */
 export function readable(p: FileParts, input: string, runId: string): Resolved {
   const at = forRead(p.guard, input, runId);
   if (at.zone === 'sensitive')
     throw new XinuError(
       'policy_blocked',
-      `${input} is on the list of what no bot may touch, such as keys, passwords and browser data; nobody can allow it`,
+      `${input} holds Xinu Bot itself together, such as its keys and its log, and no bot may touch it. The owner changes that in the app`,
     );
   return at;
 }
-
 /**
  * Whether the owner has opened no folder for writing around it. Their order opens this one place: whoever writes there
  * states `asksEachTime`, and no version before is kept, since Undo reaches opened folders alone (rule 2).
  */
 export const isUnopened = (at: Pick<Resolved, 'zone'>): boolean =>
-  at.zone === 'outside' || at.zone === 'folder_read';
+  at.zone === 'outside' || at.zone === 'folder_read' || at.zone === 'guarded';
+
+/** What the policy is told of the paths of a call: a name on the way that is guarded counts beside where it leads. */
+export const pathsOf = (all: readonly Resolved[]): JudgedPath[] =>
+  all.flatMap(({ real, zone, named }) => [
+    { path: real, isGuarded: zone === 'guarded' && named === undefined },
+    ...(named === undefined ? [] : [{ path: named, isGuarded: true }]),
+  ]);
 
 /** Whether nobody has to be asked before this is read. */
-export const isFree = (at: Resolved): boolean => at.zone !== 'outside' && at.zone !== 'sensitive';
+export const isFree = ({ zone }: Resolved): boolean =>
+  zone === 'workspace' || zone === 'folder_read' || zone === 'folder_write';
 
 /** For an approved action or an outside effect, report a known failure before anything changed. */
 export async function provably<T extends ToolResult>(

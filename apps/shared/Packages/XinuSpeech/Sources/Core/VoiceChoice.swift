@@ -15,13 +15,19 @@ public struct SystemVoice: Sendable, Equatable, Identifiable {
   public let quality: Quality
   /// Made for fun, or old. It is taken only when there is no other.
   public let isOdd: Bool
+  /// It sounds like somebody who lives. No bot has such a voice, also when there is no other.
+  public let isSomebody: Bool
 
-  public init(id: String, name: String, language: String, quality: Quality, isOdd: Bool = false) {
+  public init(
+    id: String, name: String, language: String, quality: Quality, isOdd: Bool = false,
+    isSomebody: Bool = false
+  ) {
     self.id = id
     self.name = name
     self.language = language
     self.quality = quality
     self.isOdd = isOdd
+    self.isSomebody = isSomebody
   }
 }
 
@@ -45,7 +51,8 @@ public enum VoiceChoice {
   public static func offered(in locale: Locale, among all: [SystemVoice]) -> [SystemVoice] {
     guard let language = locale.language.languageCode?.identifier else { return [] }
     let same = all.filter {
-      Locale(identifier: $0.language).language.languageCode?.identifier == language
+      !$0.isSomebody
+        && Locale(identifier: $0.language).language.languageCode?.identifier == language
     }
     let region = locale.region?.identifier
     let near = same.filter { Locale(identifier: $0.language).region?.identifier == region }

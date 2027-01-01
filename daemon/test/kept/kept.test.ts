@@ -110,6 +110,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'e', part: 'errands', does: "DELETE FROM cards WHERE kind = 'errand'" },
   { letter: 'e', part: 'calls', does: "UPDATE calls SET state = 'closed' WHERE state = 'offered'" },
   { letter: 'e', part: 'calls', does: 'DELETE FROM call_callbacks' },
+  { letter: 'b', part: 'meetings', does: 'DELETE FROM meeting_lines WHERE n = 2' },
+  { letter: 'b', part: 'meetings', does: 'UPDATE meetings SET notes = NULL' },
   // One job is done, and one was cut off.
   {
     letter: 'e',

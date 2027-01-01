@@ -58,6 +58,7 @@ export function purgeModule(o: { dir: DataDir }): DaemonModule {
             }),
         },
         revocations: () => h.optional('revocationLedger'),
+        olderSets: () => h.optional('backupService')?.olderSets() ?? null,
         without: () => h.without(),
       });
       h.provide('purger', purger);

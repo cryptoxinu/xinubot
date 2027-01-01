@@ -5,10 +5,12 @@ import type {
   HouseActRequest,
   HouseCandidatePatch,
   HouseFindAnswer,
+  HouseFindRequest,
   HouseGoneAnswer,
   HouseGroupPatch,
   HouseLookAnswer,
   HouseLookRequest,
+  HouseNetworkNo,
   HousePairAnswer,
   HousePairRequest,
   HousePartPatch,
@@ -168,14 +170,14 @@ export function mountHouse(o: {
     handle: (_t, _q, _c, answer) => ok(answer as HouseReadAnswer),
   });
 
-  mount<RouteInput<Operation>, HouseFindAnswer>('POST /house/find', {
-    prepare: () => house().find(),
+  mount<RouteInput<HouseFindRequest>, HouseFindAnswer>('POST /house/find', {
+    prepare: ({ body }) => house().find(body.home),
     handle: (_t, _q, _c, until) => ok({ until: until as number }),
   });
 
   mountTransient<RouteInput<HousePairRequest>>('POST /house/pair', {
     async run({ body }, c) {
-      const { clientOpId, proof, candidate } = body;
+      const { clientOpId, proof, candidate, home } = body;
       const key = `${c.deviceId} ${clientOpId}`;
       const note = (status: PairState | `${typeof FAILED}${WhyFailed}`): void =>
         store().setOp({ deviceId: c.deviceId, clientOpId, route: 'POST /house/pair' }, { status });
@@ -183,10 +185,8 @@ export function mountHouse(o: {
         let status: Parameters<typeof note>[0] = 'failed';
         try {
           const given = proof.code === undefined ? {} : { code: proof.code };
-          const { why, ...answer } = await house().pair(given, candidate, {
-            deviceId: c.deviceId,
-            clientOpId,
-          });
+          const by = { deviceId: c.deviceId, clientOpId };
+          const { why, ...answer } = await house().pair(given, candidate, by, home);
           status = why === undefined ? answer.state : `${FAILED}${why}`;
           return answer;
         } finally {
@@ -258,8 +258,9 @@ export function mountHouse(o: {
     },
   });
   mount<RouteInput<HouseSceneRequest>, HouseSceneAnswer>('POST /house/scenes', {
-    handle(t, { body: { name, parts } }) {
-      const { group, words } = house().edits.saveScene(t, name, parts);
+    handle(t, { body: { name, parts, home } }) {
+      const { edits } = house();
+      const { group, words } = edits.saveScene(t, name, parts ?? edits.partsToSave(t, home));
       if (group === null) throw new XinuError('conflict', words);
       return ok({ group, words });
     },
@@ -308,6 +309,21 @@ export function mountHouse(o: {
     handle(_t, q, c) {
       house().looks.close(idOf(q), c.deviceId);
       return ok({});
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, Done>('POST /house/network', {
+    handle(t, _q, { signed }) {
+      if (signed?.kind !== 'house_network')
+        throw new XinuError('approval_mismatch', 'the signature is for something else');
+      house().isHome(t, signed);
+      return ok({ ok: true });
+    },
+  });
+  mount<RouteInput<HouseNetworkNo>, Done>('POST /house/network/no', {
+    handle(t, { body }) {
+      house().isNoHome(t, body.mark, body.forget);
+      return ok({ ok: true });
     },
   });
 

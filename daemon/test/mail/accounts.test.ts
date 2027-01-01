@@ -320,13 +320,20 @@ test('mail.no_send_path', async (t) => {
     'thread',
     'label',
     'archive',
+    'trash',
     'leave_list',
   ]);
   const outside = Object.values(tool?.operations ?? {}).filter((o) => o.effect === 'external_effect');
-  // Two stay in the owner's own mailbox, and leaving a list asks him each time. None of them sends a mail or deletes one.
+  // Three stay in the owner's own mailbox, and leaving a list asks him each time. None of them sends a mail, and the one that
+  // puts it in the Trash is the only one that counts as deleting.
   assert.deepEqual(
     outside.map((o) => o.reach),
-    ['own', 'own', 'others'],
+    ['own', 'own', 'own', 'others'],
+  );
+  const deleting = Object.entries(tool?.operations ?? {}).filter(([, o]) => o.deletes === true);
+  assert.deepEqual(
+    deleting.map(([name]) => name),
+    ['trash'],
   );
   // Nothing that is given to other parts can write, whatever its name.
   const { connector, threads, targets, people } = x.mailPort;

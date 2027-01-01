@@ -15,6 +15,17 @@ public enum PlainSpeech {
     return reader.read()
   }
 
+  // MARK: While it is written
+
+  /// The part of an unfinished text whose sentences stay as they are, whatever comes behind it. A line counts once its end
+  /// is there: until then a sign further on can make it a row of a table, and its first words a cell of that.
+  static func settled(_ running: String) -> String {
+    let lines = running.components(separatedBy: "\n").dropLast()
+    // Only a line without a cell ends a table, and until then the lines below say whether the first one is its head.
+    let cells = lines.reversed().prefix { $0.contains("|") }.count
+    return lines.dropLast(cells).map { $0 + "\n" }.joined()
+  }
+
   /// Without what nobody sees: it could stand between the digits of a number.
   private static func lines(_ markdown: String) -> [String] {
     let hidden: Set<Unicode.Scalar> = [

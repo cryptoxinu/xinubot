@@ -37,9 +37,13 @@ public struct Platform: Sendable {
   public let whereabouts: (any Whereabouts)?
   /// Nil where the app does not reach Apple's Notes, as on a phone.
   public let notes: (any OwnerNotes)?
+  /// Nil where the app takes no notes of a meeting, as on a phone.
+  public let meetings: (any OwnerMeetings)?
   public let files: (any OwnerFiles)?
   /// Nil on a device that has no alarms of its own.
   public let alarms: (any AlarmSetter)?
+  /// Nil where the store can always be opened, as on a Mac.
+  public let shelf: (any AnswerShelf)?
   /// Nil where there is no Apple Health, as on a Mac.
   public let health: (any DayNumbers)?
   /// Nil on a device that stays where it is, as a Mac.
@@ -49,8 +53,9 @@ public struct Platform: Sendable {
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
     session: any SessionGuard, buildEnds: Date? = nil,
     whereabouts: (any Whereabouts)? = nil, notes: (any OwnerNotes)? = nil,
-    files: (any OwnerFiles)? = nil,
-    alarms: (any AlarmSetter)? = nil, health: (any DayNumbers)? = nil, home: HomeWatch? = nil
+    meetings: (any OwnerMeetings)? = nil, files: (any OwnerFiles)? = nil,
+    alarms: (any AlarmSetter)? = nil,
+    shelf: (any AnswerShelf)? = nil, health: (any DayNumbers)? = nil, home: HomeWatch? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
@@ -60,8 +65,10 @@ public struct Platform: Sendable {
     self.buildEnds = buildEnds
     self.whereabouts = whereabouts
     self.notes = notes
+    self.meetings = meetings
     self.files = files
     self.alarms = alarms
+    self.shelf = shelf
     self.health = health
     self.home = home
   }

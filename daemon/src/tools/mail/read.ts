@@ -14,6 +14,7 @@ import { withinThread } from '../../connectors/mail/message.ts';
 import type { Whole } from '../../connectors/mail/types.ts';
 import type { Http } from '../../web/http.ts';
 import { sourceRef } from '../../connectors/shared/handles.ts';
+import { wasShown } from '../../connectors/shared/sent.ts';
 import type { MaskSecrets } from '../../connectors/shared/mask.ts';
 import { XinuError } from '../../errors.ts';
 import type { ActionStates } from '../../engine/types.ts';
@@ -130,6 +131,7 @@ export async function readOne(p: MailToolParts, a: ReadArgs, ctx: ToolContext): 
         ? {}
         : { saved: await save(p, account, { m, w }, a.saveAttachments, ctx) };
     const { facts, texts } = messageFacts(m, 0);
+    offered([m], ctx);
     return answer(
       { mail: { ...facts, ...oddFacts(odd) }, ...saved },
       texts,
@@ -153,11 +155,25 @@ export async function readThread(p: MailToolParts, a: ThreadArgs, ctx: ToolConte
       texts.push(...one.texts);
       return { ...one.facts, ...oddFacts(odd?.get(m.ref.messageId)) };
     });
+    offered(all, ctx);
     return answer({ mails }, texts, labelsOf(ctx.space, [refSource(a.ref)]));
   } catch (e) {
     return ended(p, { account, error: e }, ctx);
   }
 }
+
+/** What somebody else sent with a secret in it can be kept by the owner (L84b). */
+const offered = (all: readonly MailMessage[], ctx: ToolContext): void =>
+  wasShown(
+    ctx,
+    all
+      .filter((m) => !m.sent)
+      .map(({ ref, from, subject, text }) => ({
+        ...{ channel: 'mail', account: ref.account, thread: ref.threadId, message: ref.messageId },
+        // The address alone: the name before it is one that the sender chose.
+        ...{ sender: /<([^<>]+)>[^<>]*$/.exec(from)?.[1] ?? from, text: `${subject}\n${text}` },
+      })),
+  );
 
 /** Kept under the name of their bytes, and not one of them opened (rule 17). */
 async function save(

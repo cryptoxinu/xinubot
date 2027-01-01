@@ -52,6 +52,14 @@ export interface PicturePlace {
   space: string;
   runId: string;
 }
+/** One look at a picture that passes: who asks what, and the labels that the picture brings. */
+export interface Glimpse extends PicturePlace {
+  bot: string;
+  stepId: string;
+  question: string;
+  labels: Labels;
+  signal: AbortSignal;
+}
 /** A picture as a conversation has it, with the labels that it has there. */
 export interface PlacedPicture {
   blob: string;
@@ -101,6 +109,11 @@ export interface Pictures {
   isDescribed(blob: string, at: PicturePlace): boolean;
   /** The words of the pages of a scan that were read, by the number of the page. */
   pageTexts(blob: string, at: Pick<PicturePlace, 'threadId' | 'space'>): Record<number, string>;
+  /**
+   * Has a model look once at a picture that is kept nowhere: it is in memory until the answer is there, and only its look is
+   * counted. `none`: why nobody looked.
+   */
+  glimpse(jpeg: Uint8Array, at: Glimpse): Promise<{ text: string; by: string } | { none: string }>;
   /** The bytes of the copy, for the one place that sends them. `blob`: the picture, or the copy itself. */
   open(blob: string): Promise<{ bytes: Uint8Array; mediaType: string }>;
 }

@@ -152,6 +152,15 @@ export function toWire(
   return messages.map((m) => ({ role: m.role, content: m.content.flatMap(one), mark: m.cacheMark === true }));
 }
 
+/** The same messages with each text of an answer of a tool as `fn` makes it. */
+export function inTexts(messages: readonly WireMessage[], fn: (text: string) => string): WireMessage[] {
+  const one = (b: WireBlock, isAnswer: boolean): WireBlock => {
+    if (b.type === 'tool_result') return { ...b, content: b.content.map((x) => one(x, true)) };
+    return isAnswer && b.type === 'text' ? { ...b, text: fn(b.text) } : b;
+  };
+  return messages.map((m) => ({ ...m, content: m.content.map((b) => one(b, false)) }));
+}
+
 /**
  * Which marks to place when there is room for `most`: system marks go from the first onward, and the last of them and
  * those of the messages stay (rule 12).

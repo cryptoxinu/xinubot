@@ -30,15 +30,23 @@ export interface Pattern {
 export function patternOf(r: Reader, at: Place, evidence: readonly string[], now: number): Pattern {
   const digest = digests(r);
   const cited = new Set(evidence);
-  const keys = r
+  const isMessage = (id: string): boolean => id.startsWith('msg_');
+  const hasMessages = evidence.some(isMessage);
+  const found = r
     .prepare('SELECT key, refs FROM learn_findings WHERE bot = ? AND space = ?')
     .all([at.bot, at.space])
-    .filter((f) => (JSON.parse(String(f['refs'])) as string[]).filter((id) => cited.has(id)).length > 1)
-    .map((f) => placed(digest, at, String(f['key'])));
+    .map((f) => ({ key: String(f['key']), refs: JSON.parse(String(f['refs'])) as string[] }))
+    .filter(({ refs }) => {
+      const mine = refs.filter((id) => cited.has(id));
+      // Two matters can have their runs in common. What was corrected tells them apart.
+      return mine.length > 1 && (!hasMessages || !refs.some(isMessage) || mine.some(isMessage));
+    });
+  // One who names the runs alone means what was corrected in them.
+  const messages = new Set(hasMessages ? evidence : found.flatMap(({ refs }) => refs));
   const about = correctionsOf(r, at.bot, at.space, now - WINDOW_MS)
-    .filter((c) => cited.has(c.messageId) && c.about.size > 0)
+    .filter((c) => messages.has(c.messageId) && c.about.size > 0)
     .map((c) => aboutDigests(digest, at, c));
-  return { keys, about };
+  return { keys: found.map(({ key }) => placed(digest, at, key)), about };
 }
 
 /** What the owner did not want in the last 90 days, as digests. */
@@ -63,8 +71,12 @@ export function isRefused(
   const digest = digests(r);
   if (keys.has(placed(digest, at, f.key))) return true;
   const isKnown = (words: ReadonlySet<string>): boolean => about.some((a) => isAlike(a, words));
-  const known = f.refs.filter((id, i) => refs.has(digest(id)) || isKnown(new Set(f.about?.[i]))).length;
-  return known > 0 && known * 2 >= f.refs.length;
+  const all = f.refs.map((id, i) => ({ id, words: new Set(f.about?.[i]) }));
+  // What was corrected decides, and not the runs that it was in, whichever kind of finding names them.
+  const said = all.filter(({ words }) => words.size > 0);
+  const cases = said.length > 0 ? said : all;
+  const known = cases.filter(({ id, words }) => refs.has(digest(id)) || isKnown(words)).length;
+  return known > 0 && known * 2 >= cases.length;
 }
 
 /**

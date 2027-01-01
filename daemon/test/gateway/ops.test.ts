@@ -313,6 +313,42 @@ test('ops.transient_routes: run once, and nothing of query, body or error is kep
   assert.ok(!everything(g).includes(canary));
 });
 
+test('ops.transient_ended: a repeat that has waited tells nothing to a device that was removed meanwhile', async (t) => {
+  const canary = 'papaya-of-the-page';
+  const [ends, goes] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let waiting = 0;
+  const { g, phone } = await paired(t, {
+    wire(h) {
+      mountTransient('POST /accounts/{id}/reauth', {
+        async run() {
+          waiting += 1;
+          await ends.promise;
+          return { status: 200, response: { status: 'connected' } };
+        },
+        async present() {
+          waiting += 1;
+          await goes.promise;
+          return { status: 200, response: { status: 'on_page', card: canary } };
+        },
+      });
+      void h;
+    },
+  });
+  const body = { clientOpId: randomUUID(), mode: 'sign_in' };
+  const ask = () => phone.raw('POST', '/accounts/acc_1/reauth', body);
+  const first = ask();
+  await until(() => waiting === 1);
+  const repeat = ask();
+  await until(() => waiting === 2);
+  g.host.port('devices').revoke(phone.id, 'cli');
+  goes.resolve();
+  const told = await repeat;
+  assert.equal(told.body['code'], 'device_revoked');
+  assert.ok(!told.bytes.toString().includes(canary));
+  ends.resolve();
+  await first;
+});
+
 test('secrets.pass_through: the value reaches the carrier and nothing else', async (t) => {
   const canary = 'papaya-secret-value';
   const got: [string, string][] = [];

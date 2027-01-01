@@ -5,6 +5,8 @@ import { voicesModule } from '../../src/voices/module.ts';
 import { plant, traces } from '../support/canary.ts';
 import { says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { enrol, newSigner } from '../support/signer.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 const NOTE = 'bots/primary/notes/week.md';
 const HEAD = '---\nspace: work\n---\n';
@@ -155,6 +157,8 @@ const RAW = /[{}]|\b[a-z]+[A-Z]|\b[a-z]{2,4}_[0-9A-Z]{8}|[a-z]_[a-z]|[0-9a-f]{16
 test('purge.names: the card says in words what each thing is, wherever it stands', async (t) => {
   const x = await memoryStart(t, { modules: [voicesModule()] });
   await x.tell(x.chat(), 'Good morning.');
+  // A house elsewhere is reached through a Mac of the owner, so the planted one needs its device.
+  x.tx((tx) => enrol(tx, newSigner(DEVICE), { at: x.clock.now() }));
   const fact = plant(x);
   const card = await x.port('purger').card([fact], '');
   const items = [...card.items, ...all(card)];

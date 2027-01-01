@@ -33,6 +33,7 @@ export interface PromptSources {
     /** `skills`: which of the bot's skills the words of the owner seem to ask for, and what has become of them. */
     /** `capture`: how to write down what the owner tells of, when their message seems to (L91c). */
     /** `house`: what is known of the maker that the owner asks for, when it was read too long ago to be said as it is. */
+    /** `meeting`: that a meeting is being noted for this talk now, or waits for its notes (W8). */
     /** `ways`: how the owner decided before in what this message is about, or what the run before was told of it (L98). */
   }): Promise<{
     task: string;
@@ -42,6 +43,7 @@ export interface PromptSources {
     openLoops: string;
     capture: string;
     house: string;
+    meeting: string;
     ways: string;
     labels: Labels;
   }>;

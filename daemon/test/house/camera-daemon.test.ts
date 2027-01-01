@@ -11,6 +11,7 @@ import { HouseProgram } from '../../src/house/local/program.ts';
 import { LOOK_MS } from '../../src/house/looks.ts';
 import { houseModule } from '../../src/house/module.ts';
 import { type DataDir, dataDir } from '../../src/store/datadir.ts';
+import { finds, says } from '../kept/talk.ts';
 import { openSet, setsIn } from '../support/backup-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
@@ -53,6 +54,7 @@ async function lab(t: TestContext, turns: Turn[] = []) {
         // Its log is the log of the daemon, in which the tests look for what must not be there.
         const host = new FakeHost(
           'home',
+          clock,
           ({ stream }) => new HouseProgram({ stream, log: h.log, ...program }),
         );
         own = houseModule({ dir, host });
@@ -395,27 +397,24 @@ test('house.camera_tap: returning to the foreground on the same socket requires 
   assert.equal(l.driver.looks.length, 2);
 });
 
-test('house.camera_no_bot, ST-312: a bot that asks for a picture gets none, and neither does an act of the app', async (t) => {
-  const asks = (operation: string, args: JsonObject): Turn => ({
-    events: [
-      { tool_call: { name: 'tool_call', args: { op: 'call', name: 'house', operation, args } } },
-      { stop: 'tool_calls' },
-    ],
-  });
+test('house.camera_no_bot, ST-312: a bot gets no picture on its own, and neither does an act of the app', async (t) => {
   const part = prt(CAMERA);
   const l = await lab(t, [
-    asks('look', { part }),
-    asks('act', { parts: [part], ability: 'camera', value: 'present' }),
-    asks('read', { part }),
-    { events: [{ text: 'I cannot show it.' }, { stop: 'end' }] },
+    finds('house', 'look', { part }),
+    // The owner asked for news. The reader of that order answers before the bot tries again.
+    says(JSON.stringify({ ordered: 'no', time: 'now', is_set: false, message: '', receivers: [] })),
+    finds('house', 'act', { parts: [part], ability: 'camera', value: 'present' }),
+    finds('house', 'read', { part }),
+    says('I cannot show it.'),
   ]);
   const { d, driver } = l;
   await l.inFront(d.phone);
   assert.equal((await pair(d, CODE)).state, 'added');
   await l.signs('house_camera', true);
-  const { runId } = await d.phone.send(await d.thread(), 'What does the camera at the door see just now?');
-  await d.settled(runId as string);
-  assert.equal(d.server.calls().length, 4, 'the bot has tried all three');
+  assert.equal(await d.ask(await d.thread(), 'Tell me the news.'), 'succeeded');
+  const calls = d.server.calls();
+  assert.match(JSON.stringify(calls[2]), /The owner has not spoken of this camera/);
+  assert.equal(calls.length, 5, 'the order was read and the bot tried all three');
   for (const value of ['present', 'on'])
     await assert.rejects(
       d.phone.change('POST', '/house/act', { part, ability: 'camera', value }),

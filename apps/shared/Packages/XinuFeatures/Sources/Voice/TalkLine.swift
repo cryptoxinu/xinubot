@@ -16,6 +16,8 @@ enum TalkPrompt: Equatable {
   case reading
   case failed(TalkFailure)
   case note(TalkNote)
+  /// What was left to say when a live talk ended.
+  case liveNote(LiveTalk.Note)
   case told(Voice.Told)
   case readAloud
   case worn(SoundDevice)
@@ -37,6 +39,12 @@ enum TalkPrompt: Equatable {
     if case .failed(let failure) = talk.state { return .failed(failure) }
     if let note = talk.note { return .note(note) }
     if let told = voice.told { return .told(told) }
+    if let live = voice.live {
+      // The bar in the place of the field says all else.
+      if live.isOn { return nil }
+      if case .failed(let failure) = live.state { return .failed(failure) }
+      if let note = live.note { return .liveNote(note) }
+    }
     if talk.state.isSpeaking { return .reading }
     if voice.asksToRead { return .readAloud }
     if let device = voice.asksWorn { return .worn(device) }
@@ -117,6 +125,7 @@ struct TalkLine: View {
     case .reading: Text(TalkWords.reading)
     case .failed(let failure): Text(TalkWords.failure(failure))
     case .note(let note): Text(TalkWords.note(note))
+    case .liveNote(let note): Text(TalkWords.live(note))
     case .told(let told): Text(verbatim: told.words)
     case .readAloud: Text(TalkWords.readAloud)
     case .worn(let device): Text(TalkWords.worn(device.name))
@@ -141,7 +150,7 @@ struct TalkLine: View {
     case .reading: word("Stop speaking", "quiet") { talk.stopSpeaking() }
     case .failed(.microphoneDenied):
       word("Open Settings", "settings", act: { voice.gear.openSettings() })
-    case .failed, .note, .inCall: EmptyView()
+    case .failed, .note, .liveNote, .inCall: EmptyView()
     case .told: word("Undo", "undo") { voice.undo() }
     case .readAloud:
       choice("With headphones", "headphones") { voice.reads(.headphones) }

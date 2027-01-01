@@ -1,11 +1,10 @@
-import type { ErrorCode, Labels, SignedAuthority } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels, SignedAuthority } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { destinationOf, keysFor } from '../engine/send-keys.ts';
 import { sentByEngine } from '../engine/registry.ts';
-import { readAction } from '../engine/rows.ts';
+import { readAction, readRun } from '../engine/rows.ts';
 import { shownTo } from '../engine/usage.ts';
-import { requiresProof } from './closed-app.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DesktopCommit } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -13,20 +12,18 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Approvals } from './approvals.ts';
-import { type Case, type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
+import { type Case, type SendKeys, caseOf, findAccount, handleOf, omit, sendTargetOf } from './case.ts';
 import { closedWay } from './closed-way.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
 import { previousPosts } from './duplicates.ts';
-import { takesPrivate } from './disclosure.ts';
 import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, isAtLinkLimit, judge, shownText } from './judge.ts';
 import { leavesOwner, startsByItself } from './kinds.ts';
 import { joinLabels, labelsAround } from './labels.ts';
-import type { OrderAsked, ReadOrder } from './order-reader.ts';
-import { mayBeOrdered } from './ordered-share.ts';
 import {
+  type Asking,
   type Letter,
   type ReadSet,
   NOBODY,
@@ -46,22 +43,32 @@ import {
   WHICH_ASKER,
   placeOf,
   placeOfStanding,
+  readLook,
   reachedBy,
   refusedSince,
 } from './owner-order.ts';
-import { botSaidBefore, routineOf, saidWhileClosed } from './owner-said.ts';
+import {
+  MOST_SAID,
+  type Said,
+  botSaidBefore,
+  isOfRoutine,
+  ownerSaid,
+  routineOf,
+  saidWhileClosed,
+} from './owner-said.ts';
 import type { OwnerAsked, OwnerRead, ReadOwner } from './owner-reader.ts';
 import { amountText } from '../trackers/values.ts';
 import { Whom, groupOf } from './whom.ts';
 import { WORK, isTooEarly, workRefusal } from './asks.ts';
 import { repliedToRule, workRules } from './registries.ts';
+import { type Fired, hardRefusal, hardRules, isHomeSheet, isOfSignedForm, opensOnOrder } from './steps.ts';
 import type {
+  CameraOrder,
   ApprovalOffer,
   ApprovalOutcome,
   Decision,
   LabelStore,
   OrderAnswer,
-  OrderRead,
   OwnerOrder,
   OwnOrder,
   Policy,
@@ -89,8 +96,6 @@ export interface PolicyParts {
   approvals: Approvals;
   verify: Verify;
   /** Says which words of the owner order an act. Null: there is no model to ask. */
-  readOrder: () => ReadOrder | null;
-  /** The same for what they said in their open app. */
   readOwner: () => ReadOwner | null;
   /** Looks at what would go to others unasked. Null: there is no model, and then the owner is asked where it is on. */
   secondLook: () => SecondLook | null;
@@ -99,6 +104,11 @@ export interface PolicyParts {
 interface Prepared {
   p: ProposedAction;
   keys: SendKeys | null;
+}
+/** The hard blocks on a sheet, and whether an order for the act was read in the words of the owner. */
+interface Sheet {
+  rules: Fired[];
+  isOrdered: boolean;
 }
 /** `isOpen`: which one they meant is a question of its own. */
 interface AsRead {
@@ -144,13 +154,18 @@ export class StoredPolicy implements Policy, OwnerOrder {
       const until = clock.elapsed() + EVALUATE_MS;
       const late = (): Error => new XinuError('timeout', 'the action was not judged in time');
       const prepared = await withDeadline(clock, EVALUATE_MS, this.#prepare(p), late);
-      const { p: asked, isOpen } = await this.#inTime(until, prepared);
-      const look = await this.#look(asked, prepared.keys);
+      const sheet = await this.#sheetOf(until, prepared);
+      const { p: asked, isOpen } =
+        sheet === null ? await this.#inTime(until, prepared) : { p: prepared.p, isOpen: undefined };
+      const look = sheet === null ? await this.#look(asked, prepared.keys) : undefined;
       return store().tx((t) => {
-        const judged = this.#judge(t, asked, prepared.keys, look, isOpen);
+        const judged = this.#judge(t, asked, prepared.keys, look, { isOpen, sheet: sheet?.rules ?? null });
         record(t, this.#o, asked, judged);
         if (judged.limited !== null) noteLimit(t, p.runId, judged.limited);
-        return judged.decision;
+        const { decision } = judged;
+        return sheet?.isOrdered === true && decision.answer === 'ask'
+          ? { ...decision, hasOrder: true }
+          : decision;
       });
     } catch (e) {
       log.error('policy.evaluate', e, { run: String(given.runId), tool: String(given.tool) });
@@ -192,8 +207,6 @@ export class StoredPolicy implements Policy, OwnerOrder {
   /** The question to a model has what is left of the time. Without an answer in it the act is judged as one that nobody read. */
   async #inTime(until: number, { p, keys }: Prepared): Promise<AsRead> {
     const { clock } = this.#o;
-    // Without the lock the original reader has its own eight seconds after preparation.
-    if (!this.#o.store().readTx(requiresProof)) return this.#asOrdered(p, keys);
     const late = new Error('the order was not read in time');
     try {
       return await withDeadline(clock, until - clock.elapsed(), this.#asOrdered(p, keys), () => late);
@@ -203,13 +216,86 @@ export class StoredPolicy implements Policy, OwnerOrder {
     }
   }
 
-  /** With what a model has read of an order, where one could answer all that asks. One reader is asked, never both. */
+  /** With what a model has read of an order, where one could answer all that asks. */
   async #asOrdered(p: ProposedAction, keys: SendKeys | null): Promise<AsRead> {
     const own = await this.#ownOf(p, keys, 'where it asks');
     if (own === 'which') return { p, isOpen: true };
-    if (own !== 'not proved') return { p: own === null || own === 'not' ? p : { ...p, own } };
-    const order = await this.#orderOf(p, keys);
-    return { p: order === null ? p : { ...p, order } };
+    // R-709: uncertainty leaves the original sheet. No second reader judges the words.
+    return { p: own === null || typeof own === 'string' ? p : { ...p, own } };
+  }
+
+  /**
+   * The hard blocks that the owner is asked about in place of a refusal: they have ordered such an act, or nobody could say,
+   * as in work that goes on without them (R-711). The sheet comes and never the act. Null: there are none, or they block.
+   */
+  async #sheetOf(until: number, { p, keys }: Prepared): Promise<Sheet | null> {
+    const found = this.#o.store().tx((t) => {
+      const c = this.#caseOf(t, p, keys);
+      const rules = hardRules(c, this.#o.dataRoot);
+      if (!opensOnOrder(c, rules)) return null;
+      const isAlways = (): boolean =>
+        judge(c, { dataRoot: this.#o.dataRoot, grant: undefined, sheet: rules }).decision.answer === 'allow';
+      if (isHomeSheet(rules) && isAlways()) return { rules, question: null };
+      if (c.isLeftBehind || c.run.mandate !== undefined || isOfRoutine(t, c.run) || isOfSignedForm(t, c))
+        return { rules, question: null };
+      const said = (ownerSaid(t, c.run, c.now) ?? []).slice(-MOST_SAID);
+      return said.some((m) => m.isHere) ? { rules, question: this.#questionFor(t, c, said, []) } : null;
+    });
+    if (found === null) return null;
+    const { rules, question } = found;
+    const unread: Sheet = { rules, isOrdered: false };
+    const { clock } = this.#o;
+    const read = this.#o.readOwner();
+    if (read === null || question === null) return unread;
+    try {
+      const late = (): Error => new XinuError('timeout', 'the order was not read in time');
+      const reading = this.#readOnce(read, question, p, keys);
+      const own = await withDeadline(clock, until - clock.elapsed(), reading, late);
+      if (own === null || own === 'which') return unread;
+      const isOrdered = own !== 'not' && question.said.some((m) => m.isHere && m.id === own.message);
+      return isOrdered ? { rules, isOrdered } : null;
+    } catch (e) {
+      this.#o.log.error('policy.read_owner', e, { run: p.runId, tool: p.tool });
+      return unread;
+    }
+  }
+
+  /** R-547. This can put a different address on a draft for review, never allow a send. The reader sees
+   * only the owner's words, neither the bot's proposed address nor the mail that suggested it. */
+  async pointsToAddress(runId: string, stepId: string): Promise<boolean> {
+    const { store, clock, log } = this.#o;
+    try {
+      const read = this.#o.readOwner();
+      if (read === null) return false;
+      const now = clock.now();
+      const { of, said, zone } = store().readTx((r) => {
+        const run = readRun(r, runId);
+        const { bot, space, threadId } = run;
+        const said = (ownerSaid(r, run, now) ?? []).filter((m) => m.isHere).slice(-MOST_SAID);
+        return { of: { runId, bot, space, threadId }, said, zone: ownerZone(r) };
+      });
+      if (said.length === 0) return false;
+      const own = await read({
+        ...{ of, stepId, now, zone, said, labels: this.#o.labels().read(of.threadId).labels },
+        ...{ botSaid: null, whileClosed: [], tool: 'draft_message', operation: 'draft' },
+        ...{ people: [], deletes: false, target: {} },
+        text: 'Prepare a reply for review at a different address that the owner specifically points to in the body of the mail. A request just to reply to the sender does not change the address.',
+      });
+      return own !== null && typeof own !== 'string' && said.some((m) => m.id === own.message);
+    } catch (e) {
+      log.error('policy.read_owner', e, { run: runId, tool: 'draft_message' });
+      return false;
+    }
+  }
+
+  async look(act: CameraOrder): Promise<OrderAnswer> {
+    const { store, clock, readOwner, log } = this.#o;
+    try {
+      return await readLook(store(), clock.now(), readOwner(), act);
+    } catch (e) {
+      log.error('policy.owner_order', e, { run: act.runId, tool: 'house' });
+      return NOBODY;
+    }
   }
 
   /** The port `ownerOrder` (R-708). */
@@ -271,8 +357,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const thisOne = [
       kind,
       q.refusedId ?? '',
-      canonicalJson(p.target),
-      sha256Hex(p.payload),
+      // By what the reader is given, and nothing else: of something guarded that is the call alone, whatever stands there.
+      ...(p.forReader === undefined
+        ? [canonicalJson(p.target), sha256Hex(p.payload)]
+        : [canonicalJson(p.forReader)]),
       JSON.stringify([
         q.startsByItself,
         q.handsOut,
@@ -325,13 +413,26 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const asking = log.filter((l) => l.answer === 'ask');
     if (decision.answer === 'block' && !isAtLinkLimit(decision)) return 'not';
     if (!asking.every((x) => isAnswered(c, x, decision.earlier))) return 'not';
-    const afterPosts = previousPosts(c, decision.earlier);
     if (when === 'where it asks') {
       if (decision.answer === 'allow' && !isByMandate(c, decision)) return 'not';
       if (judge(c, { dataRoot, grant: undefined, asIfInSession: true }).decision.answer !== 'allow')
         return 'not';
     }
-    const text = shownText(p.payload);
+    return this.#questionFor(t, c, said, asking, previousPosts(c, decision.earlier));
+  }
+  /** Null: the act is longer than a reader is shown, so nobody could say. */
+  #questionFor(
+    t: Tx,
+    c: Case,
+    said: readonly Said[],
+    asking: readonly Asking[],
+    afterPosts: string[] = [],
+  ): OwnerAsked | null {
+    const { a: p } = c;
+    const { forReader } = p;
+    // Of a stored one only the whole is left, and that is not for a reader.
+    if (p.asCalled !== undefined && forReader === undefined) return null;
+    const text = shownText(forReader === undefined ? p.payload : new TextEncoder().encode(forReader.text));
     if (text === null) return null;
     const { id: runId, bot, space, threadId } = c.run;
     const { kept, pays, installs, figures = [] } = p;
@@ -348,11 +449,16 @@ export class StoredPolicy implements Policy, OwnerOrder {
     const isThere = new Set((p.threadPeople ?? []).map(handleOf));
     const group = groupOf(c)?.name ?? null;
     const routine = routineOf(t, c.run);
+    // The picture belongs on the approval sheet alone. The reader gets all of the actual fields as text.
+    const target = { ...(forReader?.target ?? p.target) };
+    const isStarting = forReader?.startsByItself ?? startsByItself(c);
+    if (p.desktopRead === true) delete target['screenPicture'];
     return {
       ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels, said },
       ...{ whileClosed: saidWhileClosed(t, c.run, c.now), botSaid: botSaidBefore(t, newest)?.text ?? null },
       ...{ now: c.now, zone: ownerZone(t) },
-      ...{ tool: p.tool, operation: p.operation, target: p.target, deletes: deletes(asking) },
+      ...{ tool: p.tool, operation: p.operation, target, deletes: deletes(asking) },
+      ...(p.desktopRead === true && p.windowText ? { windowText: p.windowText } : {}),
       people: people.map((address) => ({
         ...{ address, name: whom?.nameOf(address) ?? null },
         ...(isThere.has(address) ? { isThere: true as const } : {}),
@@ -364,9 +470,11 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(place === null ? {} : { place }),
       ...(reached === undefined ? {} : { reached }),
       ...(afterPosts.length === 0 ? {} : { afterPosts }),
-      ...(afterPosts.length > 0 || isReadAlone(c, asking) ? { isAlone: true as const } : {}),
-      ...(startsByItself(c) ? { startsByItself: true as const } : {}),
-      ...(leavesOwner(c) ? { handsOut: true as const } : {}),
+      ...(afterPosts.length > 0 || forReader !== undefined || isReadAlone(c, asking)
+        ? { isAlone: true as const }
+        : {}),
+      ...(isStarting ? { startsByItself: true as const } : {}),
+      ...(forReader === undefined && leavesOwner(c) ? { handsOut: true as const } : {}),
       ...(mcpServer(p.tool) === null ? {} : { isOnServer: true as const }),
       ...(tells === undefined ? {} : { tells }),
       ...(routineTells.length === 0 ? {} : { routineTells }),
@@ -374,7 +482,7 @@ export class StoredPolicy implements Policy, OwnerOrder {
       ...(figures.length === 0 ? {} : { figures }),
       ...(refused === undefined
         ? {}
-        : { refusedId: refused.id, refused: [refused, ...before].map((x) => x.target) }),
+        : { refusedId: refused.id, refused: [refused, ...before].map(forReading) }),
       ...(pays === undefined
         ? {}
         : { pays: { names: pays.names, sum: amountText(BigInt(pays.minor), pays.currency) } }),
@@ -382,22 +490,6 @@ export class StoredPolicy implements Policy, OwnerOrder {
     };
   }
 
-  /**
-   * Which words of the owner order this, as a model reads them. It is asked only where such an order is all that is missing
-   * and its words can be there at all. No answer, in time or at all, leaves the question to the owner.
-   */
-  async #orderOf(p: ProposedAction, keys: SendKeys | null): Promise<OrderRead | null> {
-    const read = this.#o.readOrder();
-    if (read === null) return null;
-    const question = this.#o.store().tx((t) => this.#questionOf(t, p, keys));
-    if (question === null) return null;
-    try {
-      return await read(question);
-    } catch (e) {
-      this.#o.log.error('policy.read_order', e, { run: p.runId, tool: p.tool });
-      return null;
-    }
-  }
   /**
    * What a second model says to an act that would go to others unasked. Undefined: it was not to look when this was asked,
    * and where it is by the time of the judgement, nobody has looked.
@@ -419,33 +511,25 @@ export class StoredPolicy implements Policy, OwnerOrder {
       return 'nobody';
     }
   }
-  #questionOf(t: Tx, p: ProposedAction, keys: SendKeys | null): OrderAsked | null {
-    const { dataRoot } = this.#o;
-    const c = this.#caseOf(t, p, keys);
-    if (!takesPrivate(c)) return null;
-    const found = mayBeOrdered(c);
-    if (found === null || judge(c, { dataRoot, grant: undefined }).decision.answer !== 'ask') return null;
-    if (judge(c, { dataRoot, grant: undefined, asIfOrdered: true }).decision.answer !== 'allow') return null;
-    const { id: runId, bot, space, threadId } = c.run;
-    return {
-      ...{ of: { runId, bot, space, threadId }, stepId: p.stepId, labels: c.a.labels },
-      ...{ ...found, tool: p.tool, operation: p.operation },
-    };
-  }
-
   /** `isOpen`: the owner said yes to something, and nobody can say whether they mean this. */
   #judge(
     t: Tx,
     p: ProposedAction,
     keys: SendKeys | null,
     look: Objection | null | undefined,
-    isOpen = false,
+    { isOpen = false, sheet }: { isOpen: boolean | undefined; sheet: Fired[] | null },
   ): Judged {
     const { dataRoot } = this.#o;
     const c = this.#caseOf(t, p, keys);
-    const judged = looked(c, judge(c, { dataRoot, grant: undefined }), look);
+    const judged = looked(
+      c,
+      judge(c, { dataRoot, grant: undefined, ...(sheet === null ? {} : { sheet }) }),
+      look,
+    );
     if (judged.decision.answer === 'allow') countOutward(c, judged.outward);
     if (judged.decision.answer !== 'ask') return judged;
+    // The sheet already shows the actual form, including the addressee in question.
+    if (p.desktopRead === true) return judged;
     if (isOpen && !wasAskedWhich(c)) {
       const asked = blockedBy({ step: 7, ruleId: WHICH }, judged.outward);
       return { ...asked, decision: { ...asked.decision, which: 'asker' } };
@@ -489,8 +573,10 @@ export class StoredPolicy implements Policy, OwnerOrder {
     return has('account.paused') ? 'paused' : 'policy_blocked';
   }
 
-  refusalText(d: Decision): string | null {
+  refusalText(d: Decision, tool?: string): string | null {
     if (d.which !== undefined) return d.which === 'asker' ? WHICH_ASKER : whichWords(d.which);
+    const hard = d.answer === 'block' ? hardRefusal(d.rules, tool) : null;
+    if (hard !== null) return hard;
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
     if (work === undefined || d.answer !== 'block')
       return d.rules.some((r) => r.ruleId === 'errand.refused')
@@ -537,6 +623,10 @@ function looked(c: Case, judged: Judged, look: Objection | null | undefined): Ju
 
 const addressText = (d: Decision): string | null =>
   d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
+
+/** What a reader is told of an act that was refused. A digest of a file says nothing to it. */
+const forReading = ({ target, asCalled }: { target: JsonObject; asCalled?: JsonObject }): JsonObject =>
+  asCalled ?? omit(target, 'oldSha256', 'newSha256');
 
 /** What the caller says of the run, of who has access, of who gets it and of an order is left out: the policy reads each itself. */
 function copyOf(p: ProposedAction): ProposedAction {

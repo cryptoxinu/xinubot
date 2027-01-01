@@ -40,8 +40,13 @@ export const TABLES: Readonly<Record<string, Use>> = {
   records: { in: 'its own space, and its labels' },
   wiki_pages: { in: 'its own space, and its labels' },
   wiki_lines: { in: 'the space of its page' },
+  meetings: { in: 'its own space, and what its chat has read' },
+  meeting_lines: { in: 'the space of its meeting' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
-  ...all(['vault_takes', 'vault_kept', 'vault_uses'], out(null, 'marks of the vault about other rows')),
+  ...all(
+    ['vault_takes', 'vault_kept', 'vault_uses', 'purchases'],
+    out(null, 'marks of the vault about other rows'),
+  ),
   ...all(
     ['vault_keys', 'vault_asks'],
     out(null, 'keys that only a device paired with this installation opens'),
@@ -64,8 +69,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ),
   ...all(
     [
-      ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups'],
-      ...['house_names', 'house_habits'],
+      ...['house', 'house_homes', 'house_rooms', 'house_links', 'house_devices', 'house_parts'],
+      ...['house_groups', 'house_names', 'house_habits'],
     ],
     out('permissions', 'how the things of the house are set up here'),
   ),
@@ -137,13 +142,22 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(
     [
       ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'alarms'],
-      ...['picture_refs', 'run_accounts', 'online_reads', 'work_behind'],
+      ...['picture_refs', 'run_accounts', 'online_reads', 'work_behind', 'meeting_runs'],
     ],
     out(null, 'marks about other rows'),
   ),
   health_runs: out(null, 'marks about other rows'),
   ...all(
-    ['leases', 'mac_holds', 'handoffs', 'outward_text', 'reservations', 'house_doing', 'plan_waits'],
+    [
+      'leases',
+      'mac_holds',
+      'handoffs',
+      'outward_text',
+      'reservations',
+      'house_doing',
+      'house_waiting',
+      'plan_waits',
+    ],
     out(null, 'work under way'),
   ),
   ...all(
@@ -159,7 +173,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_cameras', 'house_seen', 'house_state', 'house_presence', 'pushes'],
+    [
+      ...['contacts_sent', 'host_state', 'house_cameras', 'house_seen', 'house_state', 'house_presence'],
+      ...['house_whereabouts', 'pushes'],
+    ],
     out(null, 'the state of this installation'),
   ),
   ...all(
@@ -170,6 +187,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  text_orders: out('permissions', 'a device signs each text order for this installation'),
+  text_work_runs: out(null, 'the versions that started the runs of text orders'),
   standing_orders: out('permissions', 'what a routine may do without a question; its file is in Notes'),
   ...all(
     ['unlock_sessions', 'unlock_devices', 'owner_pin', 'blocked_ways'],

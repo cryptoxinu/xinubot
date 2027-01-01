@@ -177,23 +177,29 @@ const distinct = (all: readonly Control[]): Button[] =>
   [...new Map(all.map((c) => [c.id, plainButton(c)])).values()].slice(0, MOST_BUTTONS);
 /**
  * The one button that is pressed on a page: the only one that goes on or sends, or the one of several that was chosen. What
- * nobody can place is chosen by the owner alone, before they sign (rule 6). Where the last press orders, there is none.
+ * nobody can place is chosen by the owner alone, before they sign (rule 6). One that orders is pressed where nothing else
+ * goes on or sends, or where it was chosen.
  */
 function buttonsOf(
   controls: readonly Control[],
   chosen: readonly string[],
 ): Pick<PageMap, 'button' | 'buttons'> {
-  const known = distinct(controls.filter((c) => PRESSED.has(c.class)));
-  if (known.length > 0) {
-    const button =
-      chosen.map((id) => known.find((b) => b.id === id)).findLast((b) => b !== undefined) ??
-      (known.length === 1 ? known[0] : undefined);
-    return { buttons: known, ...(button === undefined ? {} : { button }) };
-  }
-  if (controls.some((c) => c.class === 'order')) return { buttons: [] };
-  const unknown = controls.filter((c) => c.class === 'unknown');
-  const sending = unknown.filter((c) => c.submits);
-  return { buttons: distinct(sending.length > 0 ? sending : unknown) };
+  const sending = (all: readonly Control[]): readonly Control[] =>
+    all.some((c) => c.submits) ? all.filter((c) => c.submits) : all;
+  const known = controls.filter((c) => PRESSED.has(c.class));
+  const orders = sending(controls.filter((c) => c.orders !== undefined));
+  const unknown = sending(controls.filter((c) => c.class === 'unknown'));
+  if (known.length + orders.length === 0)
+    return { buttons: controls.some((c) => c.class === 'order') ? [] : distinct(unknown) };
+  // Beside a word that nobody can place, a link to the shop is not taken for the button of the form.
+  const isOpen = known.length === 0 && unknown.some((c) => c.submits);
+  const buttons = distinct([...known, ...orders, ...(isOpen ? unknown : [])]);
+  const own = isOpen ? [] : distinct(known.length > 0 ? known : orders);
+  const button =
+    chosen
+      .map((id) => buttons.find((b) => b.id === id && b.class !== 'unknown'))
+      .findLast((b) => b !== undefined) ?? (own.length === 1 ? own[0] : undefined);
+  return { buttons, ...(button === undefined ? {} : { button }) };
 }
 const originOf = (to: string): string => URL.parse(to.slice(to.indexOf(' ') + 1))?.origin ?? 'null';
 /** Whom a page goes to by this button alone. Of one that a script answers nobody can say it, so all of them stay. */
@@ -243,7 +249,7 @@ export function mapOf(
   const known = Object.fromEntries(said.map((c) => [c.word, c.is]));
   // A box to tick is a question of the page and no button that leads on.
   const asked = new Set(facts.fields.map((f) => f.ref));
-  const leads = (is: Pick<Control, 'class' | 'why'>): Pick<Control, 'class' | 'why'> =>
+  const leads = (is: ReturnType<typeof classOf>): ReturnType<typeof classOf> =>
     o.isChat === true && is.class !== 'order' ? { class: 'step', why: 'it leads on to the chat' } : is;
   const controls = facts.controls
     .filter((c) => !asked.has(c.ref) && (c.submits || c.class !== 'read'))
@@ -295,6 +301,7 @@ export function mapOf(
  * of a sign-in. Where the page says that it is a later step, or one of three or more, they are a page of the form.
  */
 function wantsOf(facts: FormFacts, fields: readonly Field[], step: About['step']): PageMap['wants'] {
+  if (facts.payment.fields > 0 || facts.payment.frames > 0) return 'card';
   if (fields.some((f) => f.kind === 'code')) return 'code';
   const secrets = fields.filter((f) => f.kind === 'password');
   if (secrets.length > 0) return forSecrets(facts, fields, secrets);

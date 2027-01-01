@@ -87,9 +87,16 @@ export function isNewSinceSigned(c: Case): boolean {
   return choicesAbove(c.t, c.run).some((x) => x !== null && x !== ASK_FIRST && !covers(c, x.manifest));
 }
 
-/** What a bot does to files is unasked only where it can be undone. */
+/** What a bot does to files, or puts into a Trash, is unasked only where it can be undone. */
 const asksStill = (a: Case['a']): { asks?: 'not_kept' } =>
-  !changesFiles(a) || a.keepsEarlier === true ? {} : { asks: 'not_kept' };
+  (!changesFiles(a) && a.trashes === undefined) || a.keepsEarlier === true ? {} : { asks: 'not_kept' };
+
+/**
+ * It goes to a Trash out of which nobody can promise it back, as that of a mail server that need not say where the mail
+ * went. Only a yes to that one move answers it: no mode and no permission does. What goes there of files is judged as files.
+ */
+export const mayNotComeBack = ({ a, external }: Case): boolean =>
+  external && a.trashes !== undefined && !changesFiles(a) && a.keepsEarlier !== true;
 
 /**
  * A file that something starts, or takes orders from, without the owner. Only a yes to that one change lets it stand

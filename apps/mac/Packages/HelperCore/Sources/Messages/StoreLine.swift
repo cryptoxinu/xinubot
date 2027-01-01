@@ -33,16 +33,20 @@ final class StoreLine {
   static let unreadable = HelperFailure(.toolFailed, "the store of Messages could not be read")
 
   /// Why the store did not open. The file is never opened beside the connection to find out: to close it again would take
-  /// away the locks that this process holds on it for another answer.
+  /// away the locks that this process holds on it for another answer. `sqlite3_system_errno` does not tell it either: SQLite
+  /// reads that only after a line in its log, and what listens there, as in every app of macOS, leaves another number.
   private static func why(_ db: OpaquePointer?, _ path: String) -> HelperFailure {
-    if [SQLITE_AUTH, SQLITE_PERM].contains(sqlite3_errcode(db)) { return TextStore.noRight }
     var facts = stat()
-    let fault = stat(path, &facts) == 0 ? sqlite3_system_errno(db) : errno
-    return switch fault {
-    case ENOENT: TextStore.noStore
-    case EPERM, EACCES: TextStore.noRight
-    default: unreadable
+    guard stat(path, &facts) == 0 else {
+      return switch errno {
+      case ENOENT: TextStore.noStore
+      case EPERM, EACCES: TextStore.noRight
+      default: unreadable
+      }
     }
+    // The file is there, and it is opened for reading alone, so what is left is that macOS does not give it.
+    let isRefused = [SQLITE_CANTOPEN, SQLITE_AUTH, SQLITE_PERM].contains(sqlite3_errcode(db))
+    return isRefused ? TextStore.noRight : unreadable
   }
 
   /// One row of an answer. It is good only until the next one.

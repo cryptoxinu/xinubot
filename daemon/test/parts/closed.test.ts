@@ -128,6 +128,7 @@ test('parts.closed: what would hold or free a routine without the scheduler coun
     add: (_t, on, cause) => void did.push(['add', on, cause]),
     end: (_t, on, cause) => void did.push(['end', on, cause]),
     nameOf: () => null,
+    tell: () => null,
   };
   s.store.tx((tx) => {
     owedHolds(s.clock).add(tx, { bot: 'ada', slug: 'news' }, 'device');

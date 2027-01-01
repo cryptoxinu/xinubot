@@ -8,6 +8,7 @@ import XinuSync
 struct MacCommands: Commands {
   let desk: Desk
   let own: OwnWindows
+  let meetings: MeetingDesk?
   @Environment(\.openWindow) private var openWindow
   @FocusedValue(\.toggleBotComputer) private var toggleComputer
   @FocusedValue(\.openCurrentView) private var openView
@@ -70,6 +71,9 @@ struct MacCommands: Commands {
   private func reason(against command: MacCommand) -> LocalizedStringResource? {
     let size = TextSize.shared
     switch command {
+    // What listens can always be ended, also behind the lock.
+    case .meeting where meetings?.now != nil: return nil
+    case .meeting where meetings == nil: return "This is only a demo"
     case .bigger where !size.canGrow: return "The letters are at their largest"
     case .smaller where !size.canShrink: return "The letters are at their smallest"
     case .usualSize where size.isUsual: return "The letters have this size"
@@ -93,6 +97,8 @@ struct MacCommands: Commands {
     case .newWindow:
       if let openView { openView() } else if let one = desk.ownWindow { own.open(one) }
       return
+    // It may be the menu of an app without a window, and a meeting needs none.
+    case .meeting: return startOrEndMeeting()
     case .find, .findNext: if !desk.isOwnInFront { showMain() }
     case .stop: if !desk.hasOtherInFront { showMain() }
     default: showMain()
@@ -119,9 +125,13 @@ struct MacCommands: Commands {
     case .rooms: desk.go(to: .rooms)
     case .write: desk.write()
     case .talk: TalkCommand.shared.startOrStop()
+    case .liveTalk: TalkCommand.shared.startOrStopLive()
     case .nextBot: desk.step(1)
     case .previousBot: desk.step(-1)
-    case .bigger, .smaller, .usualSize, .newWindow: break
+    case .bigger, .smaller, .usualSize, .newWindow, .meeting: break
     }
   }
+
+  /// In an open talk they are the notes of that talk, so what was said there about them holds.
+  private func startOrEndMeeting() { meetings?.startOrEnd(in: desk.openTalk) }
 }

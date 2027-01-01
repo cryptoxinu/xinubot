@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test';
 import type { JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { RunWorker } from '../../src/engine/types.ts';
+import type { Delta } from '../../src/gateway/ports.ts';
 import { loadAdapter } from '../../src/models/adapters/index.ts';
 import { modelsModule } from '../../src/models/module.ts';
 import { NO_PRICE, PriceBook, type PriceSet } from '../../src/models/prices.ts';
@@ -75,7 +76,7 @@ export interface LoopTest extends EngineTest {
   server: WireServer | null;
   /** What went to the model layer, whether or not a provider got it. */
   asked: ModelRequest[];
-  deltas: { threadId: string; messageId: string; blockIndex: number; text: string }[];
+  deltas: Delta[];
   /** The messages whose live text was taken back. */
   restarted: string[];
   /** Sets which providers may see a space, and the role of each model. */

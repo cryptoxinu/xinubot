@@ -4,6 +4,7 @@ import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typed
 import { isOfFew } from './calendar-limits.ts';
 import { disclosureOf, takesPrivate } from './disclosure.ts';
 import { changesFiles, freeRule } from './free-list.ts';
+import { homeDeviceOf } from './hard-blocks.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { OWNER_PLACE, isFromOutside } from '../tools/labels.ts';
 import { answerFor } from './named-sites.ts';
@@ -98,6 +99,8 @@ const mayTell = (c: Case, o: Outward): boolean =>
 /** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
 function addressOf(c: Case, mayOpenMore: boolean): { answer: AddressAnswer; outward: Outward | null } {
   const { address, eachAddress, labels, sink } = c.a;
+  // It goes to a device of the owner's own, and they have the whole address on the sheet.
+  if (homeDeviceOf(c.a) !== null) return { answer: 'none', outward: null };
   // Several addresses in one call: the tool has each of them judged alone, and opens none without it (L16 rule 17).
   if (address === undefined && eachAddress === true && c.where.tool === EACH_ALONE && sink === undefined)
     return { answer: 'none', outward: null };

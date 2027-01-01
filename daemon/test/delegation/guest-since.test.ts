@@ -69,10 +69,13 @@ test('guest.since: a word of the talk that this one goes on from holds here as w
   await d.ask(thread, 'The party is on Friday.');
   await d.ask(thread, 'Should we not tell Chef about it?');
   await d.ask(thread, 'What is in the house?');
-  // It was asked in that talk and holds for that one alone.
+  // It was said in that talk, so what a guest is shown is less in that one alone.
   assert.deepEqual(
-    d.rows('SELECT bot, thread_id FROM kept_back').map((k) => ({ ...k })),
-    [{ bot: 'chef', thread_id: thread }],
+    d.rows('SELECT bot, thread_id FROM kept_back ORDER BY thread_id').map((k) => ({ ...k })),
+    [
+      { bot: 'chef', thread_id: 'spoken' },
+      { bot: 'chef', thread_id: thread },
+    ],
   );
   const from = d.rows('SELECT id FROM messages WHERE thread_id = ? ORDER BY n DESC LIMIT 1', thread)[0]?.[
     'id'

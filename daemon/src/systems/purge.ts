@@ -2,6 +2,7 @@ import type { View } from '@xinu/proto';
 import type { RowPlace } from '../memory/purge/rows.ts';
 import { IS_CHECKPOINT } from '../store/purge.ts';
 import { filesOf } from '../views/pictures.ts';
+import { withItsLabels } from './book-labels.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const VERSION = "'svs:' || v.bot || '/' || v.slug || '/' || v.digest";
@@ -20,14 +21,15 @@ export const PAGES_SHOWN = `SELECT 'vwr:' || w.view_id || ':' || w.rev AS ref
 
 /**
  * Of a book on paper all of it goes when a version is gone that had a part in it: what is left would be a sum with a hole,
- * and it would still say what was bought before.
+ * and it would still say what was bought before. So it is when the labels go that say whose it is.
  */
 const wholeBook = (table: string, ref: string): string =>
   `SELECT ${ref} AS ref FROM ${table} x WHERE EXISTS (
      SELECT 1 FROM (${GONE}) g JOIN (
        SELECT bot, slug, book, digest FROM system_orders UNION SELECT bot, slug, book, digest FROM system_marks) b
      ON b.bot = g.bot AND b.slug = g.slug AND b.digest = g.digest
-     WHERE b.bot = x.bot AND b.slug = x.slug AND b.book = x.book)`;
+     WHERE b.bot = x.bot AND b.slug = x.slug AND b.book = x.book)
+   UNION ${withItsLabels(table, ref)}`;
 
 /** What a purge takes out of the systems, also while their module is off. */
 export const systemRows: RowPlace[] = [

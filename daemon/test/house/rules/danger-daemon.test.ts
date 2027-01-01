@@ -29,6 +29,7 @@ test('daemon.house_danger: the phone accepts a rule and a leak after a long sile
       const signs = { open: nothing, ask: () => Promise.resolve(), hear: nothing };
       const host = new FakeHost(
         'home',
+        systemClock,
         ({ stream }) =>
           new HouseProgram({ stream, signs, drivers: [driver], clock: systemClock, log: lines() }),
       );

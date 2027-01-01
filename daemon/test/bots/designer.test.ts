@@ -3,12 +3,26 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
 import { withAudiences } from '../../src/bots/designer/audience.ts';
-import type { Fields, Known } from '../../src/bots/designer/interview.ts';
-import type { DesignArgs } from '../../src/tools/bot-admin/design.ts';
+import type { Fields } from '../../src/bots/designer/interview.ts';
 import { AUDIENCES, audiencesOf, shippedVoices } from '../../src/voices/load.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
-import { type DesignerLab, OPENING, SOUL, designerLab, draft, routine } from '../support/designer-lab.ts';
-import { type AtWork, rest } from '../support/engine-start.ts';
+import {
+  type DesignerLab,
+  OPENING,
+  SOUL,
+  asks,
+  design,
+  designerLab,
+  draft,
+  filled,
+  heard,
+  listed,
+  plainly,
+  reply,
+  routine,
+  saidIn,
+} from '../support/designer-lab.ts';
+import { rest } from '../support/engine-start.ts';
 
 const FROM_OUTSIDE = { spaces: [], private: false, untrusted: true, privateSources: [] };
 const approvals = (x: DesignerLab) => x.cards('approval');
@@ -263,36 +277,6 @@ test('withAudiences adds a group to the list and keeps the rest, or leaves a str
 });
 
 const DAY = 24 * 60 * 60_000;
-const design = (x: DesignerLab, w: AtWork, args: DesignArgs) => {
-  // With an answer the run is taken up again.
-  w.ctx = { ...w.ctx };
-  return x.call(w, 'tool_call', {
-    ...{ op: 'call', name: 'bot_admin', operation: 'design' },
-    args: args as unknown as JsonObject,
-  });
-};
-/** What is known after this call. */
-const filled = async (x: DesignerLab, w: AtWork, args: DesignArgs) =>
-  said(await design(x, w, args)) as unknown as Known & { note: string };
-const listed = async (x: DesignerLab, w: AtWork): Promise<Known[]> =>
-  said(await design(x, w, {}))['interviews'] as unknown as Known[];
-const asks = (x: DesignerLab, w: AtWork, interview: string, prompt: string, ...fields: string[]) =>
-  design(x, w, { interview, ask: { prompt, fields } } as DesignArgs);
-const plainly = (x: DesignerLab, w: AtWork, prompt: string) => {
-  w.ctx = { ...w.ctx };
-  return x.call(w, 'ask_owner', { op: 'ask', prompt });
-};
-/** The last question gets this answer, from the phone of the owner unless `more` says who gave it. */
-const reply = (x: DesignerLab, answer: string, by = x.phone.deviceId, more: JsonObject = {}): void =>
-  x.tx((tx) => {
-    const card = tx.prepare("SELECT id, body FROM cards WHERE kind = 'question' ORDER BY rowid DESC").get([]);
-    const body = {
-      ...(JSON.parse(String(card?.['body'])) as { prompt: string; allowFreeText: boolean }),
-      ...{ answer, ...more },
-    };
-    tx.updateCard(String(card?.['id']), { body, state: 'resolved', resolvedBy: by });
-  });
-const heard = (words: string) => ({ said: { value: 'as they said', words } });
 
 test('design.fields: what the owner has said, in English and German, with right and wrong answers of a model', async (t) => {
   const x = await designerLab(t);
@@ -350,7 +334,7 @@ test('design.fields: what the owner has said, in English and German, with right 
   for (const { wish, fields, said: want, open = [], wrong } of tries) {
     const w = await x.atWork({ thread: x.thread('work'), words: wish });
     const got = await filled(x, w, { wish, fields });
-    assert.deepEqual([got.wish, got.said, got.open], [wish, want, open], wish);
+    assert.deepEqual([got.wish, saidIn(got), got.open], [wish, want, open], wish);
     const all = [...Object.keys(got.said), ...Object.keys(got.defaults), ...got.open].sort();
     assert.deepEqual(all, ['never', 'outcome', 'people', 'space', 'tools', 'unasked'], 'each stands once');
     assert.match(got.note, wrong ?? /^Ask/);
@@ -363,7 +347,7 @@ test('design.fields: what the owner has said, in English and German, with right 
   const kept = x.read((r) =>
     JSON.stringify(r.prepare("SELECT value FROM meta WHERE key GLOB 'bot_interview:*'").all([])),
   );
-  assert.doesNotMatch(kept, /Alice|Anna|invoice|as they said/, 'places alone, and no word of the owner');
+  assert.doesNotMatch(kept, /Alice|Anna|invoice/, 'where they stand, and no word of the owner');
 });
 
 test('design.provenance: only what the owner typed or answered in this interview is said', async (t) => {
@@ -395,7 +379,7 @@ test('design.provenance: only what the owner typed or answered in this interview
   assert.equal(await isSaid('Nobody but me'), true);
   // What a model says later takes nothing away that the owner has said.
   const later = await filled(x, w, { interview, fields: { people: { default: 'the customers' } } });
-  assert.deepEqual([later.said.people, later.questionsLeft], ['Nobody but me', 3]);
+  assert.deepEqual([saidIn(later).people, later.questionsLeft], ['Nobody but me', 3]);
 });
 
 test('design.own_answer: the interview goes on with the answer to its own question', async (t) => {
@@ -419,14 +403,14 @@ test('design.own_answer: the interview goes on with the answer to its own questi
   assert.deepEqual([told['interview'], told['cardId'], told['text']], [interview, cardId, 'Nobody but me']);
 });
 
-test('design.ask: refused are what is said and the seventh turn, and a question of its own is never held back', async (t) => {
+test('design.ask: refused are the space of the chat and the seventh turn, and a question of its own is never held back', async (t) => {
   const x = await designerLab(t);
   const thread = x.thread('work');
   const wish = 'Bau mir einen Bot für die Arbeit';
   const first = await x.atWork({ thread, words: wish });
   const { interview } = await filled(x, first, { wish, fields: { space: heard('für die Arbeit') } });
   const no = async (...of: Parameters<typeof asks>) => {
-    refusedWith(await asks(...of), 'policy_blocked', /the owner has said this .*space \(“für die Arbeit”\)/);
+    refusedWith(await asks(...of), 'policy_blocked', /this chat is in one space, work/);
   };
   await no(x, first, interview, 'In welchem Bereich soll er arbeiten?', 'space');
   await no(x, first, interview, 'Wofür ist er, und in welchem Bereich?', 'outcome', 'space');
@@ -468,14 +452,18 @@ test('design.two: two wishes are two interviews, also in one run and after one o
   const wish = 'another bot for my invoices';
   const two = await filled(x, w, { wish, fields: { outcome: heard('trips'), people: heard('nobody') } });
   assert.notEqual(one.interview, two.interview);
-  assert.deepEqual([two.said, two.open], [{}, ['outcome']], 'the wish for the one says nothing of the other');
+  assert.deepEqual(
+    [saidIn(two), two.open],
+    [{}, ['outcome']],
+    'the wish for the one says nothing of the other',
+  );
   const { interview } = two;
   for (let n = 1; n <= 6; n++) await asks(x, w, one.interview, `Trips ${n}?`, 'tools');
   reply(x, 'The timetable');
   refusedWith(await asks(x, w, one.interview, 'Trips 7?', 'tools'), 'policy_blocked', /asked 6/);
   const crossed = await filled(x, w, { interview, fields: { tools: heard('The timetable') } });
   assert.deepEqual(
-    [crossed.said, crossed.questionsLeft],
+    [saidIn(crossed), crossed.questionsLeft],
     [{}, 6],
     'nor does an answer that was for the other',
   );
@@ -491,10 +479,13 @@ test('design.two: two wishes are two interviews, also in one run and after one o
     assert.notEqual((await asks(x, w, interview, `Invoices ${n}?`, 'outcome')).isError, true);
   refusedWith(await asks(x, w, interview, 'Invoices 7?', 'outcome'), 'policy_blocked', /asked 6/);
 
-  // The one that is left ends with the next bot that is drafted here, though nobody names it.
+  // A bot that names no interview ends none, though only one is left: nobody knows that it is the one.
   await x.ask(w, await x.show(w, draft({}, { name: 'Ledger' }), 'ledger'), { slug: 'ledger' });
   assert.equal(said(await x.answer(w))['status'], 'created');
-  assert.deepEqual(await listed(x, w), []);
+  assert.deepEqual(
+    (await listed(x, w)).map((i) => i.interview),
+    [interview],
+  );
 });
 
 test('design.rests: after a week without a word it is laid aside with its answers, and a dropped wish is gone', async (t) => {
@@ -515,9 +506,12 @@ test('design.rests: after a week without a word it is laid aside with its answer
 
   const back = await x.atWork({ thread, words: 'I want a bot for my garden' });
   const [old, ...more] = await listed(x, back);
-  assert.deepEqual([old?.laidAside, old?.said, more], [true, { outcome: 'trips', people: 'Only me' }, []]);
+  assert.deepEqual(
+    [old?.laidAside, old === undefined ? null : saidIn(old), more],
+    [true, { outcome: 'trips', people: 'Only me' }, []],
+  );
   const other = await filled(x, back, { wish: 'a bot for my garden', fields: {} });
-  assert.deepEqual([other.said, other.questionsLeft], [{}, 6], 'a new wish is a new one');
+  assert.deepEqual([saidIn(other), other.questionsLeft], [{}, 6], 'a new wish is a new one');
   const again = await filled(x, back, { interview });
   assert.deepEqual([again.said, again.questionsLeft, again.laidAside], [old?.said, 5, undefined]);
 

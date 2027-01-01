@@ -12,6 +12,8 @@ struct PictureStrip: View {
   let files: [ShownFile]
   let stage: Stage
   var isOwners = false
+  /// The message of the owner that has them, once the Mac has it.
+  var message: MessageId?
   @State private var viewer = PictureViewer()
 
   var body: some View {
@@ -73,7 +75,8 @@ struct PictureStrip: View {
     var file = files[index]
     file.note = nil
     return PictureView(
-      file: file, stage: stage, height: height, isAlone: files.count == 1,
+      file: file, stage: stage, message: message, height: height,
+      isAlone: files.count == 1,
       isOpening: viewer.opening == index
     ) {
       Task {
@@ -89,6 +92,7 @@ struct PictureStrip: View {
 private struct PictureView: View {
   let file: ShownFile
   let stage: Stage
+  let message: MessageId?
   let height: CGFloat
   let isAlone: Bool
   let isOpening: Bool
@@ -108,8 +112,9 @@ private struct PictureView: View {
             .overlay { if isOpening { ProgressView().tint(Tint.onCamera) } }
         }
         .buttonStyle(.plain)
-        .modifier(PictureActions(file: file, stage: stage))
+        .modifier(PictureActions(file: file, stage: stage, message: message))
         .accessibilityLabel(Text("Picture: \(file.name)"))
+        .accessibilityValue(file.point == nil ? Text(verbatim: "") : Text("A place is marked"))
         .accessibilityHint("Opens it")
         .accessibilityIdentifier("picture")
       } else if isFile {
@@ -130,7 +135,9 @@ private struct PictureView: View {
   /// one is cut.
   @ViewBuilder private func drawn(_ image: Image) -> some View {
     if isAlone {
-      image.resizable().scaledToFit().frame(maxHeight: height)
+      image.resizable().scaledToFit()
+        .overlay { if let point = file.point { MarkedPlace(point: point) } }
+        .frame(maxHeight: height)
     } else {
       Color.clear
         .frame(width: height * min(max(shape, Self.narrowest), Self.widest), height: height)
@@ -166,6 +173,7 @@ private struct PictureView: View {
 private struct PictureActions: ViewModifier {
   let file: ShownFile
   let stage: Stage
+  let message: MessageId?
   @State private var saved: SavedFile?
 
   func body(content: Content) -> some View {
@@ -185,6 +193,13 @@ private struct PictureActions: ViewModifier {
         Button("Save as a file", systemImage: "folder") { use { saved = SavedFile(data: $0) } }
         Button("Copy", systemImage: "doc.on.doc") { use { Compat.copy(picture: $0) } }
         ShareLink(item: shared, preview: SharePreview(file.name))
+        if VaultScan.isOn, let message {
+          Divider()
+          Button("Put into the vault", systemImage: "lock") {
+            stage.surface = VaultPhoto.route(file.blob, in: message)
+          }
+          .accessibilityIdentifier("picture.vault")
+        }
       }
       .fileExporter(
         isPresented: Binding(get: { saved != nil }, set: { if !$0 { saved = nil } }),

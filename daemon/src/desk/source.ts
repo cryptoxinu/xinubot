@@ -41,13 +41,15 @@ export interface MacSourceParts {
   clock: Clock;
   log: () => Logger;
   life: () => Pick<MacLife, 'state' | 'facts' | 'attempt' | 'start' | 'stop' | 'rest' | 'hold'>;
-  /** The owner wants it, so one that they had stopped is kept ready again. */
-  wanted(): void;
+  /** Only the owner or a new run can restart a Mac the owner shut down. */
+  wanted(runId?: string): void;
   /** It is always ready, so "Sleep" is a rest and not its end. */
   isKept(): boolean;
   node: GuestNode;
   /** The one folder: it stands still with everything else, and a guest whose files are on their way does not sleep. */
   files: { readonly isBusy: boolean; cut(by: 'owner' | 'away'): void };
+  /** The hands of a bot. Left out while they are off: then no run starts it and none is at work there. */
+  hands?: { readonly work: { bot: string; runId: string } | undefined };
 }
 
 interface HandBack {
@@ -55,11 +57,10 @@ interface HandBack {
   confirmed?: () => void;
 }
 
-/** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it. A bot has no hands in it yet. */
+/** The bot's own Mac as a computer of the view (L60b): the owner looks at it and uses it, and a bot works in it. */
 export class MacSource implements ComputerSource {
   readonly source = 'mac';
-  /** The tool of the hands comes with them. */
-  readonly tools: readonly string[] = [];
+  readonly tools: readonly string[];
   readonly #p: MacSourceParts;
   readonly #captures: Captures;
   readonly #looks = new Set<Look>();
@@ -86,6 +87,7 @@ export class MacSource implements ComputerSource {
 
   constructor(p: MacSourceParts) {
     this.#p = p;
+    this.tools = p.hands === undefined ? [] : ['computer'];
     this.#captures = new Captures({
       ...{ clock: p.clock, node: p.node, there: () => (this.#lost === null ? this.#there : null) },
       lose: (at, e, reason) => this.#lose(at, e, reason),
@@ -111,6 +113,7 @@ export class MacSource implements ComputerSource {
     // Awake is what `look` has seen, so nobody is told of a desktop that could not be shown yet.
     const isSeen = state !== 'awake' || attempt?.id === this.#there?.id;
     const is = this.#lost !== null ? 'unavailable' : isSeen ? STATES[state] : 'starting';
+    const work = this.#p.hands?.work;
     const reason =
       this.#lost ??
       (state === 'awake' && this.#owed !== null
@@ -124,11 +127,21 @@ export class MacSource implements ComputerSource {
         ...{ name: `Mac (${SPACE_NAMES[space] ?? space})`, machine: macId(space), state: is },
         ...{ startsWithinMs: STARTS_WITHIN_MS, size: { ...SCREEN_SIZE } },
         ...(reason === null ? {} : { reason }),
+        ...(work === undefined ? {} : { work }),
       },
     ];
   }
   onChange(fn: (c: ComputerInfo) => void): void {
     this.#told.push(fn);
+  }
+
+  /** A bot has begun to work there, or has ended. */
+  worked(): void {
+    if (!this.#isClosed) this.#tell();
+  }
+  /** The guest that can be reached now. */
+  get attempt(): number | null {
+    return this.#lost === null ? (this.#there?.id ?? null) : null;
   }
 
   /** The life of the guest has gone on. */
@@ -222,17 +235,20 @@ export class MacSource implements ComputerSource {
 
   // -- Wake and sleep
 
-  async start(id: ComputerId, by: 'owner' | { runId: string }): Promise<ComputerInfo> {
+  async start(
+    id: ComputerId,
+    by: 'owner' | { runId: string; signal?: AbortSignal; progress?(line: string): void },
+  ): Promise<ComputerInfo> {
     const { space } = this.#one(id);
-    if (by !== 'owner') throw handsWait();
+    if (by !== 'owner' && this.#p.hands === undefined) throw handsWait();
+    this.#p.wanted(by === 'owner' ? undefined : by.runId);
     // What is still on its way of the time before the loss says nothing about this try.
     if (this.#lost !== null && this.#there !== null) this.#there = { id: this.#there.id };
     this.#lost = null;
     this.#refused = null;
     // The try before may have been the one that was to stop everything inside.
     this.#freezeAgain();
-    this.#p.wanted();
-    const answer = await this.#p.life().start(space);
+    const answer = await this.#p.life().start(space, false, by === 'owner' ? undefined : by);
     if (!answer.ok) this.#refused = answer.code;
     this.#tell();
     this.#settle();
@@ -242,6 +258,8 @@ export class MacSource implements ComputerSource {
   async stop(id: ComputerId): Promise<void> {
     this.#one(id);
     const life = this.#p.life();
+    if (this.#p.hands?.work !== undefined)
+      throw new XinuError('conflict', 'a bot is at work in it; stop it first');
     if (this.#p.files.isBusy) throw new XinuError('conflict', 'a file is on its way; try again in a minute');
     if (!this.#p.isKept()) return life.stop({ owner: true });
     if (life.state === 'starting') throw new XinuError('conflict', 'it is starting; try again in a minute');
@@ -330,6 +348,11 @@ export class MacSource implements ComputerSource {
   }
 
   // -- The owner's control. The gate of the view judges; this carries it out.
+
+  /** The gate can open before the helper has confirmed hand-back. Neither account may act in that gap. */
+  get isFrozen(): boolean {
+    return this.#frozen !== null || this.#owed !== null;
+  }
 
   async freeze(id: ComputerId, gen: number, keep: Viewer | null): Promise<void> {
     this.#one(id);

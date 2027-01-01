@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
-import { type WatchedPress, registerPressGate } from '../../src/browser/press-gate.ts';
+import { type PressGate, registerPressGate } from '../../src/browser/press-gate.ts';
 import { systemClock } from '../../src/clock.ts';
 import { xPressGate } from '../../src/connectors/x/browser.ts';
 import { Claims } from '../../src/connectors/x/claims.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { Store } from '../../src/store/index.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import {
@@ -24,8 +23,20 @@ import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { type AtWork, until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
+import { COMPOSE } from '../support/x-website.ts';
 
 const HOST = 'shop.example.com';
+/** A site that is looked at before a press, and what it was asked. The first one is there already. */
+const WATCHED = 'blog.example.com';
+const asked: string[] = [];
+const watch: PressGate = {
+  watches: (host) => host === WATCHED,
+  look: ({ control = '', fields, labels = [] }) => {
+    asked.push(`${control}: ${labels.join()} = ${fields.join()}`);
+    return Promise.reject(new XinuError('duplicate_unresolved', 'the first one is there already'));
+  },
+  ...{ before: () => undefined, waits: () => false, after: () => null, follow: () => undefined },
+};
 
 describe('the tool browser', { skip: noChrome }, () => {
   let x: BrowserLab;
@@ -33,7 +44,18 @@ describe('the tool browser', { skip: noChrome }, () => {
   after(() => ends.run());
   afterEach(() => x.clear());
   before(async () => {
-    x = await browserLab(ends);
+    // As modules do it: a gate is taken only while the daemon is wired.
+    const wire = (): void => {
+      registerPressGate('look_first', watch);
+      const gate = xPressGate({
+        store: () => x.p.f.store ?? assert.fail('the store is closed'),
+        ...{ clock: systemClock, claims: new Claims(systemClock), accounts: () => [] },
+        lost: { look: () => Promise.resolve() },
+        mustLook: () => assert.fail('no restore'),
+      });
+      registerPressGate('x', gate);
+    };
+    x = await browserLab(ends, { wire });
   });
   const at = (path: string): string => `https://${HOST}${path}`;
 
@@ -106,26 +128,59 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0, 'its tabs end with the run');
   });
 
-  test('act.look_first: a watched site is looked at before the button that the owner allowed is pressed', async (t) => {
-    const asked: string[] = [];
-    let isWatched = true;
-    t.after(() => (isWatched = false));
-    const watch = {
-      watches: (host: string) => isWatched && host === HOST,
-      look: ({ control = '', fields, labels = [] }: WatchedPress) => {
-        asked.push(`${control}: ${labels.join()} = ${fields.join()}`);
-        return Promise.reject(new XinuError('duplicate_unresolved', 'the first one is there already'));
-      },
-      ...{ before: () => undefined, waits: () => false, after: () => null, follow: () => undefined },
-    };
-    registerPressGate('look_first', watch);
+  test('act.order: what the owner ordered is bought once by one sheet with the sum, and not when the sum has changed', async () => {
+    x.web.set('/pay', {
+      body: `<title>Pay</title><p>One blue tent</p><p id=sum>Total 49.80 EUR</p>
+      <form method=post action="/bought"><button>Place order</button></form>`,
+    });
+    x.web.set('/bought', { body: page('Thanks', 'It is ordered') });
+    const w = await x.p.atWork({ words: 'Buy the blue tent there' });
+    const { facts, outline } = await x.open(w, at('/pay'));
+    const press = { kind: 'click', ref: refIn(outline, 'button', 'Place order') };
+    const first = await x.act(w, facts, press);
+    assert.equal(first.wait?.needs, 'approval', words(first));
+    const { body } = x.p.card(x.actionOf(first).id);
+    assert.match(JSON.stringify(body), /Total 49\.80 EUR/);
+    assert.match(body.rule, /This orders or pays/);
+    const [o] = x.browser.tabs.ofRun(w.run.id);
+    await o?.page?.page.evaluate(`document.getElementById('sum').textContent = 'Total 498.00 EUR'`);
+    refusedWith(await x.answer(w, first), 'approval_mismatch', /changed since the owner was asked/);
+    assert.equal(x.web.hits('/bought'), 0);
+
+    const now = factsOf(await x.b(w, 'snapshot', { tab: facts.tab }));
+    const second = await x.act(w, now, press);
+    assert.match(JSON.stringify(x.p.card(x.actionOf(second).id).body), /Total 498\.00 EUR/);
+    await x.answer(w, second);
+    assert.equal(x.web.hits('/bought'), 1);
+    await w.end();
+  });
+
+  test('act.signature: the fee on the sheet must still be the fee on the agreement', async () => {
+    x.web.set('/agreement', {
+      body: `<title>Agreement</title><p id=fee>Fee 49.80 EUR</p>
+      <form method=post action="/accepted"><button>Sign agreement</button></form>`,
+    });
+    x.web.set('/accepted', { body: page('Thanks', 'Signed') });
+    const w = await x.p.atWork({ words: 'Sign the agreement' });
+    const { facts, outline } = await x.open(w, at('/agreement'));
+    const press = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Sign agreement') });
+    assert.equal(press.wait?.needs, 'approval', words(press));
+    assert.match(JSON.stringify(x.p.card(x.actionOf(press).id).body), /Fee 49\.80 EUR/);
+    const [o] = x.browser.tabs.ofRun(w.run.id);
+    await o?.page?.page.evaluate(`document.getElementById('fee').textContent = 'Fee 498.00 EUR'`);
+    refusedWith(await x.answer(w, press), 'approval_mismatch', /changed since the owner was asked/);
+    assert.equal(x.web.hits('/accepted'), 0);
+    await w.end();
+  });
+
+  test('act.look_first: a watched site is looked at before the button that the owner allowed is pressed', async () => {
     x.web.set('/write', {
       body: `<title>Write</title><form method=post action="/posted"><label>Post text
         <textarea name=text>Open on Sunday</textarea></label><button>Send</button></form>`,
     });
     x.web.set('/posted', { body: page('Thanks', 'It is there') });
     const w = await x.p.atWork();
-    const { facts, outline } = await x.open(w, at('/write'));
+    const { facts, outline } = await x.open(w, `https://${WATCHED}/write`);
     const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Send') });
     assert.equal(c.wait?.needs, 'approval', words(c));
     assert.deepEqual(asked, [], 'nothing is looked up before they allow it');
@@ -134,18 +189,9 @@ describe('the tool browser', { skip: noChrome }, () => {
     await w.end();
   });
 
-  test('act.picture_first: on the website of X a picture that is added is not the post, and "Post" is', async (t) => {
-    let isWatched = true;
-    t.after(() => (isWatched = false));
-    const store = (): Store => x.p.f.store ?? assert.fail('the store is closed');
-    const gate = xPressGate({
-      ...{ store, clock: systemClock, claims: new Claims(systemClock), accounts: () => [] },
-      lost: { look: () => Promise.resolve() },
-      mustLook: () => assert.fail('no restore'),
-    });
-    registerPressGate('x_in_chrome', { ...gate, watches: (host) => isWatched && host === HOST });
+  test('act.picture_first: on the website of X a picture that is added is not the post, and "Post" is', async () => {
     // As X does it: the picture goes up at once and is shown, and nothing is before anybody until "Post" is pressed.
-    x.web.set('/compose/post', {
+    x.web.set('x.com/compose/post', {
       body: `<title>Compose</title><form method=post action="/posted-there">
         <label>Post text <textarea name=text></textarea></label>
         <label>Add photos or video <input type=file accept="image/png" onchange="fetch('/upload.json',{method:'POST',body:'x'}).then(() => { document.querySelector('output').textContent = 'Picture added' })"></label>
@@ -159,13 +205,19 @@ describe('the tool browser', { skip: noChrome }, () => {
       .port('blobs')
       .put(Readable.from([Buffer.from('a picture')]), { ...about, labels });
     const claims = (): unknown[] =>
-      x.p.read((r) => r.prepare('SELECT state, browser_content FROM x_holds').all([]));
+      x.p.read((r) =>
+        r
+          .prepare('SELECT state, browser_content FROM x_holds')
+          .all([])
+          .map((h) => ({ ...h })),
+      );
     const w = await x.p.atWork();
-    const { facts, outline } = await x.open(w, at('/compose/post'));
+    const { facts, outline } = await x.open(w, COMPOSE);
     const file = refIn(outline, 'button', 'Add photos or video');
     const added = await x.act(w, facts, { kind: 'upload', ref: file, files: [sha256] });
     assert.equal(added.wait?.needs, 'approval', words(added));
-    await x.answer(w, added);
+    // A press that counts as the post, and that the page does not prove, would end the run here.
+    await assert.doesNotReject(x.answer(w, added), 'a picture that is added is taken for the post');
     assert.deepEqual([x.web.hits('/upload.json'), x.web.hits('/posted-there'), claims()], [1, 0, []]);
 
     const next = await x.b(w, 'snapshot', { tab: facts.tab });
@@ -364,24 +416,35 @@ describe('the tool browser', { skip: noChrome }, () => {
     assert.match(r.told ?? '', /Send it\?/);
   });
 
-  test('orders, signatures and passwords are refused, and a hidden trick asks', async () => {
+  test('orders, signatures and a change of a password are refused, and a new account and a hidden trick ask', async () => {
     x.web.set('/cart', {
       body: `<title>Cart</title><form method=post action="/paid"><button>Buy now</button></form>
       <form method=post action="/signed"><button>Sign the contract</button></form>
+      <form method=post action="/changed"><input type=password aria-label="Next password"><button>Change password</button></form>
       <form method=post action="/new"><input type=password aria-label="New password"><button>Create account</button></form>
       <div role=button tabindex=0 onclick="fetch('/paid',{method:'POST'})">✨</div>`,
     });
     const w = await x.p.atWork();
     const { facts, outline } = await x.open(w, at('/cart'));
-    for (const name of ['Buy now', 'Sign the contract', 'Create account']) {
+    for (const name of ['Buy now', 'Sign the contract', 'Change password']) {
       const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', name) });
+      assert.equal(c.isError, true, `${name}: ${words(c)}`);
       refusedWith(c, 'policy_blocked', /./);
     }
     refusedWith(await x.act(w, facts, { kind: 'key', key: 'Enter' }), 'invalid_argument', /name the ref/);
-    const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', '✨') });
-    assert.equal(c.wait?.needs, 'approval', words(c));
-    assert.equal(x.web.hits('/paid') + x.web.hits('/signed') + x.web.hits('/new'), 0);
     await w.end();
+    // A new account is a write like any other: it waits for the owner's yes.
+    for (const name of ['Create account', '✨']) {
+      const asks = await x.p.atWork();
+      const cart = await x.open(asks, at('/cart'));
+      const c = await x.act(asks, cart.facts, { kind: 'click', ref: refIn(cart.outline, 'button', name) });
+      assert.equal(c.wait?.needs, 'approval', `${name}: ${words(c)}`);
+      await asks.end();
+    }
+    assert.deepEqual(
+      ['/paid', '/signed', '/changed', '/new'].map((path) => x.web.hits(path)),
+      [0, 0, 0, 0],
+    );
   });
 
   test('nav.blocked: control sites, private hosts and other schemes, by address, link and script', async () => {

@@ -100,22 +100,6 @@ export interface TypedText {
 }
 
 /**
- * What a model has read out of a message of the owner about one act: each text a quotation of that message. It allows
- * nothing by itself. Code holds it against the message and the act each time that it judges (`ordered-share.ts`).
- */
-export interface OrderRead {
-  /** The id of the message. */
-  message: string;
-  /** The one word that says what to do. */
-  act: string;
-  receivers: string[];
-  content: string[];
-  time: 'now' | 'not_now';
-  /** Set by the code alone, where the order names several things: which of them this act is. */
-  part?: string;
-}
-
-/**
  * What a model has read out of the owner's words in an open app about one act (R-703, R-708). It allows nothing by itself:
  * code holds it against the words and the act each time that it judges (`owner-order.ts`).
  */
@@ -143,6 +127,8 @@ export interface OwnOrder {
   figures?: string[];
   /** Set by the code alone: who it goes to, so that one order sends once. */
   sentTo?: string[];
+  /** The installed signature for this message and work is checked again at dispatch and by Host. */
+  signedText?: true;
   /** The ordered act actually took something private to its site. */
   tookPrivate?: true;
 }
@@ -169,12 +155,16 @@ export type Reached = 'named by the owner' | 'used before' | 'new';
 
 /** What is paid, stated by the code that reads the page or the bill and never by a model (R-708). */
 export interface Payment {
-  /** The names of whoever is paid and of what is bought: one of them has to stand in the owner's words. */
+  /** For checkout, every item ordered at the saved site. For other payments, either the payee or what is paid for. */
   names: string[];
+  /** At checkout, the count beside each item, in the same order. */
+  quantities?: number[];
   /** Everything together, in the smallest unit of the currency. */
   minor: number;
   /** ISO 4217. */
   currency: string;
+  /** With what it is paid, as the owner knows it: the name of the card and its last digits. */
+  by?: string;
 }
 
 /** One act that a routine is to do each time without a question, as the owner ordered it with the routine. */
@@ -189,6 +179,8 @@ export interface StandingAct {
 }
 /** Exactly what the owner has ordered of it. What is anything else, or more, asks. */
 export interface StandingOnly {
+  /** One Messages destination. Counts are scheduled occurrences or local days, across the whole plan. */
+  text?: { exact?: string; compose?: boolean; chat?: string; times?: number; days?: number };
   /** The path of the file that starts by itself. */
   startsFile?: string;
   /** The name of the site, without `www.`: where it goes, types or signs in. */
@@ -216,6 +208,8 @@ export interface StoredFacts extends EffectFacts {
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
+  /** A chat in Messages can still be a group after all but one person left it. */
+  textGroup?: boolean;
   /** Who is there already, in the conversation that a send answers or in the event that is changed. */
   threadPeople?: string[];
   destination?: string | null;
@@ -223,12 +217,14 @@ export interface StoredFacts extends EffectFacts {
   ownRecords?: string[];
   /** The bundle ids touched: the target, the window under the pointer and the key window. */
   apps?: string[];
+  /** The guest identified the act and destination, or the program for ordinary picture clicks. */
+  desktopRead?: true;
   /** Only an exact `false` says that nothing in the app shares or sends (R-271). */
   canShare?: boolean;
   /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
   audience?: Audience;
-  /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
-  order?: OrderRead;
+  /** Earlier actions still name the message on their receipt. This is never authority for a new act. */
+  order?: { message: string };
   /** Set by the policy engine alone, where the owner may have ordered it in an open app (R-703). */
   own?: OwnOrder;
   kept?: KeptUse;
@@ -274,11 +270,28 @@ export interface StoredFacts extends EffectFacts {
    * can say, and then a rule against deleting asks (R-606, point 9).
    */
   deletes?: boolean;
+  /** Of a file tool: every path in its target, as the guard of the file tools has judged it. */
+  paths?: JudgedPath[];
+  /** Of something guarded: its target in the words of the call, which is all that the order reader is ever told of it. */
+  asCalled?: JsonObject;
   /** What it does, for the second judgement at dispatch. An action that keeps none counts as an external effect. */
   effect?: Effect | 'unknown';
 }
 
+/** A path as it stands on the disk, and whether the guard of the file tools opens it for one signed act alone. */
+export interface JudgedPath {
+  path: string;
+  isGuarded: boolean;
+}
+
 export interface ProposedAction extends StoredFacts {
+  /** Static screen content for the order reader alone. It is not stored with the action. */
+  windowText?: string;
+  /**
+   * Of something guarded: what the order reader is given in place of target and payload, which show what stands there and
+   * where a link leads. It is out of the call alone. The target of it is kept as `asCalled`, the rest is not stored.
+   */
+  forReader?: { target: JsonObject; text: string; startsByItself: boolean };
   runId: string;
   stepId: string;
   actionId?: string;
@@ -322,10 +335,11 @@ export interface Decision {
   /** Whom it was judged for, kept in the same way. */
   audience?: Audience;
   /** What was read of the owner's order, kept in the same way. */
-  order?: OrderRead;
   own?: OwnOrder;
   /** They ordered it in their open app, and Xinu Host still checks a signature on it: the app in front gives that by itself. */
   isOrdered?: true;
+  /** Of a guarded act that asks: their order for it was read, so the bot may hear what stands there before they sign. */
+  hasOrder?: true;
   /**
    * Two people whom the owner knows fit what they said, or they said yes where somebody else had asked while their app was
    * closed (`asker`). They are asked which one in the chat, and on no card.
@@ -342,13 +356,25 @@ export interface Which {
 /**
  * Whether the owner has ordered an act in their own proved words (R-708).
  * `ordered`: by this message of theirs. `not`: their words do not order it, or order something else. `nobody could say`: the lock
- * is off, the words are not proved or no model answered in time; then the caller does as it did before there was a lock.
+ * is off, the words are not proved or no model answered in time; a question that needed their order stays on its sheet.
  */
 export type OrderAnswer =
   /** `figures`: which open figures of a draft they accepted. An order alone accepts none. */
-  | { answer: 'ordered'; message: string; figures?: string[] }
+  | { answer: 'ordered'; message: string; figures?: string[]; textReceivers?: string[][] }
   | { answer: 'not'; which?: Which }
   | { answer: 'nobody could say' };
+export interface CameraOrder {
+  runId: string;
+  stepId: string;
+  labels: Labels;
+  part: string;
+  name: string;
+  /** `house`: the name of a house elsewhere. Without it a camera is in the house of the server. */
+  cameras: { part: string; name: string; room?: string; house?: string; on: boolean }[];
+  question: string;
+  keep: boolean;
+}
+
 /** The one place that says so, for every part of the daemon. It never throws, and it allows nothing. */
 export interface OwnerOrder {
   /**
@@ -356,6 +382,10 @@ export interface OwnerOrder {
    * message and kind of act.
    */
   of(act: ProposedAction): Promise<OrderAnswer>;
+  /** A look needs an order even without the app lock. A routine orders only what is in its approved prompt. */
+  look(act: CameraOrder): Promise<OrderAnswer>;
+  /** Only for a draft the owner will see. Did they refer to an address in the message itself? */
+  pointsToAddress(runId: string, stepId: string): Promise<boolean>;
 }
 
 export type ApprovalOutcome =
@@ -417,6 +447,7 @@ export class RefusedNow extends XinuError {
  * comes with the decision, from the reader, and never from the tool.
  */
 export function storedFacts(p: ProposedAction): StoredFacts {
+  const asCalled = p.forReader?.target ?? p.asCalled;
   return {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
     ...(p.address === undefined ? {} : { address: p.address }),
@@ -425,11 +456,13 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.tellsPlace === undefined ? {} : { tellsPlace: p.tellsPlace }),
     ...(p.typed === undefined ? {} : { typed: p.typed }),
     ...(p.recipients === undefined ? {} : { recipients: p.recipients }),
+    ...(p.textGroup === undefined ? {} : { textGroup: p.textGroup }),
     ...(p.repliedTo === undefined ? {} : { repliedTo: p.repliedTo }),
     ...(p.threadPeople === undefined ? {} : { threadPeople: p.threadPeople }),
     ...(p.destination === undefined ? {} : { destination: p.destination }),
     ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
     ...(p.apps === undefined ? {} : { apps: p.apps }),
+    ...(p.desktopRead === true ? { desktopRead: true as const } : {}),
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
     ...(p.reach === undefined ? {} : { reach: p.reach }),
     ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),
@@ -454,6 +487,8 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.figures === undefined ? {} : { figures: p.figures }),
     ...(p.endsAt === undefined ? {} : { endsAt: p.endsAt }),
     ...(p.changed === undefined ? {} : { changed: p.changed }),
+    ...(p.paths === undefined ? {} : { paths: p.paths }),
+    ...(asCalled === undefined ? {} : { asCalled }),
   };
 }
 
@@ -480,7 +515,7 @@ export interface Policy extends PolicyEngine {
   /** What the caller hands the model for a block. */
   refusalCode(d: Decision): ErrorCode;
   /** The words for the model beside that code, where the code alone does not say which way is left; else null. */
-  refusalText(d: Decision): string | null;
+  refusalText(d: Decision, tool?: string): string | null;
   /**
    * For a surface other than the `approval` card, as the draft card: call it in the transaction that shows the action,
    * after it was proposed. A decision is checked against the last offer.

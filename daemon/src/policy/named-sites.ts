@@ -2,6 +2,8 @@ import type { MessageBlock } from '@xinu/proto';
 import { actionDigest, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
 import { readAction, readRun } from '../engine/rows.ts';
+import { plainWords } from '../browser/write-words.ts';
+import { theirMessages } from '../memory/pass/own-messages.ts';
 import type { Case } from './case.ts';
 import { checkSigned } from './keys.ts';
 import { hasSite } from './mandates/match.ts';
@@ -31,19 +33,38 @@ const spellings = (origin: string): [string, string] => {
 export const isNamedByOwner = (c: Case, origin: string): boolean =>
   isInWords(c, siteKey(origin)) || hasSite(c, spellings(origin)) || isConnected(c, origin);
 
-/** The messages of the threads where this run and its task began. A program can write as a `cli` device (SH-5), and a
- * device that the owner has not called theirs names nothing for them. */
+/** In the talks where this run and its task began. */
 function isInWords(c: Case, site: string): boolean {
-  const threads = [c.run.threadId, readRun(c.t, c.run.rootId).threadId];
-  return c.t
-    .prepare(
-      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
-         AND d.is_owners = 1 AND (m.proof IS NULL OR m.proof GLOB 'session:*' OR m.proof GLOB 'held:*')
-       ORDER BY m.n DESC LIMIT ?`,
-    )
-    .all([...threads, MAX_MESSAGES])
-    .some((m) => (JSON.parse(String(m['blocks'])) as MessageBlock[]).some((b) => sitesIn(b).has(site)));
+  const threads = new Set([c.run.threadId, readRun(c.t, c.run.rootId).threadId]);
+  return [...threads]
+    .flatMap((thread) => theirMessages(c.t, { thread }, { most: MAX_MESSAGES, openOnly: true }))
+    .some((m) => m.blocks.some((b) => sitesIn(b).has(site)));
+}
+
+/** Endings under which a well-known name is most often its owner's. Any other needs the whole address. */
+const PLAIN_ENDING =
+  /^(?:com|org|net|gov|edu|ch|de|at|fr|es|it|nl|be|ie|ca|pt|se|no|dk|fi|pl|us|eu|(?:co|org|ac)\.uk|(?:com|net|org)\.au|co\.(?:nz|jp|in|za)|com\.(?:br|mx|sg|tr))$/;
+/** `kayak` of flights.kayak.com, and whether a common ending is all that stands around it. */
+function nameIn(origin: string): { name: string; isWhole: boolean } {
+  const parts = (URL.parse(siteKey(origin))?.host ?? '').split('.');
+  const at = parts.findIndex((_, i) => PLAIN_ENDING.test(parts.slice(i + 1).join('.')));
+  return { name: parts.at(at < 0 ? -2 : at) ?? '', isWhole: at === 0 };
+}
+/**
+ * A text has the name of a site, of up to three words as people write it: "rocket miles". It says nothing of what somebody
+ * wants there, or whether they want it at all.
+ */
+export function isSpokenOf(text: string, origin: string): boolean {
+  const name = nameIn(origin).name.replaceAll('-', '');
+  const words = plainWords(text) ?? [];
+  return (
+    name.length > 2 && words.some((_, i) => [1, 2, 3].some((n) => words.slice(i, i + n).join('') === name))
+  );
+}
+/** And the name is the whole of it: "Kayak" for kayak.com, and never for kayak.example.net, kayak.xyz or login-kayak.com. */
+export function isCalled(text: string, origin: string): boolean {
+  const { name, isWhole } = nameIn(origin);
+  return isWhole && !name.includes('-') && isSpokenOf(text, origin);
 }
 
 /** The sites in what the owner wrote or said. Of copied text only an address that was copied alone counts. */

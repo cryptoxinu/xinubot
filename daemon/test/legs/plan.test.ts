@@ -5,8 +5,8 @@ import { type AtWork, atWork } from '../support/engine-start.ts';
 import { DOLLAR, HOUR, type LegsTest, legsLab, waits } from '../support/legs-lab.ts';
 import { DEVICE } from '../support/temp-store.ts';
 
-// Long work on a plan (R-584): a leg after a leg is work and no break. When it has waited for more than half an hour, the
-// plan goes on only at the word of the owner, in the first run of an order and in one that takes it up again.
+// Long work on a plan (R-584): what the owner has ordered goes on with the plan that they chose, from leg to leg, after any
+// wait and however it ends (R-707), in the first run of an order and in one that takes it up again.
 
 const MINUTE = 60_000;
 interface Work {
@@ -76,23 +76,22 @@ async function spent({ x, w }: Work): Promise<void> {
 
 const ENDS: readonly [
   what: string,
-  lane: string,
   wait: (o: Work) => Promise<void>,
   ms: number,
   end: (o: Work) => unknown,
 ][] = [
-  ['a tap on “Go on” after hours', 'runtime', stuck, 3 * HOUR, ({ x, w }) => x.tap(w.run.id, 'go_on')],
-  ['a message after hours', 'runtime', stuck, 3 * HOUR, ({ x, w }) => x.say(w.run.threadId, 'Go on')],
-  ['a model is back soon', 'runtime', away(20 * MINUTE), 0, ({ x }) => x.clock.advance(20 * MINUTE)],
-  ['a model is back after hours', 'native', away(3 * HOUR), 0, ({ x }) => x.clock.advance(3 * HOUR)],
+  ['a tap on “Go on” after hours', stuck, 3 * HOUR, ({ x, w }) => x.tap(w.run.id, 'go_on')],
+  ['a message after hours', stuck, 3 * HOUR, ({ x, w }) => x.say(w.run.threadId, 'Go on')],
+  ['a model is back soon', away(20 * MINUTE), 0, ({ x }) => x.clock.advance(20 * MINUTE)],
+  ['a model is back after hours', away(3 * HOUR), 0, ({ x }) => x.clock.advance(3 * HOUR)],
   // A limit that is raised leaves no sign of who did it.
-  ['more money soon', 'runtime', spent, 20 * MINUTE, ({ x, w }) => x.limit(`run:${w.run.id}`, 9)],
-  ['more money after hours', 'native', spent, 3 * HOUR, ({ x, w }) => x.limit(`run:${w.run.id}`, 9)],
+  ['more money soon', spent, 20 * MINUTE, ({ x, w }) => x.limit(`run:${w.run.id}`, 9)],
+  ['more money after hours', spent, 3 * HOUR, ({ x, w }) => x.limit(`run:${w.run.id}`, 9)],
 ];
 
-test('legs.plan: a leg goes on with the plan, and after a long wait only at the word of the owner', async (t) => {
+test('legs.plan: a leg goes on with the plan, also after a long wait that ends by itself', async (t) => {
   for (const [start, begin] of STARTS)
-    for (const [what, lane, wait, ms, end] of ENDS)
+    for (const [what, wait, ms, end] of ENDS)
       await t.test(`${start}: ${what}`, async (t) => {
         const o = await begin(t);
         const { x, w } = o;
@@ -103,24 +102,21 @@ test('legs.plan: a leg goes on with the plan, and after a long wait only at the 
         await wait(o);
         await x.clock.advance(ms);
         const again = await atWork(x, () => end(o));
-        assert.deepEqual([again.run.id, again.run.lane], [id, lane]);
+        assert.deepEqual([again.run.id, again.run.lane], [id, 'runtime']);
         // Whoever has it now has the next leg too, and a crash right after it changes nothing.
         const next = await atWork(x, () => x.crash());
-        assert.deepEqual([next.run.id, next.run.lane], [id, lane]);
+        assert.deepEqual([next.run.id, next.run.lane], [id, 'runtime']);
         await next.end();
       });
 });
 
-test('legs.plan: an order is taken up again with the plan when the owner has just asked for it', async (t) => {
-  for (const [taps, lane] of [
-    [true, 'runtime'],
-    [false, 'native'],
-  ] as const) {
+test('legs.plan: an order is taken up again with the plan a day later, with a tap of the owner and without', async (t) => {
+  for (const taps of [true, false]) {
     const x = await planned(t);
     const w = await takenUp(x, 24 * HOUR, taps);
-    assert.equal(w.run.lane, lane);
+    assert.equal(w.run.lane, 'runtime');
     assert.equal(x.leg(w.ctx), null);
-    assert.deepEqual([x.run(w.run.id).lane, x.run(w.run.id).leg], [lane, 2]);
+    assert.deepEqual([x.run(w.run.id).lane, x.run(w.run.id).leg], ['runtime', 2]);
     await w.end();
   }
 });

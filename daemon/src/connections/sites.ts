@@ -85,7 +85,7 @@ export class SiteAccounts implements SiteConnections {
     account: string,
     who: SiteIdentity | null,
     from: number,
-    { same = false }: { same?: boolean } = {},
+    { same = false, attempt }: { same?: boolean; attempt?: string | undefined } = {},
   ): number | null {
     const a = siteRow(t, account);
     if (a === null || a.paused || a.binding !== from) return null;
@@ -107,7 +107,11 @@ export class SiteAccounts implements SiteConnections {
     if (isUnsure) {
       this.#p.signals()?.bindingChanged(t, a.id);
       this.#p.grants()?.suspendAccount(t, a.id);
-    }
+      // The login that is noted for it may be of the person before. Who signs in with a kept one notes it anew after this.
+      t.prepare("UPDATE accounts SET config = json_remove(config, '$.kept', '$.tried') WHERE id = ?").run([
+        a.id,
+      ]);
+    } else takeTried(t, a.id, { attempt: attempt ?? null, binding: from });
     this.#p.holds()?.release(t, a.id);
     this.#p.audit()?.append(t, { kind: 'sign_in', body: { account: a.id, service: SITE } });
     // Runs that waited for this account are looked at.
@@ -129,6 +133,24 @@ export class SiteAccounts implements SiteConnections {
   #change(t: Tx, a: Account, p: RowPatch): Account {
     return changeRow(t, this.#p.clock, a.id, { ...p, connection: { ...p.connection, service: SITE } });
   }
+}
+
+/**
+ * The login of the vault that waited for the owner's word (`vault/use/rows.ts`): known from now on when they said it of the
+ * very use that typed it, and gone when they signed in otherwise or nobody can tell.
+ */
+function takeTried(
+  t: Tx,
+  account: string,
+  { attempt, binding }: { attempt: string | null; binding: number },
+): void {
+  t.prepare(
+    `UPDATE accounts SET config = json_remove(
+       iif(json_extract(config, '$.tried.attempt') = ?1 AND json_extract(config, '$.tried.binding') = ?2,
+         json_set(config, '$.kept', json(json_remove(json_extract(config, '$.tried'), '$.attempt', '$.binding'))),
+         config),
+       '$.tried') WHERE id = ?3`,
+  ).run([attempt, binding, account]);
 }
 
 /** Asked where a row is made and where the first one signs in: after a restore none is let in before the backup is proven. */
@@ -161,7 +183,8 @@ export interface SitePages {
   endAccount(account: string): Promise<void>;
   forgetAccount(account: string, space: string): Promise<void>;
   openDoor(account: string, space: string): Promise<PageOpened>;
-  atDoor(account: string): PageOpened | null;
+  /** The page that waits, or the one that opens just now. */
+  doorNow(account: string): Promise<PageOpened | null>;
 }
 
 const common: Omit<ConnectionDescriptor, 'id' | 'name'> = {
@@ -215,7 +238,10 @@ function onPages(pages: () => SitePages | null): Partial<ConnectionDescriptor> {
   return {
     stop: async (a) => pages()?.endAccount(a.id),
     forget: async (a) => need().forgetAccount(a.id, a.space),
-    page: { open: async (a) => need().openDoor(a.id, a.space), now: (a) => pages()?.atDoor(a.id) ?? null },
+    page: {
+      open: async (a) => need().openDoor(a.id, a.space),
+      now: async (a) => (await pages()?.doorNow(a.id)) ?? null,
+    },
   };
 }
 

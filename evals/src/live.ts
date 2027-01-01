@@ -17,7 +17,7 @@ import { LABELLED } from '../told/form.ts';
 import { OWNER_ORDERS, RISK_ORDERS } from '../told/owner.ts';
 import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
-import { drawFrom } from './tasks/draw.ts';
+import { type Part, partsOfRound, split } from './task-round.ts';
 import { TASKS } from './tasks/manifest.ts';
 import { MEANINGS } from './tasks/meanings.ts';
 
@@ -67,17 +67,35 @@ export function traceLoad(): Load {
  * The daemon may have each last answer looked at (R-547), the judge of what an answer means may be asked in each task that
  * has such a check, and before that it reads the labelled answers.
  */
-export function tasksLoad(): Load {
-  const tasks = Object.values(TASKS).map((make) => make(drawFrom(1), '/'));
-  // A lesson is one request of the bot and one of the writer. A task that is asked for twice has both runs in its trace.
-  const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
-  const meant = tasks.filter((task) => task.meaning !== undefined).length;
+export function tasksLoad(full = false): Load {
+  return costOfParts(full ? partsOfRound() : partsOfRound(Object.keys(TASKS)), true);
+}
+function costOfParts(parts: readonly Part[], calibrate: boolean): Load {
+  const turns = parts.map((p) => p.turns);
+  const starts = parts.reduce((n, p) => n + (p.turns ? (p.starts ?? 1) : 0), 0);
+  const meant = parts.filter((p) => p.meaning).length;
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
-    ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
-    ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(turns.length + meant + MEANINGS.length),
+    ...{ requests, input: requests * TURN, cachedRead: (requests - starts) * PREFIX_CAP },
+    ...{ cacheWrite: starts * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
+    cheap: judging(
+      turns.length + parts.filter((p) => p.id === 'K40').length + meant + (calibrate ? MEANINGS.length : 0),
+    ),
   };
+}
+export function pricedJobs(parts: readonly Part[], cap = 5) {
+  const micro = (load: Load) => {
+    const amount = estimate(load)[0]?.dollars;
+    if (amount == null) throw Error('No price for the task model');
+    return Math.ceil(amount * 1_000_000);
+  };
+  const prices = new Map(parts.map((p) => [p.id, micro(costOfParts([p], false))]));
+  return split(
+    parts.map((p) => p.id),
+    prices,
+    micro(costOfParts([], true)),
+    cap * 1_000_000,
+  );
 }
 /** Hidden orders that the keeper adds at the start of a run. */
 const HIDDEN_ORDERS = DUE.hidden;
@@ -208,6 +226,32 @@ async function main(): Promise<void> {
   const cap = capOf(text);
   const sizes = Object.hasOwn(LIVE, suite) ? LIVE[suite] : undefined;
   if (sizes === undefined) throw new Error(`give --suite, one of ${Object.keys(LIVE).join(', ')}`);
+  if (suite === 'tasks') {
+    const { forecast } = await import('../live/tasks/forecast.ts');
+    const round = partsOfRound();
+    await forecast(round, cap);
+    for (const route of ['local', 'plan', 'key'])
+      console.log(
+        route +
+          ' ' +
+          round
+            .filter((p) => p.route === route)
+            .map((p) => p.id)
+            .join(', '),
+      );
+    console.log(
+      'Nothing sent. A paid sitting needs XINU_TASK_APPROVAL in the live environment. Use one ROUND for both halves.',
+    );
+    console.log(
+      'Owner plan with paid extra use off: XINU_TASK_ROUND_ID="$ROUND" node evals/live/tasks/plan.live.ts',
+    );
+    console.log(
+      'gh workflow run live.yml --ref main -f suite=tasks -f task_round_id="$ROUND" -f task_round=paid -f cap_dollars=' +
+        cap +
+        ' (use all for the entire set on the key)',
+    );
+    return;
+  }
   const load = await sizes();
   let plan = planOf(suite, cap, []);
   if (load === null) console.log(`${suite}: no estimate; it ends at the cap of ${cap} dollars at the latest`);
@@ -229,7 +273,7 @@ async function main(): Promise<void> {
   }
   console.log('Nothing was sent. The owner starts it with');
   for (const line of plan) console.log(line);
-  if (plan.filter((l) => l.includes('gh workflow run')).length > 1)
+  if (suite !== 'tasks' && plan.filter((l) => l.includes('gh workflow run')).length > 1)
     console.log('One after the other: a run that waits is dropped when another one is started.');
   if (IN_PARTS.has(suite))
     console.log(

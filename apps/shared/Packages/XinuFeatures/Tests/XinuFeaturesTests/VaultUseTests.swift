@@ -79,6 +79,71 @@ import XinuVerify
     #expect(UseWords.always(there) == "Always for “gpg in keys with 1 folder”")
   }
 
+  /// R-728: a file and a model are named as what they are, and only of the file is it said that no model sees it.
+  @Test func aFileAndAModelAreNamed() {
+    func use(_ operation: String, _ place: JSONObject) -> ActionContent {
+      samples.action(
+        tool: "vault", operation: operation,
+        target: [
+          "item": .string("itm_1"), "version": .integer(1), "fields": .array([.string("number")]),
+          "place": .object(place),
+        ], payload: "made up")
+    }
+    let form = use("use", ["kind": .string("document"), "name": .string("form.pdf")])
+    #expect(ActionWords.question(form) == "Write something from your vault into this file?")
+    #expect(ActionWords.place(form.target)?.words == "form.pdf")
+    let document = VaultPlace.document(DocumentPlace(name: "form.pdf"))
+    #expect(UseWords.always(document) == "Always in a copy of “form.pdf”")
+    #expect(UseWords.unseen(document).contains("no model sees it"))
+    let read = use(
+      "read",
+      [
+        "kind": .string("reader"), "provider": .string("made-up"), "name": .string("Made Up AI"),
+      ])
+    #expect(
+      ActionWords.question(read) == "Let this AI model read something from your vault?")
+    #expect(ActionWords.place(read.target)?.words == "Made Up AI")
+    let far = VaultPlace.reader(ReaderPlace(provider: "made-up", name: "Made Up AI"))
+    #expect(UseWords.unseen(far).contains("leaves your Mac, and Made Up AI sees it"))
+    let near = VaultPlace.reader(ReaderPlace(provider: "local", name: "your Mac"))
+    #expect(UseWords.unseen(near).contains("does not leave your Mac"))
+  }
+
+  private func purchase(_ total: Int = 1840, _ currency: String = "EUR") -> ActionContent {
+    samples.action(
+      tool: "buy", operation: "checkout",
+      target: [
+        "item": .string("itm_2"), "version": .integer(1),
+        "fields": .array([.string("code"), .string("expiry"), .string("number")]),
+        "place": .object(["kind": .string("site"), "origin": .string("https://shop.example")]),
+        "payment": .object([
+          "intent": .string("cart-1"), "total": .integer(Int64(total)),
+          "currency": .string(currency),
+        ]),
+      ], payload: "Pay 18.40 EUR at shop.example with Card ending 4242.")
+  }
+
+  /// L83: the sum and the shop are the question, and the sum stands on the button.
+  @Test func aPurchaseSaysItsSumAndItsShop() {
+    let content = purchase()
+    #expect(ActionWords.question(content) == "Pay 18.40 EUR?")
+    #expect(ActionWords.act(content) == "Pay 18.40 EUR")
+    #expect(ActionWords.place(content.target)?.words == "shop.example")
+    #expect(ActionWords.prompt(content) == "Pay 18.40 EUR: shop.example")
+    #expect(ActionWords.fields(content).map(\.id) == ["fields", "place"])
+    #expect(ActionWords.act(purchase(121_840)) == "Pay 1,218.40 EUR")
+    #expect(ActionWords.act(purchase(1_500_005)) == "Pay 15,000.05 EUR")
+    #expect(ActionWords.act(purchase(1840, "JPY")) == "Pay 1,840 JPY")
+    #expect(UseWords.unseen(shop, isCard: true).contains("presses the button once"))
+  }
+  /// A currency that is none never gets into the question.
+  @Test func anOddCurrencyStandsAmongTheFacts() {
+    let content = purchase(1840, "E R")
+    #expect(ActionWords.act(content) == "Pay once")
+    #expect(ActionWords.fields(content).contains { $0.id == "payment" })
+  }
+  private let shop = VaultPlace.site(SitePlace(origin: "https://shop.example"))
+
   /// The place that the owner keeps it for stands beside one that only looks like it.
   @Test func anotherPlaceIsNamedBesideTheOwn() {
     func use(_ kept: [VaultPlace]?) -> VaultUseShown {

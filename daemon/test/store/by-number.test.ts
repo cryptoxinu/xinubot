@@ -32,6 +32,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
   },
+  'daemon/src/bots/delegation/module.ts': {
+    'id <': 'the next part of a list by the day: of two tasks of one moment, which one was shown already',
+  },
   'daemon/src/bots/said-picture.ts': {
     'm.created_at >': 'at most a day before; which one is the newest says the number',
   },
@@ -70,6 +73,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',
+  },
+  'daemon/src/errands/routes.ts': {
+    'id <': 'the next page of a list by the day: of two errands of one moment, which one was shown already',
   },
   'daemon/src/finders/look-back.ts': {
     'f.createdAt > since': 'what was noticed since the last morning card, which gives the time of it',
@@ -194,6 +200,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/scheduler/delivery.ts': {
     'ORDER BY c.id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/scheduler/scheduler.ts': {
+    'id >': 'of two that are due at one moment either may go first, and it is always the same one',
+  },
   'daemon/src/scheduler/reminders.ts': {
     'ORDER BY c.id': 'all of them are taken, and the order only lists them',
   },
@@ -250,9 +259,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/views/routes.ts': {
     'm.created_at >': 'so many taps an hour',
-  },
-  'daemon/src/voices/relations.ts': {
-    'm.created_at >': 'since a draft was changed, which has a time alone',
   },
   'daemon/src/ways/earlier.ts': {
     'c.created_at >=': 'how long ago it was',
@@ -327,6 +333,17 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
     ['SELECT ref FROM contact_times WHERE space = ? ORDER BY at DESC LIMIT 1', 'ORDER BY at DESC'],
     // A part of a statement, which is put into another one.
     ['AND m.created_at > ${since}', 'm.created_at >'],
+    ['AND id < ?', 'id <'],
+    ['state = ? AND ? >= id', '>= id'],
+    // The id of a run, a message or a card is made of the time in every table.
+    ['SELECT 1 FROM steps WHERE run_id < ?', 'run_id <'],
+    ['SELECT max(s.message_id) FROM sent s', 'max(s.message_id)'],
+    ['AND a.card_id BETWEEN ? AND ?', 'a.card_id BETWEEN'],
+    ['run_id < ?', 'run_id <'],
+    [
+      'SELECT id FROM messages ORDER BY run_id = ? DESC, created_at DESC',
+      'ORDER BY run_id = ? DESC, created_at DESC',
+    ],
   ];
   for (const [sql, what] of wrong) assert.deepEqual(inSql(sql), [what], sql);
   const right = [
@@ -337,6 +354,11 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
     'SELECT c.id FROM cards c WHERE c.state = ? ORDER BY c.rowid DESC LIMIT 1',
     "SELECT id FROM messages WHERE role = 'ORDER BY id'",
     'SELECT id FROM cursors WHERE at > ? ORDER BY at',
+    'SELECT id FROM house_log WHERE id > ?',
+    'SELECT run_id FROM steps WHERE run_id = ? AND run_id <> ? ORDER BY run_id',
+    'SELECT id FROM messages WHERE run_id = ?1 ORDER BY run_id = ?1 DESC, n DESC LIMIT 1',
+    'id = ? AND id <> ?',
+    'run:<id>:final or card:<id>',
   ];
   for (const sql of right) assert.deepEqual(inSql(sql), [], sql);
 

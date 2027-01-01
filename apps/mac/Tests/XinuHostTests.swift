@@ -260,12 +260,15 @@ import XinuProtocol
     #expect(told.last == "Xinu Bot is not running.")
     // Nothing was read before the window opens.
     #expect(assembly.guide.lines.isEmpty)
-    // The vault, the reading of pictures and the work on files are built and have no switch. Of those with a switch only
-    // the backup is built yet, so there are its row and those that the app itself needs. Opening reads their states and
-    // asks nothing.
+    // The vault, the reading of pictures and the work on files are built and have no switch. Of those with a switch the
+    // backup and the texts of Messages are built, so there are their rows and those that the app itself needs. Opening
+    // reads their states and asks nothing.
     await assembly.guide.open()
-    #expect(assembly.guide.lines.map(\.id) == ["notifications", "login", "backup"])
-    #expect(assembly.guide.lines.last?.isOn == false)
+    let rows = ["notifications", "login", "backup", "full_disk", "texting"]
+    #expect(assembly.guide.lines.map(\.id) == rows)
+    for id in ["backup", "texting"] {
+      #expect(assembly.guide.lines.first { $0.id == id }?.isOn == false, "\(id)")
+    }
     assembly.guide.close()
     #expect(!model.backup.isAsking)
     await model.core.end()
@@ -328,6 +331,7 @@ import XinuProtocol
     #expect(title("provider.xai-search") == "xAI search key")
     #expect(title("push.apns") == "Apple push key")
     #expect(title("backup.key") == "Key of the backups")
+    #expect(title("backup.incoming") == "Key of a copy that comes back")
     #expect(title("errands.key") == "Key of the web forms")
     #expect(title("hook.garden") == "Door for webhooks from garden")
     let labels = [
@@ -453,6 +457,9 @@ import XinuProtocol
     let failure = HelperFailure(.conflict, "This Mac looks for a relay.")
     #expect(PairingWindow.words(failure) == "This Mac looks for a relay.")
     #expect(PairingWindow.words(HelperFailure(.hostLocked, "x")) == "The Mac was locked.")
+    #expect(
+      PairingWindow.words(HelperFailure(.timeout, "nobody answered in time"))
+        == "Xinu Bot could not make a code: nobody answered in time.")
     #expect(PairingWindow.words(CancellationError()) == "Xinu Bot could not make a code.")
     #expect(PairingWindow.words(HelperFailure.signingKeyUnreadable).contains("A new key helps"))
   }

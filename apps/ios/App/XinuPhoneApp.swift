@@ -34,7 +34,7 @@ struct XinuPhoneApp: App {
     .onChange(of: scene) {
       if scene == .active { phone.cameToFront() }
       guard scene == .background else { return }
-      phone.surfaces.rest()
+      phone.wentAway()
       phone.leavesHouse()
       PhoneDelegate.askForRefresh()
       // Siri knows the bots and the things at home by the names that they have now, and none after this phone was unpaired.
@@ -96,6 +96,8 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   let shares: ShareDesk
   let surfaces: SurfaceDesk
   let follows: FollowDesk
+  /// Nil in a build without the app for the Watch.
+  private let watch: (line: WatchLine, desk: WatchDesk)?
   private let notifier: PhoneNotifier
   private let reader: PushReader
   private let catalog = Catalog(registrations)
@@ -120,11 +122,13 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     // The system starts the app for a button of an alarm, also when no screen is there.
     AppDependencyManager.shared.add(dependency: alarms)
     let carrier = UploadCarrier(background: (XinuPhoneApp.uploads, PhoneVault.waiting))
+    let session = PhoneSession()
     client = Client(
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
-        links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main),
-        whereabouts: PhoneWhereabouts(), alarms: alarms, health: PhoneHealth(),
+        links: PhoneLinks(), session: session, buildEnds: BuildPaper.ends(of: .main),
+        whereabouts: PhoneWhereabouts(), alarms: alarms,
+        shelf: PhoneShelf(folder: PhoneShelf.standard), health: PhoneHealth(),
         home: HomeWatch(
           region: PhoneRegion(), records: KeychainHomeRecords(service: PhoneKeychain.service))),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
@@ -133,6 +137,13 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       client: client, folder: SharedFolder.standard, identities: identities, keys: keys)
     surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
     follows = FollowDesk(client: client)
+    if let line = WatchLine.standard(on: session) {
+      watch = (
+        line, WatchDesk(client: client, hasWatch: { line.hasWatch }, show: { try line.show($0) })
+      )
+    } else {
+      watch = nil
+    }
     super.init()
     #if SURFACES
       // The system can start the app for an intent alone, and looks for this before any screen is there.
@@ -149,6 +160,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   ) -> Bool {
     if DayServices.enabled { PhoneBoundaries.shared.resume() }
     desk.open()
+    openWatch()
     // The system starts the app when its owner leaves or comes home, and tells it only when this listens.
     client.home?.open()
     return true
@@ -161,6 +173,15 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   func application(
     _ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error
   ) { notifier.registered(.failure(error)) }
+
+  /// The system can start the app for the Watch alone.
+  private func openWatch() {
+    guard let (line, desk) = watch else { return }
+    line.answers = { await desk.answer($0) }
+    line.takes = { await desk.take($0) }
+    line.appeared = { Task { await desk.write() } }
+    line.open()
+  }
 
   /// The name that `Info.plist` has for it.
   nonisolated static let refresh = "\(Bundle.main.bundleIdentifier ?? "").refresh"
@@ -189,6 +210,7 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       await catalog.wake($0)
       await surfaces.write(from: $0)
     }
+    await watch?.desk.write()
     await surfaces.writeHouse()
   }
 
@@ -201,14 +223,23 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     }
   }
 
+  func wentAway() {
+    surfaces.rest()
+    watch?.desk.rest()
+  }
+
   /// Whether a workspace is there to answer for. Nothing is asked over a closed app or before a pairing.
   var isOpen: Bool { if case .open = client.phase { true } else { false } }
 
   /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
   func cameToFront() {
     client.home?.look()
-    guard case .open = client.phase else { return surfaces.rest() }
+    guard case .open = client.phase else {
+      watch?.desk.rest()
+      return surfaces.rest()
+    }
     surfaces.follow()
+    watch?.desk.follow()
     follows.look()
     Task { await shares.look() }
     Task { await surfaces.writeHouse() }

@@ -102,6 +102,20 @@ test('state.composer_rev: only the revision that was sent is cleared', async (t)
   assert.equal(g.rows('SELECT id FROM messages').length, 2);
 });
 
+test('message.heard: only the button and a worn microphone stop the work', async (t) => {
+  const { g, phone } = await paired(t);
+  for (const heard of ['open', 'name', 'button', 'worn']) {
+    const thread = g.thread();
+    const { runId } = await phone.send(thread, 'write a long letter');
+    assert.ok(typeof runId === 'string');
+    await phone.send(thread, 'cancel', {
+      blocks: [{ type: 'text', text: 'cancel', inputKind: 'spoken', heard }],
+    });
+    const cancelled = g.engine.told.includes(`cancel ${runId} ${phone.id}`);
+    assert.equal(cancelled, heard === 'button' || heard === 'worn', heard);
+  }
+});
+
 test('message.stop_word: stops the run and starts none', async (t) => {
   const { g, phone } = await paired(t);
   const thread = g.thread();

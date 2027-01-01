@@ -4,6 +4,10 @@ const DOCUMENTS = new Set([
   ...['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx', '.pages', '.numbers', '.key'],
   ...['.odt', '.ods', '.odp', '.rtf', '.epub'],
 ]);
+/**
+ * The part that listens takes what the frameworks of macOS open. `.ogg`, `.oga`, `.opus`, `.webm`, `.mkv` and `.avi` are not
+ * among it: they would need a decoder of their own, native code that reads the files of strangers. So a copy is asked for.
+ */
 const SOUND = new Set([
   ...['.mp3', '.m4a', '.wav', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aiff', '.caf', '.amr'],
   ...['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'],

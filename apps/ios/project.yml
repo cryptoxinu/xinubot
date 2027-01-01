@@ -4,6 +4,10 @@ name: XinuPhone
 include:
   - path: surfaces.yml
     enable: ${XINU_SURFACES}
+  - path: watch.yml
+    enable: ${XINU_WATCH}
+  - path: transfer.yml
+    enable: ${XINU_TRANSFER}
   - path: pairing.yml
     enable: ${XINU_HOUSE_PAIRING}
 options:
@@ -38,6 +42,7 @@ targets:
         product: XinuSecurity
       - package: XinuSync
       - package: XinuShared
+      - package: XinuWrist
       - package: XinuLink
         product: XinuLink
       - package: Look
@@ -71,10 +76,11 @@ targets:
         INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: This phone checks for arrivals and departures even when the app is closed. It tells your server when a chosen reminder is due or when you are home or away for Rooms, without sending your coordinates.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
+        # The link brings encryption that is not the system's own, by published standards (R-359).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: YES
         INFOPLIST_KEY_NSHealthShareUsageDescription: 'Four numbers a day, if you switch it on: steps, sleep, resting pulse and training. They go to your own Mac, and no model in a cloud ever sees them.'
         # Nothing is written. An upload is looked through for HealthKit as a whole, so the sentence for that stands here too.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Xinu Bot writes nothing into Apple Health. It only reads the numbers that you switch on.
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     info:
       path: Config/XinuPhone-Info.plist
       properties:
@@ -87,6 +93,8 @@ targets:
         # Without it the system sets no alarm at all (AlarmKit). It needs no entitlement.
         NSAlarmKitUsageDescription: A reminder for which you ask for a real alarm sounds also when this phone is silent.
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
+        # The sign of the host on the home network, for a direct way without a relay.
+        NSBonjourServices: [_xinu-link._udp]
         XinuSharedGroup: $(XINU_SHARED_GROUP)
         # The workflow for TestFlight writes the moment of the build here. Such a build ends 90 days after it.
         XinuMadeAt: $(XINU_MADE_AT)
@@ -181,6 +189,8 @@ packages:
     path: ../shared/Packages/XinuRooms
   XinuSpeech:
     path: ../shared/Packages/XinuSpeech
+  XinuWrist:
+    path: ../shared/Packages/XinuWrist
 schemes:
   XinuPhone:
     build:

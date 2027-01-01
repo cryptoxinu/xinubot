@@ -36,6 +36,7 @@ struct KeyNames: Equatable {
     return switch SecretName(name) {
     case .push: SecretForm.Kind.push.rawValue
     case .backup: "Key of the backups"
+    case .incoming: "Key of a copy that comes back"
     case .errands: "Key of the web forms"
     case .hook: "Door for webhooks from \(parts[1])"
     case .site: labels["site.\(parts[1])"].map { "Sign-in at \($0)" }
@@ -55,6 +56,7 @@ struct KeyNames: Equatable {
       case .connector: "A key of a connection"
       case .mcp: "A key of a tool server"
       case .site: "A sign-in at a website"
+      case .system: "A key of a system"
       default: "A key"
       }
     guard let changed = secret.changed else { return what }

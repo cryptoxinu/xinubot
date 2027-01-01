@@ -8,7 +8,7 @@ import type { Resolved } from '../paths/guard.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 import { onHost, fromHost, placeOf, requireHost } from './host-folder.ts';
 import { readWhole, sha256 } from './hash.ts';
-import { type FileParts, type Known, facts, labelsOutside, nameOf, ownIn, textAt } from './parts.ts';
+import { type FileParts, type Known, facts, isFree, labelsOutside, nameOf, ownIn, textAt } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
 import { lookAt, readEffect, readFacts, readOnce } from './reading.ts';
 import { MOST_ENTRIES, search, walk } from './search.ts';
@@ -48,7 +48,7 @@ export function filesTool(p: FileParts): Tool {
         if (from.hostChoice) return p.guard.chosen?.(real, runId)?.hostChoice === from.hostChoice;
         const { zone, hostChoice } = p.guard.zoneOf(real, runId);
         if (hostChoice !== from.hostChoice) return false;
-        return zone !== 'sensitive' && (zone !== 'outside' || from.zone === 'outside');
+        return isFree({ real, zone }) || (zone !== 'sensitive' && zone === from.zone);
       } catch {
         return false; // a folder of the other space
       }
@@ -211,9 +211,14 @@ export function filesTool(p: FileParts): Tool {
         lane: 'L45',
       },
       sound: {
-        kind: 'not_built',
-        what: 'Xinu Bot cannot listen to sound or watch film yet.',
+        kind: 'needs_you',
+        what: 'The part of Xinu Bot that listens to recordings is off. The health page shows it.',
         nearest: 'Paste what is said in it as text.',
+      },
+      recording: {
+        kind: 'not_built',
+        what: 'Xinu Bot cannot open a recording or a film of this kind yet.',
+        nearest: 'What is said in a copy saved as .m4a, .mp3, .wav, .mp4 or .mov can be written down.',
       },
     },
     run: (op, given, ctx) => readOnce(ctx, () => answered(op, given as Args, ctx)),

@@ -47,4 +47,4 @@ Show upcoming times in order and name the comparison metric.
 
 {"local":{"op":"sort",…}} changes the view. The app itself asks for paying, sending and signing in.
 
-Ask `help` for fields, examples, "sources", "kept", "sketch" (editable diagrams and formulas) or "free" (offline app). `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.
+Ask `help` for fields, examples, "sources", "kept", "sketch" (editable diagrams and formulas) or "free" (offline app, not turned on yet). `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.

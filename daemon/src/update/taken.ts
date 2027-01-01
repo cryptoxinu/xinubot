@@ -51,6 +51,9 @@ interface Sides {
   /** The `home/` that goes with `newer`. */
   home: string;
 }
+/** Whether this copy is of a build that knew of a second house. */
+const hasHomes = (r: Reader): boolean =>
+  r.prepare("SELECT 1 AS n FROM pragma_table_info('house_links') WHERE name = 'home'").get([]) !== undefined;
 /** How each kind is read. */
 const READ: Readonly<Record<TakenKind, (s: Sides) => string[]>> = {
   bots({ newer, home }) {
@@ -62,7 +65,9 @@ const READ: Readonly<Record<TakenKind, (s: Sides) => string[]>> = {
     const links = 'SELECT id FROM house_links';
     // What is behind a bridge comes and goes by the word of the bridge. Off a device of its own the owner has taken us.
     const own = `SELECT d.id FROM house_devices d JOIN house_links l ON l.id = d.link_id WHERE l.kind <> 'bridge'`;
-    if (ids(older, links).length > 0 && ids(newer, house).length === 0) return [ALL];
+    // What stands in a house elsewhere says nothing of whether the one of the server was removed.
+    const ownLinks = hasHomes(older) ? `${links} WHERE home IS NULL` : links;
+    if (ids(older, ownLinks).length > 0 && ids(newer, house).length === 0) return [ALL];
     const gone = (sql: string, there: string): string[] => {
       const left = new Set(ids(newer, there));
       return ids(older, sql).filter((id) => !left.has(id));

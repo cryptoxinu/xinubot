@@ -61,6 +61,11 @@ both('thread.excerpt: the newest whole, without secrets, and who wrote it', asyn
     [['m-3', ['dana@firm.example', 'dana@firm-mail.example']]],
   );
   assert.deepEqual(after.unanswered, []);
+  assert.deepEqual(
+    after.incoming?.map((m) => m.id),
+    ['m-1', 'm-3'],
+  );
+  assert.deepEqual(after.incoming?.at(-1), e.unanswered[0]);
   assert.deepEqual(await inTime(x, targets.answersTo(thread)), ['dana@firm-mail.example']);
   // Whichever mail of the thread is named, the newest one says it.
   assert.deepEqual(await inTime(x, targets.answersTo(threadOf(id, 't-1', 'm-1'))), [
@@ -144,8 +149,9 @@ both(
     for (let n = 0; n < 23; n += 1)
       box.put({ id: 'new-' + n, thread: 'talk-' + (n % 11), at: now - (n + 1) * DAY, text: 'Note ' + n });
     const { threads } = x.mailPort;
+    // All of it is wanted here, and a look ends after 3.5 seconds. That it ends is proved in `thread.waiting_time`.
     const read = async () =>
-      (await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), [DANA])))) ?? [];
+      (await inTime(x, Promise.resolve(threads.waiting?.(accountOf(x, id), [DANA])), undefined, 5)) ?? [];
     const first = await read();
     assert.ok(
       x.mails.asked.some(({ query }) => {

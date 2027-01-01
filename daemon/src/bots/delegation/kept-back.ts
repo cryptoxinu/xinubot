@@ -1,10 +1,16 @@
+import type { MessageBlock } from '@xinu/proto';
 import type { Clock } from '../../ports.ts';
 import { HEAD, type Reader } from '../../engine/rows.ts';
+import { ownWords } from '../../memory/pass/own-words.ts';
+import { phrasesIn } from '../../memory/pass/phrases.ts';
 import type { EventRow, Store, Tx } from '../../store/index.ts';
-import { type Named, heldBack } from './order-words.ts';
-import { wordsOfOwner } from './ordered.ts';
 
-/** One word of the owner that something stays here. An empty bot is every one, an empty thread is the whole space. */
+/** A bot by the names that the owner has for it. */
+export interface Named {
+  slug: string;
+  names: readonly string[];
+}
+/** The last word of the owner about a bot. An empty bot is every one, an empty thread is the whole space. */
 interface Kept {
   space: string;
   bot: string;
@@ -13,6 +19,13 @@ interface Kept {
   /** The number of the event with which it came. */
   seq: number;
 }
+/** In place of a thread: they have spoken of this bot in some chat, however they wrote its name. */
+const SPOKEN = 'spoken';
+/**
+ * Whom it counts for. `here`: what was said in this chat, and what holds everywhere. `anywhere`: also what was said of the
+ * bot in another chat. `taken`: only what holds everywhere, as a tap on "Undo" does.
+ */
+type Of = 'here' | 'anywhere' | 'taken';
 /** How far their messages were read, as a number of an event. */
 const CURSOR = "account_id = 'kept_back' AND stream = 'owner_words'";
 const AT_ONCE = 500;
@@ -20,9 +33,11 @@ const AT_ONCE = 500;
 const FAR = 2000;
 
 /**
- * Since when the owner keeps something from a bot (R-543, point 3). The moment is written down as such a message comes in,
- * so it holds for every chat of the space, for a run that has not read it yet, and for good: neither newer messages nor
- * the end of that chat take it away. Of their words nothing is kept here.
+ * When the owner last had something to say about what a bot may hear (R-543, point 3): they spoke of it by its name, said
+ * that something stays between them and whoever hears it, or took back what it was told. What it means is not judged here
+ * (R-708): what was allowed before that moment is asked about again, and an order after it is read as any other. The
+ * moment is written down as the message comes in, so it holds for a run that has not read it yet, and for good. Of their
+ * words nothing is kept here.
  */
 export class KeptBack {
   readonly #store: () => Store;
@@ -65,27 +80,22 @@ export class KeptBack {
     this.#put(t, [{ space, bot, threadId: '', at: this.#clock.now(), seq }]);
   }
 
-  /**
-   * The number of the newest such word that holds for this bot in this chat, or 0. With what has only just come in. One
-   * that names the bot holds for it in every space; one for all bots in the space of the chat and in that of the bot.
-   */
-  since(r: Reader, threadId: string, to: { bot: string; space: string }): number {
+  /** The number of the newest such word for this bot, or 0. With what has only just come in. */
+  since(r: Reader, threadId: string, to: { bot: string; space: string }, of: Of = 'here'): number {
     const row = r
       .prepare(
         `SELECT max(seq) AS seq, (SELECT space FROM threads WHERE id = ?1) AS here FROM kept_back
-         WHERE thread_id IN ('', ?1)
+         WHERE (thread_id = '' OR (?4 <> 'taken' AND thread_id = ?1) OR (?4 = 'anywhere' AND thread_id = '${SPOKEN}'))
            AND (bot = ?2 OR bot = '' AND space IN (?3, (SELECT space FROM threads WHERE id = ?1)))`,
       )
-      .get([threadId, to.bot, to.space]);
+      .get([threadId, to.bot, to.space, of]);
     const spaces = [to.space, String(row?.['here'])];
+    const threads = ['', ...(of === 'taken' ? [] : [threadId]), ...(of === 'anywhere' ? [SPOKEN] : [])];
     let since = Number(row?.['seq'] ?? 0);
     for (let from = this.#from(r), isMore = true; isMore;) {
       const found = this.#read(r, from);
       for (const k of found.kept)
-        if (
-          ['', threadId].includes(k.threadId) &&
-          (k.bot === to.bot || (k.bot === '' && spaces.includes(k.space)))
-        )
+        if (threads.includes(k.threadId) && (k.bot === to.bot || (k.bot === '' && spaces.includes(k.space))))
           since = Math.max(since, k.seq);
       ({ to: from, isMore } = found);
     }
@@ -108,12 +118,13 @@ export class KeptBack {
     const isMore = rows.length === AT_ONCE;
     const last = rows.at(-1)?.['seq'];
     const bots = rows.length === 0 ? [] : this.#bots(r);
-    const kept = rows.flatMap((m) =>
-      heldBack(wordsOfOwner(m['blocks']), bots).map(({ bot, everywhere }): Kept => ({
-        ...{ space: String(m['space']), bot: bot ?? '', at: Number(m['created_at']), seq: Number(m['seq']) },
-        threadId: everywhere ? '' : String(m['thread_id']),
-      })),
-    );
+    const kept = rows.flatMap((m) => {
+      const words = ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]);
+      return spokenIn(words, String(m['thread_id']), bots).map((of): Kept => ({
+        ...of,
+        ...{ space: String(m['space']), at: Number(m['created_at']), seq: Number(m['seq']) },
+      }));
+    });
     return { kept, to: last === undefined ? from : Number(last), isMore };
   }
   #put(t: Tx, kept: readonly Kept[]): void {
@@ -136,3 +147,28 @@ export class KeptBack {
 const isOfOwner = ({ type, payload }: EventRow): boolean =>
   type === 'message.created' &&
   (payload as { message?: { role?: string; source?: string } }).message?.source === 'owner';
+
+/**
+ * Of whom a message of the owner speaks. What it says of them is for the reader of orders. To call a bot with an @ is to
+ * speak to it. A name in small letters can be a word as well, "research the price", so a guest is shown less only for a
+ * name as it is written.
+ */
+export function spokenIn(
+  words: string,
+  threadId: string,
+  bots: readonly Named[],
+): Pick<Kept, 'bot' | 'threadId'>[] {
+  // The words by which memory hears that a thing is for one bot alone.
+  const isForNobody = phrasesIn(words, { answersBot: false }).some((p) => p.class === 'only_you');
+  const named = bots.flatMap(({ slug, names }) => {
+    const has = (flags: string): boolean =>
+      names.some((n) =>
+        new RegExp(`(?<![\\p{L}\\p{N}_@-]|@\\[)${RegExp.escape(n)}(?![\\p{L}\\p{N}_-])`, flags).test(words),
+      );
+    return [...(has('u') ? [threadId] : []), ...(has('iu') ? [SPOKEN] : [])].map((at) => ({
+      bot: slug,
+      threadId: at,
+    }));
+  });
+  return [...(isForNobody ? [{ bot: '', threadId: '' }] : []), ...named];
+}

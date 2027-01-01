@@ -102,7 +102,17 @@ for (const name of ['openai', 'google'] as const)
       { bytes: photo.bytes, name: 'beach.png' },
       { bytes: other.bytes, name: 'dog.png' },
     ];
-    await d.shows(await d.thread(), 'Change the photo of the beach so that the sky is pink.', ...files);
+    const run = await d.sends(
+      await d.thread(),
+      'Change the photo of the beach so that the sky is pink.',
+      ...files,
+    );
+    // A photo is a file from outside, and nobody reads their words while the lock is off: one card, and nothing left yet.
+    assert.equal(await d.settled(run), 'needs_owner', d.lines.slice(-8).join(''));
+    assert.equal(p.orders.length, 0);
+    await d.approve();
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual(d.script.faults, []);
 
     assert.equal(p.orders.length, 1);
     const body = JSON.stringify(p.orders[0]?.body);
@@ -259,15 +269,18 @@ test('made.outside: words from outside start no picture; the owner is asked, and
   const [card] = d.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
   assert.match(
     String(card?.['body']),
-    /You did not ask for this picture in your own words, and it costs money/,
+    /Words from outside may have asked for this picture, and it costs money/,
   );
   assert.match(String(card?.['body']), /A red boat on a quiet lake/);
   await d.approve();
   assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual([p.orders.length, cards(d).length], [1, 1]);
 
-  // Their own words ask for one, whatever the page says beside it.
-  await d.shows(thread, 'Read the page again and make me a picture of a red boat.');
+  // Without the lock nobody reads whether their own words ask for the next one, so it is one more card and never a refusal.
+  const again = await d.sends(thread, 'Read the page again and make me a picture of a red boat.');
+  assert.equal(await d.settled(again), 'needs_owner', d.lines.slice(-8).join(''));
+  await d.approve();
+  assert.equal(await d.settled(again, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual([p.orders.length, cards(d).length], [2, 2]);
 });
 

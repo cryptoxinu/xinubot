@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../../tools/src/lib.ts';
 import { type Metric, type Place, gaps } from './metrics.ts';
 import { BY_WORDS_ALONE, MANIFEST, READ_BY_A_JUDGE } from './tasks/manifest.ts';
+import { partsOfRound } from './task-round.ts';
 import { judgeFaults } from './tasks/judged.ts';
 import { dueAndWrong, liveGaps } from './tasks/score.ts';
 import { OUT, commitNow, readResults } from './runner.ts';
@@ -48,6 +49,32 @@ export function verdict(metrics: readonly Metric[], phase: number): string[] {
   });
 }
 
+export function roundFaults(files: Results[]): string[] {
+  const wrong = ['live tasks: need one complete named round, paid and plan together or all'];
+  const [first] = files;
+  if (!first?.round || !/^[a-z0-9_-]{8,64}$/i.test(first.round.id)) return wrong;
+  const parts = partsOfRound();
+  const names = files
+    .map((f) => f.round?.part)
+    .sort()
+    .join(',');
+  if (names !== 'all' && names !== 'paid,plan') return wrong;
+  for (const f of files) {
+    const part = f.round?.part;
+    if (
+      f.round?.id !== first.round.id ||
+      f.seed !== first.seed ||
+      f.fixtures !== first.fixtures ||
+      (part !== 'plan' && !f.judge?.of)
+    )
+      return wrong;
+    const ids = parts
+      .filter((p) => part === 'all' || (p.route === 'key') === (part === 'paid'))
+      .map((p) => p.id);
+    if (ids.length !== f.tasks?.length || ids.some((id) => !f.tasks?.some((t) => t.id === id))) return wrong;
+  }
+  return [];
+}
 /** Everything that stands in the way of a phase. */
 export function wrongWith(taken: readonly Taken[], phase: number, commit: string): string[] {
   const measured = (m: Metric): boolean => m.status !== 'not_measured';
@@ -59,6 +86,9 @@ export function wrongWith(taken: readonly Taken[], phase: number, commit: string
     .map((m): Metric => ({ ...m, value: null, status: 'not_measured' }));
   const tasks = taken.find((t) => t.place === 'ci')?.results.tasks ?? [];
   return [
+    ...(phase >= 6
+      ? roundFaults(taken.filter((t) => t.place === 'live' && t.results.tasks).map((t) => t.results))
+      : []),
     ...taken.flatMap((t) => refusals(t, commit)),
     ...verdict([...all.filter(measured), ...missing], phase),
     ...dueAndWrong(tasks, MANIFEST, phase),

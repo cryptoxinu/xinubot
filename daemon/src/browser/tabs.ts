@@ -3,6 +3,7 @@ import type { ComputerId } from '../computers/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
 import { sourceRef } from '../connections/registry.ts';
+import type { HomeDevice } from '../policy/hard-blocks.ts';
 import type { Clock } from '../ports.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Keeps, Line, TABS_A_RUN, type Want } from './line.ts';
@@ -46,6 +47,8 @@ export interface OpenTab {
   readonly runId: string | null;
   readonly space: string;
   readonly as: TabAs;
+  /** The one device at home that this tab is for, and nothing else opens in it (R-732). */
+  readonly home?: HomeDevice | undefined;
   /** The profile folder that it needs. */
   readonly chrome: string;
   /** The `binding` of its account when it was opened: of whoever is another one since it shows nothing. */
@@ -62,6 +65,8 @@ export interface OpenTab {
   keepsOut: ((url: URL) => boolean) | null;
   /** The document that code looked at after it had typed a login, or `NO_PAGE`. The bot gets this one or an empty page. */
   covered: string | null;
+  /** The use of the vault whose login was typed here, until the owner is asked whether it is them. */
+  typed: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
   /** Its page was opened anew, and whoever reads it next is told so. */
@@ -75,8 +80,10 @@ export interface OpenTab {
 }
 
 /** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
-export function labelsOfTab({ as, space }: Pick<OpenTab, 'as' | 'space'>): Labels {
-  const mine = as === 'public' ? {} : { private: true, privateSources: [sourceRef(as.account)] };
+export function labelsOfTab({ as, home, space }: Pick<OpenTab, 'as' | 'home' | 'space'>): Labels {
+  const source =
+    as === 'public' ? (home === undefined ? null : `home:${home.address}`) : sourceRef(as.account);
+  const mine = source === null ? {} : { private: true, privateSources: [source] };
   return { ...NONE, spaces: [space], untrusted: true, ...mine };
 }
 
@@ -149,7 +156,7 @@ export class Tabs {
 
   /** Waits in the line and answers when the tab may open. */
   async lease(
-    w: { runId: string | null; space: string; as: TabAs; chrome: string; bound?: number | null },
+    w: Pick<OpenTab, 'runId' | 'space' | 'as' | 'home' | 'chrome'> & { bound?: number | null },
     o: { wait: boolean; signal: AbortSignal },
   ): Promise<OpenTab> {
     const { runId } = w;
@@ -171,7 +178,7 @@ export class Tabs {
       },
       ...{
         above: [],
-        ...{ keepsOut: null, covered: null, isEnding: false },
+        ...{ keepsOut: null, covered: null, typed: null, isEnding: false },
         opened: [],
         closed: 0,
         usedAt: this.#p.clock.now(),
@@ -339,11 +346,11 @@ export class Tabs {
    * has a lease, since its document can come long after the act that opened it.
    */
   async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
-    const { runId, space, as, chrome, bound } = from;
+    const { runId, space, as, home, chrome, bound } = from;
     let mine: OpenTab | null = null;
     try {
       const signal = new AbortController().signal;
-      mine = await this.lease({ runId, space, as, chrome, bound }, { wait: false, signal });
+      mine = await this.lease({ runId, space, as, home, chrome, bound }, { wait: false, signal });
       from.opened.push(mine.id);
       const adopted = mine;
       await this.#made(adopted, () => make(adopted));

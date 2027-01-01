@@ -32,13 +32,15 @@ import { LEAVE } from '../../tools/mail/leave.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { registerSentReader } from '../shared/sent.ts';
+import { mailSent } from './sent.ts';
 import { MORE } from '../more/open.ts';
 import { localDraft } from '../more/mac.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
 import { endMailboxes, offerPost } from './bots-own.ts';
 import { MailChanges, imapChanger } from './change/index.ts';
-import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
+import { ArchiveNotices, MAIL_ARCHIVED, MAIL_TRASHED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
 import { MailCodes } from './codes.ts';
@@ -47,7 +49,7 @@ import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { linksIn } from './links.ts';
+import { answersIn, linksIn } from './links.ts';
 import { mailGaps, resumeNotices } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
@@ -134,7 +136,9 @@ export function mailModule(o: {
       });
       notices = new ArchiveNotices({ clock, store, changes, log: () => h.log });
       onActionState(MAIL_TOOL, 'archive', notices.noted);
-      onNoticeAction(MAIL_ARCHIVED, notices.act, { alsoSettled: true });
+      onActionState(MAIL_TOOL, 'trash', notices.noted);
+      for (const code of [MAIL_ARCHIVED, MAIL_TRASHED])
+        onNoticeAction(code, notices.act, { alsoSettled: true });
       // The mailbox that the owner has signed in to is theirs. That a firm shares one behind it, no service says.
       registerStoreAccess(MAIL_TOOL, (target) => {
         const id = typeof target['account'] === 'string' ? target['account'] : '';
@@ -162,7 +166,7 @@ export function mailModule(o: {
       // A mail asks for this itself, so it is the owner's own word each time, whatever the mode and the permissions are.
       registerFloor(MAIL_TOOL, LEAVE, null, () => [signature('leaves_list')]);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
       const offered = {
@@ -228,6 +232,7 @@ export function mailModule(o: {
       const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
       const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
       registerThreadSource('mail', threads);
+      registerSentReader('mail', mailSent({ mail: connector, store }));
       registerTargetBuilder('mail', targets);
       registerPeopleSource('mail', people);
       registerSampleSource('mail', samples);

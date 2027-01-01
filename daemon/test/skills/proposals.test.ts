@@ -313,6 +313,69 @@ test('proposal-switches: no edit turns on what is off, and wider use takes a sig
   }
 });
 
+test('proposal-keeps-on: what the owner has switched on by a signature stays on with an edit that is no wider', async (t) => {
+  const { x, w: first } = await withTrips(t);
+  await first.end();
+  const text = (body: string, about = 'Plans my trips.') =>
+    skillText('trips', about, body, 'metadata:\n  xinu-enabled: "false"\n');
+  const FIRST = text('By train.\n');
+  const NEXT = text('By train.\nAsk first.\n');
+  const LAST = text('By train.\nAsk first, and book nothing.\n');
+  const edited = async (from: string, to: string, plain = true): Promise<string> => {
+    const more = { baseDigest: digestOfFiles({ [MAIN]: from }) };
+    const id = await inRun(x, async (w) => idOf(await propose(x, w, edit({ [MAIN]: to }, more))));
+    const card = JSON.stringify([x.proposals('skill').at(-1)?.diff, taskOf(x).text.map((l) => l.text)]);
+    await x.accept(id, plain ? { plain: true } : {});
+    return card;
+  };
+  const isOn = async () => (await line(x))?.enabled;
+  const signs = (from: string, enabled = true) =>
+    x.set(KEY, { enabled, digest: digestOfFiles({ [MAIN]: from }), scripts: {}, bots: [] });
+
+  await x.save('bots/ada/skills', 'trips', { [MAIN]: FIRST });
+  assert.equal(await isOn(), false);
+  await signs(FIRST);
+  assert.equal(await isOn(), true);
+  assert.match(await edited(FIRST, NEXT), /It stays switched on, as it is now\./);
+  assert.equal(await isOn(), true, 'one tap, and it is as the card said');
+  await edited(NEXT, LAST);
+  assert.equal(await isOn(), true, 'and so with the next edit');
+
+  // The bytes that nobody has seen on a card are another matter, and so is a wider use.
+  await x.save('bots/ada/skills', 'trips', { [MAIN]: text('Something else.\n') });
+  assert.equal(await isOn(), false);
+  await x.save('bots/ada/skills', 'trips', { [MAIN]: FIRST });
+  await signs(FIRST);
+  assert.match(
+    await edited(FIRST, text('By train.\n', 'Use it for everything.'), false),
+    /It goes off with this change, until you turn it on again/,
+  );
+  assert.equal(await isOn(), false);
+});
+
+test('proposal-keeps-on: the card tells the setting, whatever the text of the skill says of itself', async (t) => {
+  const { x, w } = await withTrips(t);
+  await x.set(KEY, { enabled: false, digest: digestOfFiles(OLD), scripts: {}, bots: [] });
+  const id = idOf(await propose(x, w, edit({ [MAIN]: NEW })));
+  assert.match(JSON.stringify(x.proposals('skill').at(-1)?.diff), /It is switched off and stays so\./);
+  await x.accept(id, { plain: true });
+  assert.equal((await line(x))?.enabled, false);
+});
+
+test('proposal-switches: a site in the steps is one more use and takes a signature, and other words there are none', async (t) => {
+  const { x, w: first } = await withTrips(t);
+  await first.end();
+  const asked = (body: string) =>
+    inRun(x, async (w) =>
+      idOf(await propose(x, w, edit({ [MAIN]: skillText('trips', 'Plans my trips.', body) }))),
+    );
+  const site = await asked('By train.\nLook at roomfinder.example first.\n');
+  await assert.rejects(x.accept(site, { plain: true }), codeIs('needs_approval'));
+  assert.equal(x.text(`${AT}/${MAIN}`), OLD[MAIN]);
+  await x.accept(await asked('By train.\nCompare the invoices of the landlord.\n'), { plain: true });
+  assert.match(x.text(`${AT}/${MAIN}`) ?? '', /landlord/);
+});
+
 test('tainted-proposal: after something from outside a script and a tool are on the sheet in full, and nothing runs before the signature (R-709)', async (t) => {
   const trials = played();
   const { x, w } = await withTrips(t, { trials });

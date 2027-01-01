@@ -49,6 +49,10 @@ public struct Enrolment: Sendable {
     guard p.offer.kind == .mac || !p.offer.hostInstalled else {
       throw mismatch("no phone runs Xinu Host")
     }
+    // Whatever stands on it signs nothing for the owner (R-683).
+    guard p.offer.kind != .node || p.offer.approvePub == nil else {
+      throw mismatch("a Mac that only helps approves nothing")
+    }
     guard let proof = try? offerProofText(p.offer),
       verifySignature(proof, p.offer.proof, p.offer.signPub)
     else { throw HelperFailure(.badSignature, "the offer does not prove its key") }

@@ -101,7 +101,8 @@ extension RoomsModel {
       let things = Self.things(link.devices)
       return Connected(
         id: link.id, name: link.name,
-        line: link.reach == .ok ? things : "\(things) · no answer", symbol: "wifi.router",
+        line: [houseName(link.home), things, link.reach == .ok ? nil : "no answer"]
+          .compactMap(\.self).joined(separator: " · "), symbol: "wifi.router",
         warning: "It takes \(things) out of Rooms. They stay in the app of the bridge.")
     }
       + rooms.flatMap(\.parts).compactMap { part in
@@ -116,7 +117,10 @@ extension RoomsModel {
       + bare.map { device in
         Connected(
           id: device.id, name: device.name,
-          line: view.rooms.first { $0.id == device.room }?.name ?? "No room yet",
+          line: [
+            view.rooms.first { $0.id == device.room }?.name ?? "No room yet",
+            houseName(device.home),
+          ].compactMap(\.self).joined(separator: ", "),
           symbol: HouseIcon.symbol(kind: device.kind, icon: "", name: device.name),
           warning: Self.leaves)
       }

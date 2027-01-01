@@ -18,6 +18,10 @@ export const SIGNATURE_REASONS = [
   ...(['hidden_text', 'hidden_people', 'books_room', 'second_one'] as const),
   /** Of a mail (R-632). */
   ...(['leaves_list'] as const),
+  /** Of the owner's logins at sites: one more place where they sign in for a bot, and the end of one (R-713). */
+  ...(['new_site', 'ends_login'] as const),
+  /** Of a message in Telegram, and of one there that tells of somebody's health or money (R-713). */
+  ...(['telegram', 'health_or_money'] as const),
   /** The text says that a program or an assistant writes it (R-547). */
   ...(['speaks_of_itself'] as const),
   /** What opens a way into the home, or lets something heat there (R-477). */

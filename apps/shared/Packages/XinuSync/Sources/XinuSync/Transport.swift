@@ -39,6 +39,8 @@ public struct WireAnswer: Sendable {
   /// Names in lower case.
   public let headers: [String: String]
   public let body: Data
+  /// Tells the connection that carried this greeting which key signed the fresh challenge.
+  public var onVerifiedGreeting: (@Sendable (String) -> Void)?
 
   public init(status: Int, headers: [String: String], body: Data) {
     self.status = status
@@ -180,6 +182,7 @@ extension Transport {
   func sendAndKeep(_ request: WireRequest, _ file: BodyFile) async throws -> WireAnswer {
     let answer = try await send(request)
     guard answer.isGood else { return answer }
+    file.begins(answer.status)
     try file.write(answer.body)
     return WireAnswer(status: answer.status, headers: answer.headers, body: Data())
   }
@@ -292,6 +295,7 @@ public struct URLSessionTransport: Transport {
       defer { try? FileManager.default.removeItem(at: place) }
       let answer = try WireAnswer(response, Data())
       guard answer.isGood else { return try WireAnswer(response, Data(contentsOf: place)) }
+      file.begins(answer.status)
       let size = try place.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
       try await WireBody.file(place, size: size).pieces(of: 64 * 1024) { try file.write($0) }
       return answer

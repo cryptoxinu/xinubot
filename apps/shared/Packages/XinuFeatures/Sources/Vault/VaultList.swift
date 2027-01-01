@@ -237,7 +237,15 @@ struct VaultPlaceView: View {
   let stage: Stage
   @State var opened: ItemId?
   @State private var isAdding = false
+  /// A text or a file that the owner let go over the vault (L84a, rule 7).
+  @State private var dropped: Dropped?
+  @State private var isUnderDrop = false
   let go: (Place) -> Void
+
+  private struct Dropped {
+    let id = UUID()
+    let item: PickedItem
+  }
 
   var body: some View {
     if Compat.isPhone {
@@ -254,19 +262,20 @@ struct VaultPlaceView: View {
           opened = $0
           isAdding = false
         } add: {
-          isAdding = true
+          (isAdding, dropped) = (true, nil)
         } show: {
           stage.surface = $0
         }
         .frame(width: Size.list)
         Group {
           if isAdding {
-            VaultAdd(workspace: workspace) {
+            VaultAdd(workspace: workspace, dropped: dropped?.item) {
               opened = $0
               isAdding = false
             } review: {
               stage.surface = SurfaceRoute(surface: VaultUnseenSheet.id)
             }
+            .id(dropped?.id)
           } else if let opened {
             VaultItemPage(id: opened, workspace: workspace, bots: roster.faces) {
               self.opened = nil
@@ -279,6 +288,28 @@ struct VaultPlaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Tint.side)
       }
+      .overlay { if isUnderDrop { DropHere() } }
+      .onDrop(of: [.item], isTargeted: takesDrops ? $isUnderDrop : nil) { things in
+        // One at a time, so that each is seen before it goes in.
+        guard takesDrops, things.count == 1, let first = things.first else { return false }
+        (isAdding, dropped) = (true, Dropped(item: PickedItem(first)))
+        return true
+      }
     }
+  }
+
+  private var takesDrops: Bool { VaultScan.isOn && !workspace.isTryOut }
+}
+
+/// Lies over the vault while something is held above it.
+private struct DropHere: View {
+  var body: some View {
+    HeroWords(
+      title: Text("Let go to put it into the vault"),
+      line: Text("This Mac reads it by itself. No AI model sees it.")
+    )
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Tint.canvas)
+    .allowsHitTesting(false)
   }
 }

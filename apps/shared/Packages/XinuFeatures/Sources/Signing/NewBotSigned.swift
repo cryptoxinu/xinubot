@@ -125,6 +125,10 @@ private struct NewBotPassage: View {
   let id: String
 
   init(job: String) { (title, text, id) = ("What it is told", job, "new_bot.job") }
+  init(talk: [String]) {
+    title = "What you said of it, and what is only assumed"
+    (text, id) = (talk.joined(separator: "\n"), "new_bot.talk")
+  }
   init(_ brought: NewBotText.Brought) {
     (title, text, id) = (NewBotWords.name(brought), brought.text, "new_bot.brings")
   }
@@ -152,6 +156,7 @@ struct ProposalText: View {
     if NewBotText.begins(text), let bot = NewBotText(text) {
       VStack(alignment: .leading, spacing: 0) {
         NewBotFacts(bot: bot)
+        if !bot.talk.isEmpty { NewBotPassage(talk: bot.talk) }
         NewBotPassage(job: bot.job)
         if let also = NewBotWords.also(bot) {
           Text(verbatim: "\(also) You read it before you sign.").font(Letters.second)
@@ -176,6 +181,7 @@ struct NewBotToSign: View {
       Text("Your rules hold for it as for every bot. It has no permissions of its own yet.")
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
       NewBotFacts(bot: bot, picture: picture).padding(.top, Space.l)
+      if !bot.talk.isEmpty { NewBotPassage(talk: bot.talk) }
       NewBotPassage(job: bot.job)
       if let also = NewBotWords.also(bot) {
         SheetWarning(marked: "\(also) Read all of it below.")

@@ -35,7 +35,6 @@ import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { isWorkRead, registerFacts, setBotNames, setUnreadWork } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
-import { type ReadOrder, orderReader } from './order-reader.ts';
 import { type ReadOwner, ownerReader } from './owner-reader.ts';
 import { type SecondLook, secondLook } from './second-look.ts';
 import { ownerOutcome } from './owner-outcome.ts';
@@ -79,8 +78,6 @@ const GROUPS_MS = 60 * 60_000;
 export function policyModule(o: {
   dir: DataDir;
   /** Who says which words of the owner order an act, in place of the model. */
-  readOrder?: ReadOrder;
-  /** The same for an order in the owner's open app. */
   readOwner?: ReadOwner;
   /** Who looks at an act a second time, in place of the model. */
   secondLook?: SecondLook;
@@ -158,13 +155,11 @@ function build(h: Host, given: Parameters<typeof policyModule>[0]) {
   });
   const checks = { clock, audit, log, labels, ...where };
   const call = callParts(h, 'background');
-  const readOrder = given.readOrder ?? orderReader(call);
   const readOwner = given.readOwner ?? ownerReader(call);
   const look = given.secondLook ?? secondLook(call, { store, choice: () => h.optional('modelChoice') });
   const hasModel = (): boolean => h.optional('modelClient') !== null;
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
-    readOrder: () => (given.readOrder !== undefined || hasModel() ? readOrder : null),
     readOwner: () => (given.readOwner !== undefined || hasModel() ? readOwner : null),
     secondLook: () => (given.secondLook !== undefined || hasModel() ? look : null),
   });
@@ -267,6 +262,7 @@ function build(h: Host, given: Parameters<typeof policyModule>[0]) {
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
   onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
+    store,
     ...{ clock, log, audit, auditLog, authority, changes, grants, mandates, states },
     signals: () => h.port('signals'),
     async confirmed() {

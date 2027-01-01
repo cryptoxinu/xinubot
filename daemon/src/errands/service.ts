@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import type { MoneyLines } from '../browser/classify.ts';
 import { labelsOfTab } from '../browser/tabs.ts';
 import type { BrowserAct, TabLease } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
@@ -35,7 +36,7 @@ import { Chats, type Heard, type Told, theirsIn, wordsFor } from './chat.ts';
 import { CHAT_PAGE, begun } from './talk.ts';
 import type { SiteChoice } from '../browser/new-site.ts';
 import { digestsOf, linesNow, signedLines } from './typed.ts';
-import type { Errand, KeptField, PageMap, Plan, PlanLine } from './types.ts';
+import type { Control, Errand, KeptField, PageMap, Plan, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
 import { keptOn, requireSamePlace, stateOf, undecided } from './verify.ts';
 import { payloadOf } from './words-of.ts';
@@ -125,9 +126,9 @@ function withFacts(plan: Plan, facts: readonly FactArgs[]): Plan {
 /** What on this page is for the owner's own hands, whatever its buttons are. */
 function theirs(map: PageMap, keepsLogins: boolean): string | null {
   if (map.wants === 'account' && !keepsLogins) return 'nothing here could keep the password of a new account';
+  if (map.wants === 'card') return 'the page asks for the number of a card, which only the owner types in';
   if (map.wants === 'password') return 'the site wants a password changed, and only the owner does that';
   if (map.wants !== undefined && map.wants !== 'account') return 'the site wants the owner to sign in first';
-  if (map.obligation === 'payment') return 'the page asks for money, so the last press is the owner’s';
   return untold(map);
 }
 
@@ -188,11 +189,12 @@ export class Errands {
   }
   /**
    * In whose account a site is opened. Null: no bot can do anything about its sign-in, also where this build has no sites
-   * to sign in to, and then the form is the owner's as it stands.
+   * to sign in to, and then the form is the owner's as it stands. So it is where a form leads on to the sign-in of a site
+   * that they have no login at and did not write themselves.
    */
   #choose(e: Errand, origin: string): SiteChoice {
     try {
-      return this.#p.browser().chooseSite(e.space, origin, { runId: e.runId });
+      return this.#p.browser().chooseSite(e.space, origin, { runId: e.runId, written: true });
     } catch (error) {
       if (error instanceof XinuError && error.code === 'unsupported') return null;
       throw error;
@@ -261,8 +263,8 @@ export class Errands {
     if (look.talk !== undefined) return theirsIn(look);
     // One that stands beside the fields comes last: everything else is filled in before it (rule 27).
     if (puzzle === 'wall') return 'the site shows a check that only the owner can pass';
-    const goesOn = controls.some((c) => c.class !== 'order');
-    if (!goesOn && controls.length > 0) return 'the last press here orders or pays, so it is the owner’s';
+    const goesOn = controls.some((c) => c.class !== 'order' || c.orders !== undefined);
+    if (!goesOn && controls.length > 0) return 'the last press here changes a password, so it is the owner’s';
     return null;
   }
   /**
@@ -467,17 +469,28 @@ export class Errands {
       };
     }
     let does = 'Fill in the form';
+    let ordered: { orders: NonNullable<Control['orders']>; money: MoneyLines } | null = null;
     if (op === 'step' || op === 'submit') {
       const { snapshotId, ref } = args as PressArgs;
-      const { label } = controlFor(this.tabs.at(e, snapshotId), ref, op === 'step' ? 'step' : 'final');
+      const look = this.tabs.at(e, snapshotId);
+      const { label, orders } = controlFor(look, ref, op === 'step' ? 'step' : 'final');
       does =
         op === 'step' ? `Go on with “${insideQuotes(label)}”` : `Send the form with “${insideQuotes(label)}”`;
+      if (orders !== undefined) ordered = { orders, money: look.map.money };
     }
-    const target = { ...at, page: e.plan.at, fields: digestsOf(lines) };
+    const target = {
+      ...{ ...at, page: e.plan.at, fields: digestsOf(lines) },
+      ...(ordered === null ? {} : { orders: ordered.orders, money: ordered.money.digest }),
+    };
     const text = lines.map((l) => (l.source.kind === 'file' ? '' : l.value)).join('\n');
     return {
-      ...{ subject: { kind: 'errand', digest }, risks: [], machine: 'host', account: null, target },
-      payload: payloadOf(e, { does, lines: lines.filter((l) => l.value !== '') }),
+      ...{ subject: { kind: 'errand', digest }, machine: 'host', account: null, target },
+      // It is asked for as in the browser itself, whatever was ticked on the sheet (R-711).
+      risks: ordered === null ? [] : [ordered.orders],
+      payload: payloadOf(e, {
+        ...{ does, lines: lines.filter((l) => l.value !== '') },
+        ...(ordered === null ? {} : { costs: ordered.money }),
+      }),
       // The owner has signed these very lines for this very site.
       typed: { origin: e.origin, text, planned: true },
       intentId: op === 'submit' ? `errand:${e.id}:final` : `errand:${e.id}:${n}`,

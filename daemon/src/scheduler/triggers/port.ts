@@ -155,20 +155,36 @@ export const registerBehindKey = (kind: string, find: BehindKey): void => behind
 export const findBehindKey = (key: string): BehindKey | null =>
   behind.get(key.split(':', 1)[0] ?? '') ?? null;
 
-/** Who brings what is not here yet. */
-const LANES: Readonly<Record<string, string>> = {
-  ...{ 'message:mail': 'L20b', 'message:suite': 'L20b', 'message:slack': 'L22', 'message:telegram': 'L37' },
-  ...{ 'message:apple_messages': 'L23', 'calendar:calendar': 'L21', 'calendar:suite': 'L21' },
-  ...{ 'calendar:apple_calendar': 'L23', tracker: 'L24' },
+/** What this version watches, as the owner calls it. One of these without its source has its part off. */
+const WATCHED: Readonly<Record<string, string>> = {
+  ...{ 'message:mail': 'mail', 'message:suite': 'mail', 'message:slack': 'Slack' },
+  ...{ 'message:telegram': 'Telegram', 'message:apple_messages': 'Messages on the Mac' },
+  ...{ 'calendar:calendar': 'calendars', 'calendar:suite': 'calendars' },
+  ...{ 'calendar:apple_calendar': 'Calendar on the Mac', tracker: 'trackers', bot: 'the work of bots' },
+  ...{
+    file: 'folders',
+    'event:file': 'files',
+    'event:web': 'web pages',
+    house: 'the house',
+    time: 'the time',
+  },
 };
+/** Why nothing looks there, and the one thing that the owner can do about it. */
+function whyNot(name: SourceName): string {
+  const watched = WATCHED[name];
+  if (watched !== undefined)
+    return `I cannot watch ${watched} now: the part of Xinu Bot for it is off. The health page shows it.`;
+  // The owner's X account posts and looks at its own posts. Nobody reads its messages (L44).
+  if (name === 'message:x')
+    return 'I do not read direct messages on X, so none can start this. Choose mail, Slack, Telegram or Messages for it.';
+  if (name.startsWith('message:'))
+    return 'This account has no messages that I can watch. Choose mail, Slack, Telegram or Messages for it.';
+  if (name.startsWith('calendar:'))
+    return 'This account has no calendar that I can watch. Choose an account with a calendar for it.';
+  return `I cannot watch "${name.slice(name.indexOf(':') + 1)}" now: no part of Xinu Bot that is on looks for it. The health page shows which are off.`;
+}
 export function sourceOf(name: SourceName): TriggerSource {
   const found = findSource(name);
   if (found !== null) return found;
-  const lane = LANES[name];
-  const details: JsonObject = {
-    kind: 'not_built',
-    field: 'trigger',
-    ...(lane === undefined ? {} : { lane }),
-  };
-  throw new XinuError('unsupported', `nothing here can watch "${name}" yet`, details);
+  throw new XinuError('unsupported', whyNot(name), { kind: 'needs_you', field: 'trigger' });
 }

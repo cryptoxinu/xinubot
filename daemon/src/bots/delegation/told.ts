@@ -89,17 +89,23 @@ export class Told {
       text: `Told ${name} something ${first.length === 0 ? 'that may be private' : 'private, as you have ordered or allowed'}. Undo ends that work, ${name} forgets what it was told for it, and you are asked from then on.\n${said}`,
     });
   }
-  /** The sentences with a fact that was not told yet since the owner last kept something back. From now on it was. */
+  /** The sentences with a fact that was not told yet since the owner last took something back. From now on it was. */
   #first(t: Tx, { from, bot, space, passed }: Hearing): string[] {
     if (passed.length === 0) return [];
-    const since = this.#p.keptBack.since(t, from.threadId, { bot, space });
+    const since = this.#p.keptBack.since(t, from.threadId, { bot, space }, 'taken');
+    const last = t.prepare(
+      'SELECT seq FROM told_facts WHERE thread_id = ? AND bot = ? AND space = ? AND fact_id = ?',
+    );
     const put = t.prepare(
       `INSERT INTO told_facts (thread_id, bot, space, fact_id, created_at, seq) VALUES (?, ?, ?, ?, ?, ${HEAD})
-       ON CONFLICT DO UPDATE SET created_at = excluded.created_at, seq = excluded.seq WHERE seq < ? RETURNING fact_id`,
+       ON CONFLICT DO UPDATE SET created_at = excluded.created_at, seq = excluded.seq`,
     );
-    return passed.flatMap(({ fact, said }) =>
-      put.get([from.threadId, bot, space, fact, this.#p.clock.now(), since]) === undefined ? [] : said,
-    );
+    return passed.flatMap(({ fact, said }) => {
+      const key = [from.threadId, bot, space, fact];
+      const before = last.get(key);
+      put.run([...key, this.#p.clock.now()]);
+      return before === undefined || Number(before['seq']) < since ? said : [];
+    });
   }
 
   /** Inside the transaction of the tap: nothing of it goes on from here. */

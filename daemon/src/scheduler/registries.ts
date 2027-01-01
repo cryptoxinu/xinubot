@@ -72,10 +72,15 @@ export interface JobOutput {
   /** Several, for a job with more than one result. */
   cards?: EngineContent[];
   state?: Json;
-  /** One run of a model, inside the budget of the automation (rule 16). */
-  wake?: { context: string };
+  /** One run of a model, inside the budget of the automation (rule 16). `task`: what it is to do, as the owner signed it. */
+  wake?: { context: string; task?: string };
   /** Of what it has read beside its input. */
   labels?: Labels;
+  /**
+   * In the transaction that would tell it: whether those who read its cards may still hear of what it has read. With a no
+   * nothing is told and no state is saved.
+   */
+  mayTell?(r: Reader): boolean;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
   over?: Over;
   /**
@@ -104,11 +109,14 @@ export interface JobParts {
   effectOf?(params: JsonObject): 'free' | 'tap' | 'asks';
   /** What it does, for the sheet that the owner signs. */
   describe?(params: JsonObject, r?: Reader): Span[];
-  /** Of a rule: what the card of its proposal shows beside that. `offer`: the sentence with which code offers it. */
+  /**
+   * Of a rule: what the card of its proposal shows beside that. `offer`: the sentence with which code offers it. `note`: what
+   * `proposed` said.
+   */
   ruleOf?(
     r: Reader,
     a: Automation,
-    at: { bot: string; version: number; threadId?: string; offer?: string },
+    at: { bot: string; version: number; threadId?: string; offer?: string; note?: string },
   ): ProposedRule;
   /** Hours on the clock at which it has to run on each day of its trigger, whatever the hours of that are. */
   hours?(params: JsonObject): readonly number[];
@@ -121,6 +129,8 @@ export interface JobParts {
   lacks?(r: Reader, id: AutomationId, params: JsonObject): Lack | null;
   /** Throws when whoever wants it may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, from: Proposer, r: Reader): void;
+  /** In the transaction that lays it before the owner: a sentence that goes before its text, of who wants it. */
+  proposed?(t: Tx, params: JsonObject, from: Proposer): string | null;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
   /** Whether this firing did something already, before a restart cut it off. Without it nobody knows. */

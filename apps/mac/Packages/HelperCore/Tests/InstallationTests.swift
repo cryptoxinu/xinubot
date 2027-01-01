@@ -222,6 +222,43 @@ private func session(_ host: TestHost) async throws -> HelperSession {
     #expect(try host.secrets.backupKey() == bundle)
   }
 
+  @Test("backup.incoming: the key of a copy that comes back lies beside the one in force")
+  func incomingKey() async throws {
+    let shared = try Shared()
+    defer { shared.clean() }
+    let host = try TestHost(
+      installation: ThisInstallation(shared.record, paths: shared.paths))
+    let session = try await session(host)
+    func bundle(_ mark: String) -> KeyBundle {
+      KeyBundle(
+        ageIdentity: "AGE-SECRET-KEY-1\(mark)", macKey: String(repeating: mark, count: 43),
+        fingerprint: "age1\(mark)", vaultPoint: "point \(mark)")
+    }
+    try host.secrets.keepBackupKey(bundle("A"))
+    let before = host.vault.items.withLock { $0 }
+    let text = String(decoding: try JSONEncoder().encode(bundle("B")), as: UTF8.self)
+    let params: JSONObject = ["name": .string("backup.incoming"), "value": .string(text)]
+    // A device that the owner is still asked about is told that, and nothing of its key stays.
+    let unasked = params.merging(["by": .string("dev_1")]) { $1 }
+    let refused = await #expect(throws: HelperFailure.self) {
+      try await session.answer(.systemSecretPut, .object(unasked))
+    }
+    #expect(refused?.code == .conflict)
+    #expect(refused?.details?["reason"] == .string("not_yours_yet"))
+    #expect(host.vault.items.withLock { $0 } == before)
+    _ = try await session.answer(.systemSecretPut, .object(params))
+    #expect(try host.secrets.backupKey() == bundle("A"))
+    #expect(try host.secrets.incomingKey() == bundle("B"))
+    // Closed, nothing of it is left.
+    _ = try await session.answer(
+      .systemSecretDelete, .object(["name": .string("backup.incoming")]))
+    #expect(host.vault.items.withLock { $0 } == before)
+    // On a Mac of the owner's no device hands one over.
+    #expect(throws: HelperFailure.self) {
+      try host.secrets.put("backup.incoming", .string(text))
+    }
+  }
+
   @Test("registry.marker_wins: the first start stores the record, and no other will do after it")
   func binding() throws {
     let shared = try Shared()

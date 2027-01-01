@@ -18,18 +18,31 @@ import {
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { EngineContent, Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
+import { labelsAround } from '../../policy/labels.ts';
+import type { LabelStore } from '../../policy/types.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Cause, Target } from '../acts.ts';
+import { besideWords, hasAskedUnnamed, noteUnnamed } from '../beside.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
 import { classOf, hasChoice, needsItsWord } from '../classes.ts';
 import type { House } from '../house.ts';
 import { type Ability, LIGHT, type Value } from '../model.ts';
-import { orderOf } from '../orders.ts';
+import { type Order, orderOf } from '../orders.ts';
 import { askedIn } from '../results.ts';
 import { readPart } from '../rows.ts';
 import type { HouseTalk } from '../talk.ts';
 import { opensOnArrival } from '../local/rule-sheet.ts';
-import { didNot, isNeverOpened, isOpenedBy, notAsked, notSure, waitsForSignature } from '../words.ts';
+import {
+  ASKED_ONCE,
+  didNot,
+  isNeverOpened,
+  isOpenedBy,
+  notAsked,
+  notNamed,
+  notSure,
+  partName,
+  waitsForSignature,
+} from '../words.ts';
 import { checkRule } from './check.ts';
 import { textOf } from './pills.ts';
 import { houseOf, momentOf, zoneOfHouse } from './place.ts';
@@ -70,6 +83,8 @@ export interface RunParts {
   host: () => TriggerHost;
   fireLater: () => FireLater;
   up: () => Pick<UpRecord, 'known'> | null;
+  /** What each talk has read. */
+  labels: () => Pick<LabelStore, 'read'>;
 }
 
 /** Does what a rule says, with no model. */
@@ -113,11 +128,16 @@ export class Runs {
     // The owner takes and changes what lies before them. A bot puts a rule there that opens something only on their order.
     mayPropose: (params, { by, labels, runId }, r) => {
       if (by === 'owner' || !labels.untrusted) return;
-      const { house } = this.#p;
-      const isOrdered = openings(params as unknown as HouseRule, houseOf(house, r)).every(
-        (target) => runId !== undefined && orderOf(r, { house, runId, isMarked: true }, target) !== 'not',
-      );
-      if (!isOrdered) throw new XinuError('house_refused', notAsked());
+      const orders = this.#orders(r, params, runId);
+      if (orders.includes('not')) throw new XinuError('house_refused', notAsked());
+      if (runId !== undefined && orders.includes('unnamed') && hasAskedUnnamed(r, runId))
+        throw new XinuError('house_refused', ASKED_ONCE);
+    },
+    proposed: (t, params, { by, labels, runId }) => {
+      if (by === 'owner' || !labels.untrusted || runId === undefined) return null;
+      if (!this.#orders(t, params, runId).includes('unnamed')) return null;
+      noteUnnamed(t, runId, this.#p.clock.now());
+      return notNamed(besideWords(t, runId, labelsAround(t, this.#p.labels(), runId).sources));
     },
     check: (params, at) => {
       // Whether a rule fits is a question of what starts it, too, so there is no answer without its automation.
@@ -142,6 +162,13 @@ export class Runs {
     ruleOf: (r, a, at) => proposedOf(r, a, at, { ...this.#p, p: this.#p.host().p }),
   };
 
+  /** Of each opening of a rule, whether the owner has ordered it beside a text from outside. */
+  #orders(r: Reader, params: JsonObject, runId: string | undefined): Order[] {
+    const { house } = this.#p;
+    return openings(params as unknown as HouseRule, houseOf(house, r)).map((target) =>
+      runId === undefined ? 'not' : orderOf(r, { house, runId, isMarked: true }, target),
+    );
+  }
   #check(params: JsonObject, r: Reader, a: Automation): void {
     const [fault] = checkRule(params, houseOf(this.#p.house, r));
     if (fault !== undefined)
@@ -182,6 +209,17 @@ export class Runs {
     // Done, and with something that the owner hears: a room beside it was silent or was turned down.
     const noted: Happened[] = [];
     let skips: string[] = [];
+    if (hasBegun)
+      failed.push(
+        ...store()
+          .readTx((r) => this.#unsaid(r, i.occurrenceId))
+          .filter(
+            (h) =>
+              h.part.home !== undefined &&
+              h.outcome?.result === 'no_answer' &&
+              !failed.some((f) => f.part.id === h.part.id && f.ability === h.ability),
+          ),
+      );
     let silent: Happened[] = [];
     let again: ReadonlySet<string> | null = null;
     for (let n = 1; ; n++) {
@@ -212,9 +250,12 @@ export class Runs {
         ended: started.steps.flatMap(({ target, outcome, row }): Happened[] => {
           const part = readPart(r, target.part);
           const end = outcome ?? (row === null ? null : house.acts.outcomeOf(row, r));
-          return part === null || end === null
-            ? []
-            : [{ part, ability: target.ability, value: target.value, outcome: end }];
+          if (part === null || end === null) return [];
+          const result =
+            end.result === 'away' && end.words !== undefined
+              ? { ...end, words: `Held ${partName(part)}. ${end.words}` }
+              : end;
+          return [{ part, ability: target.ability, value: target.value, outcome: result }];
         }),
         isSkipped: hasSkipped(r, cause, skips),
       }));
@@ -222,7 +263,8 @@ export class Runs {
         outcome?.result === 'no_answer' || outcome?.result === 'away';
       const isFailed = ({ outcome }: Happened): boolean =>
         outcome?.result === 'refused' || outcome?.result === 'failed';
-      const isLeft = (h: Happened): boolean => isNext(h) && isSkipped;
+      const isLeft = (h: Happened): boolean =>
+        (isNext(h) && isSkipped) || (h.part.home !== undefined && h.outcome?.result === 'no_answer');
       silent = ended.filter((h) => isSilent(h) && !isLeft(h));
       failed.push(...ended.filter((h) => isFailed(h) || (isSilent(h) && isLeft(h))));
       noted.push(...ended.filter((h) => h.outcome?.result === 'confirmed' && h.outcome.words !== undefined));
@@ -270,9 +312,9 @@ export class Runs {
         if (part === null) return [];
         const { ability, asked: value } = askedIn(row);
         if (acts.hasSaid(part, { ability, value }, Number(row['at']))) return [];
-        const { name, kind, limits } = part;
+        const { kind, limits } = part;
         const words = didNot({
-          ...{ name, kind, ability, value },
+          ...{ name: partName(part), kind, ability, value },
           isWatched: needsItsWord(kind, ability, value, limits),
         });
         const outcome = acts.outcomeOf(Number(row['id']), r) ?? {
@@ -338,8 +380,8 @@ export class Runs {
       targets.map((x) => x.part),
     );
     const done = t.prepare(
-      `SELECT 1 AS n FROM house_log
-       WHERE cause = ? AND part_id = ? AND ability = ? AND result = 'confirmed'`,
+      `SELECT 1 AS n FROM house_log WHERE cause = ? AND part_id = ? AND ability = ?
+       AND (result = 'confirmed' OR (? = 1 AND result IN ('sent', 'no_answer')))`,
     );
     const isSkipped = hasSkipped(t, cause, skips);
     const since = t.prepare(
@@ -347,7 +389,9 @@ export class Runs {
          AND ability IN (SELECT value FROM json_each(?3)) AND cause NOT IN (SELECT value FROM json_each(?4)) LIMIT 1`,
     );
     return targets.filter(({ part, ability, value }) => {
-      if (isNext({ value }) ? isSkipped : done.get([cause, part, ability]) !== undefined) return false;
+      if (isNext({ value }) && isSkipped) return false;
+      if (done.get([cause, part, ability, readPart(t, part)?.home === undefined ? 0 : 1]) !== undefined)
+        return false;
       const from = idsOf(t, own, part);
       if (from === null) return true;
       const alike = LIGHT.includes(ability) ? LIGHT : [ability];

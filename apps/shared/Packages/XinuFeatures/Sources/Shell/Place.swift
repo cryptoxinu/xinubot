@@ -33,6 +33,8 @@ public enum Place: Hashable, Sendable {
   /// Whether this phone may say roughly where it is.
   case nearMe
   case device
+  /// A further Mac that helps, and what it may do.
+  case helper(DeviceId)
   case vault
   case vaultItem(ItemId)
   case vaultAdd
@@ -247,7 +249,8 @@ struct PhoneShell: View {
       case "from_phone": return .fromPhone
       case "near_me": return .nearMe
       case "device": return .device
-      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultUnseenSheet.id, VaultCopy.id:
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultPhoto.id, VaultSent.id,
+        VaultUnseenSheet.id, VaultCopy.id, VaultItemSheet.id, VaultItemSurface.id:
         return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
@@ -271,6 +274,8 @@ struct PhoneShell: View {
       case "audiences": return .audiences
       case _ where name.hasPrefix("file."): return .file(String(name.dropFirst(5)))
       case _ where name.hasPrefix("history."): return .history(String(name.dropFirst(8)))
+      case _ where name.hasPrefix("meeting."):
+        return .surface(MeetingSurface.route(String(name.dropFirst(8))))
       case "setup": return .setUp
       case "limits": return .limits
       case "models": return .models
@@ -298,7 +303,7 @@ struct PhoneShell: View {
     /// "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "ways", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
-    /// "file.<path>", "history.<path>", the name
+    /// "file.<path>", "history.<path>", "meeting.<id>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
     @Entry public var opensAtStart: String?
@@ -417,7 +422,9 @@ struct PlaceView: View {
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .fromPhone: FromPhonePage(workspace: workspace, stage: stage)
     case .nearMe: NearMePage(workspace: workspace, stage: stage)
-    case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
+    case .device: DevicePage(workspace: workspace, stage: stage, roster: roster, go: go)
+    case .helper(let id):
+      HelperPage(id, workspace: workspace, stage: stage, roster: roster, close: back).id(id)
     case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):
       if Compat.isPhone {

@@ -246,9 +246,11 @@ public final class ShareWriter: Sendable {
 
   /// The letter comes last and the name of the folder after it, in one step. Whenever the extension is ended, there is a
   /// whole envelope or none. After `tooLong` it can be called again with fewer words.
-  public func finish(comment: String, bot: Slug? = nil, at now: Date = Date()) throws {
+  public func finish(
+    comment: String, bot: Slug? = nil, vault: Slug? = nil, at now: Date = Date()
+  ) throws {
     let envelope = ShareEnvelope(
-      id: id, comment: comment, items: items, bot: bot, createdAt: now)
+      id: id, comment: comment, items: items, bot: bot, vault: vault, createdAt: now)
     guard !envelope.items.isEmpty || !comment.isEmpty else { throw ShareError.nothing }
     guard comment.utf16.count <= Self.longestComment else { throw ShareError.tooLong }
     let words = Pieces(try JSONEncoder().encode(envelope))

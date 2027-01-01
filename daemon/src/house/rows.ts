@@ -57,9 +57,11 @@ const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_sinc
     a.config ->> '$.connection.reason' AS account_reason, ${IS_NEAR} AS is_near,
     EXISTS (SELECT 1 FROM approval_keys k JOIN devices o ON o.id = k.device_id
       WHERE k.key_id = p.choice_body ->> '$.keyId' AND k.state = 'active' AND o.state = 'enrolled' AND o.is_owners = 1
-    ) AS choice_holds, (SELECT m.value FROM meta m WHERE m.key = 'epoch') AS epoch
+    ) AS choice_holds, (SELECT m.value FROM meta m WHERE m.key = 'epoch') AS epoch, l.home
   FROM house_parts p JOIN house_devices d ON d.id = p.device_id LEFT JOIN accounts a ON a.id = d.account_id
-    LEFT JOIN house_cameras c ON c.part_id = p.id`;
+    LEFT JOIN house_cameras c ON c.part_id = p.id LEFT JOIN house_links l ON l.id = d.link_id`;
+/** The house elsewhere in which something stands, by its Mac. Nothing for what is in the house of the server. */
+const homeOf = (row: Row): { home?: string } => (row['home'] === null ? {} : { home: text(row['home']) });
 function viaOf(row: Row): Via | undefined {
   if (row['account_id'] === null) return undefined;
   const [account, ref] = [text(row['account_id']), text(row['ref'] ?? '')];
@@ -90,11 +92,12 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...{ order: Number(row['ord']), driver: text(row['driver']), tells: row['tells'] === 1 },
     ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
+    ...homeOf(row),
     ...(runs === undefined ? {} : { runs }),
     ...(standing === undefined ? {} : { standing }),
     ...(via === undefined ? {} : { via, ofAccount: true }),
     ...(text(row['driver']).startsWith('built.') ? { built: true } : {}),
-    ...(via === undefined && abilities.includes('camera') ? { look: lookOf(row) } : {}),
+    ...(abilities.includes('camera') ? { look: lookOf(row, via !== undefined) } : {}),
     ...(via !== undefined && row['tried_at'] === null && canBeMoved(abilities, limits)
       ? { untried: true }
       : {}),
@@ -123,12 +126,13 @@ function allowedOf(row: Row): { standing?: OwnerSigned; choice: HousePart['choic
     },
   };
 }
-/** A camera that the owner has never switched on has no row. */
-const lookOf = (row: Row): HouseLookable => ({
+/** A camera that the owner has never switched on has no row. Through the account of a maker one still follows the other. */
+const lookOf = (row: Row, isSilent: boolean): HouseLookable => ({
   ...{ rev: Number(row['look_rev'] ?? 0), picture: row['picture'] === 1, sound: row['sound'] === 1 },
+  ...(isSilent ? { silent: true } : {}),
 });
 const canBeMoved = (abilities: readonly HouseAbility[], { tellsOnly = [] }: HouseLimits): boolean =>
-  abilities.some((a) => a !== 'sensor' && a !== 'energy' && !tellsOnly.includes(a));
+  abilities.some((a) => !['sensor', 'energy', 'camera'].includes(a) && !tellsOnly.includes(a));
 /**
  * A thing that answers and has no word on how it is, or not one any more, is as little known as one that is silent. One
  * without a lead is not known only when it says so: a button has nothing to tell before it is pressed.
@@ -183,10 +187,14 @@ export interface RoomRow extends HouseRoom {
 export const readRoomRows = (r: Reader): RoomRow[] =>
   all(r, 'SELECT * FROM house_rooms ORDER BY ord, id').map((row) => ({
     ...{ id: text(row['id']), name: text(row['name']), order: Number(row['ord']) },
+    ...homeOf(row),
     by: row['name_by'] === null ? null : text(row['name_by']),
   }));
 export const readRooms = (r: Reader): HouseRoom[] =>
-  readRoomRows(r).map(({ id, name, order }) => ({ id, name, order }));
+  readRoomRows(r).map(({ id, name, order, home }) => ({
+    ...{ id, name, order },
+    ...(home === undefined ? {} : { home }),
+  }));
 export const readGroups = (r: Reader): HouseGroup[] =>
   all(r, 'SELECT * FROM house_groups ORDER BY name, id').map((row) => ({
     ...{ id: text(row['id']), name: text(row['name']) },
@@ -205,6 +213,7 @@ export const readLinks = (r: Reader): HouseLink[] =>
       since: Number(row['reach_since']),
       devices: Number(row['devices']),
     },
+    ...homeOf(row),
   }));
 export const readNames = (r: Reader): HouseName[] =>
   all(r, 'SELECT alias, part_id, group_id FROM house_names ORDER BY alias').map((row) => ({
@@ -212,20 +221,26 @@ export const readNames = (r: Reader): HouseName[] =>
     ...(row['part_id'] === null ? {} : { part: text(row['part_id']) }),
     ...(row['group_id'] === null ? {} : { group: text(row['group_id']) }),
   }));
-/** How many devices the program speaks to itself. What hangs on a bridge is spoken to through it, so a bridge is one. */
-export const countSpokenTo = (r: Reader): number =>
-  readLinks(r).reduce((n, l) => n + (l.kind === 'bridge' ? 1 : l.devices), 0);
+/**
+ * How many devices the program of one house speaks to itself. What hangs on a bridge is spoken to through it, so a bridge
+ * is one. `home`: of a house elsewhere.
+ */
+export const countSpokenTo = (r: Reader, home?: string): number =>
+  readLinks(r)
+    .filter((l) => l.home === home)
+    .reduce((n, l) => n + (l.kind === 'bridge' ? 1 : l.devices), 0);
 /**
  * Whether we control anything in the home itself: a device, or a bridge, also one with nothing behind it. `but`: beside
- * this device or link. What an account of a maker brought needs no program.
+ * this device or link. What an account of a maker brought needs no program. `home`: in a house elsewhere.
  */
-export const hasDevices = (r: Reader, but = ''): boolean =>
+export const hasDevices = (r: Reader, but = '', home: string | null = null): boolean =>
   r
     .prepare(
-      `SELECT 1 AS n FROM house_devices WHERE account_id IS NULL AND id <> ?1 AND link_id IS NOT ?1
-       UNION ALL SELECT 1 FROM house_links WHERE kind <> 'fabric' AND id <> ?1 LIMIT 1`,
+      `SELECT 1 AS n FROM house_devices d LEFT JOIN house_links l ON l.id = d.link_id
+         WHERE d.account_id IS NULL AND d.id <> ?1 AND d.link_id IS NOT ?1 AND l.home IS ?2
+       UNION ALL SELECT 1 FROM house_links WHERE kind <> 'fabric' AND id <> ?1 AND home IS ?2 LIMIT 1`,
     )
-    .get([but]) !== undefined;
+    .get([but, home]) !== undefined;
 /** Where one of these is now, only the program of the house can hear. */
 export const hasNearDevices = (r: Reader): boolean =>
   r
@@ -239,7 +254,7 @@ export const hasNearDevices = (r: Reader): boolean =>
 export const readBare = (r: Reader): HouseDevice[] =>
   all(
     r,
-    `SELECT d.* FROM house_devices d LEFT JOIN house_links l ON l.id = d.link_id
+    `SELECT d.*, l.home FROM house_devices d LEFT JOIN house_links l ON l.id = d.link_id
      WHERE COALESCE(l.kind, '') <> 'bridge'
        AND NOT EXISTS (SELECT 1 FROM house_parts p WHERE p.device_id = d.id)
      ORDER BY d.added_at, d.id`,
@@ -248,6 +263,7 @@ export const readBare = (r: Reader): HouseDevice[] =>
     name: text(row['model'] ?? row['maker'] ?? 'Device'),
     ...{ reach: row['reach'] as HouseReach, since: Number(row['reach_since']) },
     ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
+    ...homeOf(row),
   }));
 
 export interface HouseRow {

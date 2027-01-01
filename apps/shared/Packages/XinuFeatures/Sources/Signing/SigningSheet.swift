@@ -104,6 +104,17 @@ struct SigningPage: View {
 
   var body: some View {
     switch model.content {
+    case .textOrder(let card, let terms):
+      SheetQuestion(question: card.renewal == true ? "Renew these texts?" : "Allow these texts?")
+      StrangeWarnings(strange: model.strange)
+      TextOrderDetails(terms: terms)
+      Text(
+        workspace.lock?.known == nil
+          ? "You can take this order back in Without asking."
+          : "You can take this order back in Lock."
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      TechnicalDetails(id: "signing.exact") { ExactText(text: terms.canonical) }
     case .loading:
       SheetQuestion(question: "One moment")
       Text("Checking what will be sent").font(Letters.second).foregroundStyle(Tint.text2)
@@ -206,6 +217,27 @@ extension SigningModel {
   }
 }
 
+struct MacConfirmationPicture: View {
+  let encoded: String
+  @State private var picture: Image?
+
+  var body: some View {
+    Group {
+      if let picture {
+        picture.resizable().scaledToFit().accessibilityLabel("Window on the bot’s Mac")
+      } else {
+        Text("The window picture is unavailable.")
+      }
+    }
+    .task(id: encoded) {
+      picture = nil
+      guard encoded.utf8.count <= 400_000, let data = Data(base64Encoded: encoded) else { return }
+      let decoded = await Compat.talkPicture(data, longest: 1024)
+      if !Task.isCancelled { picture = decoded?.image }
+    }
+  }
+}
+
 /// What will happen, to whom, with which words, and why it is asked: in this order.
 private struct ActPage: View {
   let model: SigningModel
@@ -230,6 +262,9 @@ private struct ActPage: View {
         .padding(.top, Space.xs)
         .accessibilityIdentifier("signing.oneYes")
     }
+    if content.tool == "computer", case .string(let picture)? = content.target["screenPicture"] {
+      MacConfirmationPicture(encoded: picture)
+    }
     ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
       SheetWarning(Self.words(difference))
     }
@@ -249,7 +284,11 @@ private struct ActPage: View {
           content.tool == "draft_message" ? "From" : "Account",
           handle.map { "\($0)\n\(account)" } ?? account)
       }
-      ForEach(ActionWords.fields(content).filter { $0.id != place?.key }) { field in
+      ForEach(
+        ActionWords.fields(content).filter {
+          $0.id != place?.key && !(content.tool == "computer" && $0.id == "screenPicture")
+        }
+      ) { field in
         let copies = ActionWords.people(content.target, in: field.id)
         if FirstOfMany.isLong(copies) {
           FactRow(Text(verbatim: field.name)) {
@@ -887,6 +926,7 @@ struct SignPill: View {
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .errand(let errand): return ErrandWords.act(errand)
     case .call: return CallWords.act
+    case .textOrder(let card, _): return card.renewal == true ? "Renew" : "Allow these texts"
     case .limits: return "Allow these amounts"
     case .owner(let body, let change, _, let connector):
       if let connector { return ConnectorWords.act(connector) }

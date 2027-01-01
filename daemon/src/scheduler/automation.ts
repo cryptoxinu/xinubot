@@ -5,6 +5,7 @@ import type { StandingOnly } from '../policy/types.ts';
 import type { JSONSchema, ModelRef } from '../models/types.ts';
 import { argsFault } from '../tools/schema.ts';
 import { type CronMore, STEPS, parseCron } from './cron.ts';
+import type { FeedTo } from './feeds.ts';
 
 export interface AutomationId {
   bot: string;
@@ -21,13 +22,14 @@ export interface Automation {
   prompt?: string;
   script?: Script;
   job?: Job;
-  task?: { name: string; inputs: Record<string, string> };
+  task?: TaskOfRoutine;
   /** Why a prompt with no check needs a model each time. */
   why?: string;
   trigger: Trigger;
   /** Only with a prompt. */
   gate?: Script | Builtin;
-  delivery: { space: string; notify: Notify };
+  /** `feed`: its results also go into this system of the same bot, under one of the names that it takes (L41a, rule 47). */
+  delivery: { space: string; notify: Notify; feed?: FeedTo };
   /** This one is the morning card. */
   brief?: true;
   tools: string[];
@@ -52,6 +54,20 @@ export interface Act {
   /** Whole addresses, or the id of a conversation. */
   to?: string[];
   only?: StandingOnly;
+  text?: NonNullable<StandingOnly['text']>;
+}
+/** A task that the owner has taught this bot, and what they say when they ask for it themself (L89c). */
+export interface TaskOfRoutine {
+  name: string;
+  /** In words, as they are said. They are read anew at each firing, so "next weekend" goes on being the next one. */
+  inputs: Record<string, string>;
+  /** Only a change of its rows is told. Missing: it tells what it found at each firing. */
+  watch?: Watch;
+}
+/** What of its rows is looked at. An empty one: anything that is new, gone or different. */
+export interface Watch {
+  field?: string;
+  only?: 'new' | 'gone' | 'down' | 'up';
 }
 /** Code shipped in xinud. */
 export interface Job {
@@ -143,6 +159,7 @@ const filter: JSONSchema = {
 const MINUTES_A_YEAR = 366 * 24 * 60;
 const YES: JSONSchema = { const: true };
 const DAY = '\\d{4}-\\d\\d-\\d\\d';
+const DAY_OR_TIME: JSONSchema = { type: 'string', pattern: `^${DAY}(T\\d\\d:\\d\\d)?$`, maxLength: 16 };
 /** So many days, or spans of them, one rule leaves out at most. */
 export const MOST_EXCEPT = 100;
 
@@ -160,8 +177,9 @@ const TRIGGERS: Readonly<Record<TriggerKind, JSONSchema>> = {
         ...{ type: 'array', minItems: 1, maxItems: MOST_EXCEPT },
         items: { type: 'string', pattern: `^${DAY}(/${DAY})?$`, maxLength: 21 },
       },
+      ...{ first: DAY_OR_TIME, last: DAY_OR_TIME },
     },
-    ...['window', 'nth', 'step', 'except'],
+    ...['window', 'nth', 'step', 'except', 'first', 'last'],
   ),
   once: only({ kind: text(20), at: int(0), wall: text(16) }, 'wall'),
   webhook: only({ kind: text(20), hook: slug }),
@@ -223,10 +241,18 @@ export const AUTOMATION: JSONSchema = only(
   {
     ...{ name: text(80), slug, prompt: text(8000), script },
     job: only({ runner: text(64), params: free }),
-    task: only({
-      name: text(64),
-      inputs: { type: 'object', additionalProperties: { type: 'string', maxLength: 2000 } },
-    }),
+    task: only(
+      {
+        name: text(64),
+        inputs: { type: 'object', additionalProperties: { type: 'string', maxLength: 2000 } },
+        watch: {
+          ...only({ field: text(64), only: oneOf('new', 'gone', 'down', 'up') }, 'field', 'only'),
+          description:
+            'Only for a task: code compares its rows with the last ones, and the owner hears of a change alone.',
+        },
+      },
+      'watch',
+    ),
     why: text(200, 20),
     trigger: {
       type: 'object',
@@ -237,7 +263,16 @@ export const AUTOMATION: JSONSchema = only(
       type: 'object',
       description: 'The check before a prompt: a script {language, source, reads?} or {builtin, params}.',
     },
-    delivery: only({ space: slug, notify: oneOf('push', 'inbox', 'log', 'brief') }),
+    delivery: only(
+      {
+        ...{ space: slug, notify: oneOf('push', 'inbox', 'log', 'brief') },
+        feed: {
+          ...only({ system: text(39), feed: { type: 'string', pattern: '^[a-z0-9]{1,20}$', maxLength: 20 } }),
+          description: 'Its results also go into this system of yours, under a name in the `feeds` of that.',
+        },
+      },
+      'feed',
+    ),
     brief: YES,
     tools: { type: 'array', items: text(128), maxItems: 100, uniqueItems: true },
     budget: only({ perRunMicro: int(0, MICRO_MAX), perDayMicro: int(0, MICRO_MAX) }),
@@ -259,11 +294,20 @@ export const AUTOMATION: JSONSchema = only(
         {
           ...{ tool: text(128), operation: text(64), account: text(200) },
           only: only(terms, ...Object.keys(terms)),
+          text: only(
+            { exact: text(2048), compose: YES, chat: text(512), times: int(1, 100000), days: int(1, 10000) },
+            'exact',
+            'compose',
+            'chat',
+            'times',
+            'days',
+          ),
           to: { type: 'array', items: text(320), minItems: 1, maxItems: 20, uniqueItems: true },
         },
         'account',
         'to',
         'only',
+        'text',
       ),
     },
   },
@@ -294,6 +338,11 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
     if (t.nth?.includes(0) === true) refuse('the first of a month is 1 and the last is -1', `${field}.nth`);
     if (t.step !== undefined) requireDays(t.step.from, `${field}.step`);
     for (const x of t.except ?? []) requireDays(x, `${field}.except`);
+    for (const end of ['first', 'last'] as const) {
+      const x = t[end];
+      if (x !== undefined) requireDays(x.slice(0, 10), `${field}.${end}`);
+      if (x !== undefined && x.length > 10) requireWall(x, `${field}.${end}`);
+    }
   } else if (t.kind === 'once') {
     if (t.wall !== undefined) requireWall(t.wall);
   } else if (t.kind === 'group') {
@@ -306,6 +355,11 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
       refuse('a feed needs a web source and the state new_items', `${field}.extract`);
   }
 }
+/** What is wrong with the form of what starts something, for whoever keeps such a thing in a file of its own. */
+export function triggerFault(v: JsonObject): string | null {
+  const shape = named(TRIGGERS, v['kind']);
+  return shape === undefined ? 'it is of no known kind' : argsFault(shape, v);
+}
 /** A day, or the first and the last of several. */
 function requireDays(text: string, field: string): void {
   try {
@@ -316,13 +370,13 @@ function requireDays(text: string, field: string): void {
   }
   refuse(`"${text}" is no day such as 2027-01-22, and no first and last day`, field);
 }
-function requireWall(wall: string): void {
+function requireWall(wall: string, field = 'trigger.wall'): void {
   try {
     if (Temporal.PlainDateTime.from(wall).toString({ smallestUnit: 'minute' }) === wall) return;
   } catch {
     // It is refused below.
   }
-  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, 'trigger.wall');
+  refuse(`"${wall}" is no local time such as 2027-01-19T09:00`, field);
 }
 export function requireZone(tz: string): void {
   if (tz === 'owner') return;
@@ -334,6 +388,11 @@ export function requireZone(tz: string): void {
 }
 
 const WORK = ['prompt', 'script', 'job', 'task'] as const;
+/** Anything but a reminder ends by `expiresAt`, which its sheet shows and which switches it off. */
+const isCounted = (t: Trigger): boolean =>
+  t.kind === 'group'
+    ? t.any.some(isCounted)
+    : t.kind === 'cron' && (t.first !== undefined || t.last !== undefined);
 
 /** Registered sources that bring what strangers write. It stands here, as a signed file is judged where none is registered. */
 const WITHOUT_TOOLS: ReadonlySet<string> = new Set(['github', 'linear', 'sentry']);
@@ -365,6 +424,8 @@ export function readAutomation(v: unknown): Automation {
   if (WORK.filter((k) => a[k] !== undefined).length !== 1)
     refuse('an automation has exactly one of prompt, script, job and task', 'automation');
   checkTrigger(a.trigger, 'trigger');
+  if (isCounted(a.trigger) && a.job?.runner !== 'reminder')
+    refuse('only a reminder has its first and last day in its trigger', 'trigger.last');
   if (runsWithoutTools(a.trigger)) {
     // Until a dedicated reader can prove which firing it serves, even a tool named github is outside.
     if (a.tools.length > 0) refuse('Issue and check notices cannot use tools', 'tools');
@@ -381,8 +442,14 @@ export function readAutomation(v: unknown): Automation {
   if (a.brief === true && a.gate !== undefined) refuse('the morning card has its own check', 'gate');
   if (a.budget.perRunMicro > a.budget.perDayMicro) refuse('one run may not cost more than a day', 'budget');
   if (a.prompt !== undefined && a.budget.perRunMicro === 0) refuse('a prompt needs a budget', 'budget');
-  if (a.prompt === undefined && a.models !== undefined) refuse('only a prompt has a model', 'models');
-  if (a.prompt === undefined && a.task === undefined && a.tools.length > 0)
+  if (a.prompt === undefined && a.task === undefined && a.models !== undefined)
+    refuse('only a prompt or a task has a model', 'models');
+  const watch = a.task?.watch;
+  if ((watch?.only === 'down' || watch?.only === 'up') && watch.field === undefined)
+    refuse('say which field has to go down or up', 'task.watch.field');
+  // A step of a system may ask for one run of its bot, inside the money that its owner signed (L41a).
+  const mayWake = a.job?.runner === 'system' && a.budget.perRunMicro > 0;
+  if (a.prompt === undefined && a.task === undefined && !mayWake && a.tools.length > 0)
     refuse('only a prompt or a task has tools', 'tools');
   if (a.prompt === undefined && a.task === undefined && a.acts !== undefined)
     refuse('only a prompt or a task does something to others', 'acts');

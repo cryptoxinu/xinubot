@@ -42,6 +42,7 @@ private final class FakeLine: RelayedTransport {
     let dead = net.dead.withLock { $0 }
     return plan.withLock { $0.ways }.first { !dead.contains($0.kind) }
   }
+  func pinDaemon(_ publicKey: String) {}
   var way: LinkWay {
     switch relay?.kind {
     case .own: .own

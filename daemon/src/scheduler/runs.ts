@@ -2,14 +2,16 @@ import type { Json, Labels, RunState } from '@xinu/proto';
 import { writeOrigin } from '../engine/origin.ts';
 import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { actsView } from './acts.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Tool } from '../tools/types.ts';
 import { type Automation, type AutomationId, runsADay, runsWithoutTools } from './automation.ts';
 import { isOvertaken } from './beside.ts';
-import { labelsOfAll, move, saveState, stateAccount } from './occurrences.ts';
+import { labelsOfAll, move, saveState, stateAccount, wakeKey } from './occurrences.ts';
 import { RESULTS, threadFor } from './delivery.ts';
+import { type BeginTask, type TaskAutomation, isOfTask } from './forms.ts';
 import type { Parts } from './parts.ts';
 import { causeOf, hasShown } from './registries.ts';
 import { type Occurrence, type Stored, occurrencesWhere } from './rows.ts';
@@ -36,6 +38,13 @@ export interface Wanted {
   forRun?: Json;
   /** The keys of what had gone before it, of which it is told nothing. */
   before?: readonly string[];
+  /** Of a job that has kept what it did already: until the run is over, so that nothing makes the job do it again. */
+  wake?: KeptWake;
+}
+/** What a job wants judged. */
+export interface KeptWake {
+  context: string;
+  task?: string;
 }
 
 /** One run of a model for this firing, in a session of its own (rules 16 and 19). The engine takes it after the commit. */
@@ -63,15 +72,20 @@ export function queueRun(
   });
   writeOrigin(t, id, causeOf(a.trigger));
   t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
-  const say = (text: string, origin: 'system' | 'untrusted'): void =>
+  const say = (texts: readonly string[], origin: 'system' | 'untrusted'): void =>
     t.putMessage({
       ...{ threadId, runId: id, role: 'system', source: 'automation', origin },
-      blocks: [{ type: 'text', text }],
+      blocks: texts.map((text) => ({ type: 'text' as const, text })),
     });
+  const order = isOfTask(a) ? taskOrder(p, t, a, { id, bot: s.bot, space: s.space, threadId }) : '';
   const may = isPlain ? [] : actsView(t, s, a).filter((x) => !x.asks);
-  const right = may.length === 0 ? '' : `\n\n${ORDERED}\n${may.map((x) => `- ${x.words}`).join('\n')}`;
-  say(`${isPlain ? PLAIN : ALONE}\n\n“${a.name}”: ${w.task}${right}`, 'system');
-  if (w.context !== undefined) say(`${FOUND}\n${w.context}`, 'untrusted');
+  const right = may.length === 0 ? [] : [`${ORDERED}\n${may.map((x) => `- ${x.words}`).join('\n')}`];
+  // Only the exact prompt of this firing gets a block of its own, always the second: `approvedTask` reads it there. A
+  // fallback written by the scheduler is no order.
+  const heading = `${isPlain ? PLAIN : ALONE}\n\n“${a.name}”:`;
+  if (s.authority?.by === 'signed' && w.task === a.prompt && order === '') say([heading, w.task, ...right], 'system');
+  else say([[`${heading} ${order}${w.task}`, ...right].join('\n\n')], 'system');
+  if (w.context !== undefined) say([`${FOUND}\n${w.context}`], 'untrusted');
   if (w.context !== undefined) readThere(p, t, id, labelsOfAll(all, NONE));
   if (s.mandateId !== null) p.mandates().bind(t, { runId: id }, s.mandateId);
   move(p, t, o.id, 'running', { runId: id });
@@ -79,7 +93,14 @@ export function queueRun(
   if (w.state !== undefined) keep(p, t, s, pendingKey(o.id), t.clean(JSON.stringify(w.state), null));
   if (w.forRun !== undefined) keep(p, t, s, forRunKey(o.id), t.clean(JSON.stringify(w.forRun), null));
   if (w.before?.length) keep(p, t, s, beforeKey(o.id), JSON.stringify(w.before));
+  if (w.wake !== undefined) keep(p, t, s, wakeKey(o.id), t.clean(JSON.stringify(w.wake), null));
   return id;
+}
+
+function taskOrder(p: Parts, t: Tx, a: TaskAutomation, run: Parameters<BeginTask>[2]): string {
+  const begin = p.beginTask();
+  if (begin === null) throw new XinuError('unsupported', 'a task cannot be run by the clock yet');
+  return `${begin(t, a, run)}\n`;
 }
 
 /**
@@ -165,6 +186,15 @@ function keptOf(r: Reader, run: { id: string }, keyOf: (occurrenceId: string) =>
     .get([stateAccount(o.of), keyOf(o.id)]);
   return row === undefined ? null : (JSON.parse(String(row['position'])) as Json);
 }
+/** Its job is done, and the run for this was held back before it began. Null: nothing of the kind. */
+export function wakeOf(r: Reader, id: AutomationId, occurrenceId: string): KeptWake | null {
+  const row = r
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(id), wakeKey(occurrenceId)]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as KeptWake);
+}
+export const dropWake = (t: Tx, id: AutomationId, occurrenceId: string): void =>
+  drop(t, id, wakeKey(occurrenceId));
 /** What was to be saved when that run ended well. Takes it away, with what was for the run alone. */
 export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {
   drop(t, id, forRunKey(occurrenceId));

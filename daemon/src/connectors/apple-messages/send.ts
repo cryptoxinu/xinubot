@@ -15,6 +15,8 @@ import type { Helper } from '../../helper/client.ts';
 import type { SendFacts } from '../../outbound/facts.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import type { Store } from '../../store/index.ts';
+import { installedText } from '../../policy/text-work.ts';
+import type { Clock } from '../../ports.ts';
 import { personWith } from '../shared/handles.ts';
 import { sendFacts, sendSubjects } from '../shared/send-guard.ts';
 import { type TextConnector, textRow } from './connector.ts';
@@ -27,6 +29,7 @@ export interface SendParts {
   store: () => Store;
   helper: () => Pick<Helper, 'call'>;
   texts: TextConnector;
+  clock?: Clock;
 }
 
 /**
@@ -51,13 +54,19 @@ export const textSubjects = (target: JsonObject): Subject[] => sendSubjects(targ
 export const textFacts =
   ({ store, texts }: Pick<SendParts, 'store' | 'texts'>, needsGroupNames: (r: Reader) => boolean) =>
   async (target: SendTarget): Promise<SendFacts> => {
-    if (store().readTx(needsGroupNames)) await texts.readGroupNames(texts.row(target.account));
+    let textGroup = false;
+    if (isText(target) && store().readTx(needsGroupNames)) {
+      const account = texts.row(target.account);
+      const chat = await texts.chat(account, target.chat);
+      textGroup = chat?.group ?? true;
+      await texts.readGroupNames(account);
+    }
     return store().readTx((r) => {
       const { space } = textRow(r, target.account);
       const { recipients, repliedTo, destination, ownRecords } = sendFacts(target, null, (handle) =>
         personWith(r, space, handle),
       );
-      return { recipients, repliedTo, destination, ownRecords };
+      return { recipients, repliedTo, destination, ownRecords, ...(textGroup ? { textGroup } : {}) };
     });
   };
 
@@ -118,16 +127,32 @@ export class TextSender implements Sender {
     try {
       const row = this.#p.texts.row(a.account ?? '', a.space);
       if (row.binding !== a.binding) throw new XinuError('superseded', 'it is another account since');
-      if (authority === null) throw new XinuError('approval_mismatch', 'a text needs a signature of its own');
       if (signal.aborted) throw new XinuError('tool_failed', 'it was stopped');
       this.#p.store().readTx((r) => {
         this.mayLeave(r, a);
       });
-      params = { content: actionContent(a), payload: Buffer.from(bytesOf(a)).toString('base64'), authority };
+      const bytes = bytesOf(a);
+      const content = actionContent(a);
+      const payload = Buffer.from(bytes).toString('base64');
+      if (authority === null) {
+        const target = a.target as unknown as SendTarget;
+        const { clock } = this.#p;
+        const own = a.facts.own;
+        const installed =
+          clock !== undefined && isText(target) && own?.signedText === true && a.authorisedBy === 'policy'
+            ? this.#p
+                .store()
+                .readTx((r) => installedText(r, a.runId, target, own.message, bytes, clock.now()))
+            : null;
+        if (installed === null)
+          throw new XinuError('approval_mismatch', 'a text needs a signature of its own');
+        params = { content, payload, ...installed, actionId: a.id };
+      } else params = { content, payload, authority };
     } catch (e) {
       throw nothingLeft(e);
     }
     try {
+      if ('signed' in params) return await this.#p.helper().call('apple.messages.send_ordered', params);
       return await this.#p.helper().call('apple.messages.send', params);
     } catch (e) {
       throw isBefore(e) ? nothingLeft(e) : e;

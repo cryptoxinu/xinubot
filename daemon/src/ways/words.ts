@@ -13,6 +13,7 @@ export const DOES: Readonly<Record<string, string>> = {
   'calendar.delete': 'delete an event',
   'calendar.respond': 'answer an invitation',
   'mail.archive': 'archive a mail',
+  'mail.trash': 'put a mail in the bin',
   'files.write': 'write a file',
   'files.edit': 'change a file',
   'files.move': 'move a file',

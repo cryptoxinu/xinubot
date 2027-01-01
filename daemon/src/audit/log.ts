@@ -29,7 +29,7 @@ export const AUDIT_KINDS = new Set([
   'restore.seen',
   ...['search', 'redaction', 'price.set', 'access', 'backup', 'ledger', 'vault', 'secret'],
   // Of an installation of another person (L70): what its owner signed, and what the one who runs the computer did.
-  ...['notice.signed', 'retire.signed'],
+  ...['notice.signed', 'retire.signed', 'restore.opened', 'restore.signed', 'restore.closed'],
   ...['operator.stopped', 'operator.started', 'operator.limits', 'operator.placed', 'operator.removing'],
 ]);
 

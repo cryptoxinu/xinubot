@@ -1,7 +1,7 @@
 import type { Json, JsonObject, Labels, ProposedProgram, ProposedTask } from '@xinu/proto';
 import { draftOfFiles } from '../bots/file-proposals.ts';
 import { spacesOfName } from '../bots/file-spaces.ts';
-import type { HomeRepo } from '../bots/home-repo.ts';
+import type { HomeFile, HomeRepo } from '../bots/home-repo.ts';
 import { isLong } from '../bots/long-diff.ts';
 import type { Accepted, Proposal, ProposalDraft, Proposals, Taken } from '../bots/proposals.ts';
 import type { Roster } from '../bots/roster.ts';
@@ -14,15 +14,24 @@ import { switchSkillOff } from '../policy/skill-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { type PlannedChange, type SkillProposal, linesFor, planned, refused, wholeChange } from './change.ts';
+import {
+  type PlannedChange,
+  type SkillProposal,
+  type Switched,
+  isUsedMore,
+  linesFor,
+  planned,
+  refused,
+  wholeChange,
+} from './change.ts';
 import { SKILL_FILE, digestOf, plainLine } from './folder.ts';
 import type { Library } from './library.ts';
 import type { Doubted, Sceptic } from './learn/challenge.ts';
 import { loopRunOf, requireNarrow } from './learn/limits.ts';
 import { type Pattern, patternOf } from './learn/refused.ts';
-import { lineFromName } from './listed.ts';
+import { lineFromName, listed } from './listed.ts';
 import { allowing } from './scripts.ts';
-import { settingsOf } from './settings.ts';
+import { carrySetting, isSignedOn, settingsOf, whyOff } from './settings.ts';
 import type { Trials } from './trial.ts';
 import type { SkillFiles } from './types.ts';
 import { draftOfSkill, filesAt } from './vouch.ts';
@@ -78,6 +87,8 @@ interface OfSkill {
   /** Of all its files, as they were when it was proposed; null: there was none. */
   base: string | null;
   retire?: true;
+  /** The card said that it stays switched on with this text, by the setting that the owner has signed. */
+  staysOn?: true;
   /** What its cases have in common, for a no. */
   pattern?: Pattern;
 }
@@ -145,7 +156,8 @@ export class SkillProposals {
         });
       if (ask.baseDigest !== digestOf(before)) throw changed();
     }
-    const plan = planned(ask, { folder, key, before, space });
+    const switched = switchedNow(r, { scope, name, key }, before);
+    const plan = planned(ask, { folder, key, before, space, tainted: labels.untrusted, switched });
     const loop = loopRunOf(r, by.runId);
     if (loop !== null) requireNarrow(r, loop, ask, { plan, folder, bot, space, now: this.#o.clock.now() });
     const open = this.#o
@@ -206,6 +218,7 @@ export class SkillProposals {
     const skill: OfSkill = {
       ...{ folder, key, base: digestOrNone(before) },
       ...(isRetired ? { retire: true } : {}),
+      ...(plan.staysOn ? { staysOn: true } : {}),
       ...(ask.evidence === undefined ? {} : { pattern: patternOf(t, by, ask.evidence, this.#o.clock.now()) }),
     };
     const title = lineFromName(ask.name);
@@ -284,6 +297,7 @@ export class SkillProposals {
       throw new XinuError('invalid_argument', 'this proposal has no single text to change', {
         field: 'editedText',
       });
+    if (skill.staysOn === true) this.#staysOn(t, p, skill, o.editedText);
     if (skill.retire !== true) return null;
     const item = settingsOf(t).get(skill.key);
     switchSkillOff(t, {
@@ -294,6 +308,26 @@ export class SkillProposals {
       } as unknown as JsonObject & { enabled: false },
     });
     return {};
+  }
+
+  /**
+   * The setting holds for the new text too, in the transaction that writes it. Not where the owner has made it wider
+   * themselves on the card, or has changed the setting since.
+   */
+  #staysOn(t: Tx, p: Proposal, { folder, key }: OfSkill, edited: string | undefined): void {
+    const { files } = p.change as unknown as { files: HomeFile[] };
+    const view = this.#o.home().view(t);
+    const before = filesAt(view, folder);
+    const after = filesAt(
+      view,
+      folder,
+      files.map((f) => (edited === undefined ? f : { ...f, text: edited })),
+    );
+    const [was, now] = [before, after].map((x) => new TextDecoder().decode(x.get(SKILL_FILE)));
+    const settings = settingsOf(t);
+    if (!isSignedOn({ key, origin: 'bot', digest: digestOf(before) }, settings)) return;
+    if (isUsedMore(was ?? '', now ?? '')) return;
+    carrySetting(t, key, digestOf(after), this.#o.clock.now());
   }
 
   refused(t: Tx, p: Proposal): void {
@@ -312,6 +346,21 @@ export class SkillProposals {
       if (digestOrNone(filesAt(view, skill.folder)) !== skill.base) this.#o.proposals().lapse(t, p.id);
     }
   }
+}
+
+/** Whether a skill is used now. One that is not there yet is on, as a new one begins. */
+function switchedNow(
+  r: Reader,
+  { scope, name, key }: Pick<SkillProposal, 'scope' | 'name'> & { key: string },
+  files: SkillFiles,
+): Switched {
+  if (files.size === 0) return { isOn: true, isSigned: false };
+  const settings = settingsOf(r);
+  const now = {
+    ...listed(files, { origin: scope, source: scope, key: '', folder: name, trusted: true }),
+    key,
+  };
+  return { isOn: whyOff(now, settings) === null, isSigned: isSignedOn(now, settings) };
 }
 
 const UNTRIED =

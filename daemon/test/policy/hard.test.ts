@@ -17,11 +17,13 @@ const onApp = (bundleId: string, o: Partial<Call> = {}): Call => ({
   ...o,
 });
 const CALCULATOR = 'com.apple.calculator';
+/** What an order opens is in `hard-order.test.ts`. Here the model says that there is none. */
+const NOBODY_ORDERED = { readOwner: () => Promise.resolve('not' as const) };
 
 test('hard.own_apps', async (t) => {
   for (const machine of ['host', 'node_1'])
     await t.test(machine, async (t) => {
-      const p = await policyStart(t);
+      const p = await policyStart(t, NOBODY_ORDERED);
       const w = await p.atWork();
       p.grant({
         tool: 'computer',
@@ -52,7 +54,7 @@ test('hard.own_apps', async (t) => {
 });
 
 test('hard.blocks', async (t) => {
-  const { p, judge, w } = await table(t);
+  const { p, judge, w } = await table(t, NOBODY_ORDERED);
   const root = p.f.dir.root;
   const home = userInfo().homedir;
   // As Xinu Host starts the daemon: its own `HOME` lies in the data folder.
@@ -112,6 +114,11 @@ test('hard.blocks', async (t) => {
     ['sensitive_path', at(`file://${home}/.ssh/id`)],
     ['sensitive_path', at(`${home}/%2essh/id`)],
     ['sensitive_path', at('/work/project/.env.production')],
+    // The guard of the file tools goes by every folder on the way as well, and by the same letters.
+    ['sensitive_path', at('/work/project/.env/keys.txt')],
+    ['sensitive_path', at('/work/project/.ENV.d/deep/keys.txt')],
+    ['sensitive_path', run('cat project/.env/keys.txt')],
+    ['sensitive_path', at(`${home}/.\u017fsh/id`)],
     ['sensitive_path', run('cat $HOME/.ssh/id_ed25519')],
     ['sensitive_path', run(['cat', '~/.ssh/id_ed25519'])],
     ['sensitive_path', run(`cat "\${HOME}"/.ss\\h/id`)],
@@ -169,6 +176,19 @@ test('hard.blocks', async (t) => {
     }),
   ];
   for (const call of fine) assert.notEqual((await judge(call)).answer, 'block', JSON.stringify(call.target));
+  // What the guard of the file tools has judged is a name on the disk, and nothing in it is decoded.
+  const judged = (path: string, isGuarded: boolean) =>
+    judge(at(path), undefined, {}, { paths: [{ path, isGuarded }] });
+  for (const [path, isGuarded, rule] of [
+    ['/work/.ssh/%2e%2e/key.txt', true, 'sensitive_path'],
+    ['/work/.env/a\\..\\b', true, 'sensitive_path'],
+    ['/work/Library/LaunchAgents/%2e%2e/a.plist', true, 'launch_agent'],
+    ['/work/named/elsewhere.txt', true, 'sensitive_path'],
+    [`${root}/%2e%2e/xinu.db`, false, 'data_folder'],
+  ] as const)
+    assert.deepEqual(ruleIds(await judged(path, isGuarded)), [`hard.${rule}`], path);
+  for (const path of ['/work/%2essh/notes.txt', '/work/a .env b/notes.txt'])
+    assert.notEqual((await judged(path, false)).answer, 'block', path);
   // The run's own folder is its to use, and no way out of it.
   const own = `${root}/workspaces/${w.run.id}`;
   assert.equal((await judge(at(`${own}/a.txt`))).answer, 'allow');
@@ -176,7 +196,7 @@ test('hard.blocks', async (t) => {
 });
 
 test('hard.blocks: also where the system does not say whose account it is, as in the walls of a try-out', async (t) => {
-  const { p, judge } = await table(t);
+  const { p, judge } = await table(t, NOBODY_ORDERED);
   const home = userInfo().homedir;
   t.mock.method(os, 'userInfo', () => {
     throw new Error('no service answers');

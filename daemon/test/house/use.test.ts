@@ -87,7 +87,7 @@ test('house.use: "Undo" to a value that nobody has looked at says when it was he
     ['power', 'on', later],
     ['level', 40, later],
   ]);
-  assert.equal(await back(), 'Set back as last heard. Old lamp: 40%.');
+  assert.equal(await back(), 'Set back as last heard. “Old lamp”: 40%.');
 
   // One that tells by itself is so until it says something else, however long ago that was.
   await h.clock.advance(60 * 60_000);

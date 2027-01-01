@@ -158,6 +158,7 @@ export function coveredLines(p: SourceParts, e: Errand, page: KeptPage): PlanLin
   if (page.isPart === true && page.to.length + page.buttons.length > 0) return null;
   // Its one button is known, and adds nothing but what the sheet says of another one already.
   if (page.button === undefined && page.buttons.length > 0) return null;
+  if (page.button?.class === 'order') return null;
   const { sends } = page.button ?? {};
   if (sends !== undefined && !(saysValue(sends) && buttonsIn(record).some((b) => b.sends === sends)))
     return null;

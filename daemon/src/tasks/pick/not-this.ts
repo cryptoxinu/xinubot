@@ -1,3 +1,4 @@
+import { available, editedFiles } from './available.ts';
 import type { MessageBlock } from '@xinu/proto';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -5,7 +6,7 @@ import type { Tx } from '../../store/index.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { TaskJson } from '../schema/types.ts';
-import { filesOf, spaceOf, taskOf } from '../teach/files.ts';
+import { spaceOf, taskOf } from '../teach/files.ts';
 import { type Said, saidIn } from '../teach/said.ts';
 import { taughtOf } from '../teach/taught.ts';
 import { meant } from '../teach/words.ts';
@@ -70,13 +71,13 @@ export function keepNotFor(
   w: { bot: string; deviceId: string },
   of: { task: string; words: string },
 ): TaskJson | null {
-  const view = home.view(t);
+  const view = available(t, home);
   const task = taskOf(view, w.bot, of.task);
   if (task === null || of.words === '' || saysNotThis(of.words)) return null;
   const notFor = [...task.notFor.filter((x) => x !== of.words), of.words].slice(-LIMITS.notFor);
   home.commitIn(t, {
     ...{ verb: 'edit', actor: { kind: 'owner', deviceId: w.deviceId }, origin: 'owner' },
-    files: filesOf(w.bot, { ...task, notFor }, spaceOf(view, w.bot, task.name) ?? ''),
+    files: editedFiles(view, w.bot, { ...task, notFor }, spaceOf(view, w.bot, task.name) ?? ''),
   });
   return task;
 }

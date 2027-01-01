@@ -53,6 +53,7 @@ const APP_FILES = [
   // The scripts of the disk from which the bot's Mac installs its helper.
   'Contents/Resources/GuestKit/Install.command',
   'Contents/Resources/GuestKit/install.sh',
+  'Contents/Resources/GuestKit/xinu.guest.desk.plist',
   'Contents/Resources/GuestKit/xinu.guest.plist',
   // The page that the window "Print" fills in.
   'Contents/Resources/loss-export-retirement.md',
@@ -64,8 +65,8 @@ export const SIGNED_FILES = [
   'Contents/_CodeSignature/CodeResources',
   'Contents/embedded.provisionprofile',
 ];
-/** The licences of the runtime, the embedder and its model, as they are called in the app. */
-export const LICENCE_FILES = ['bekko.txt', 'llama.cpp.txt', 'node.txt'] as const;
+/** The licences of the runtime, the embedder, its model and the library of the link, as they are called in the app. */
+export const LICENCE_FILES = ['bekko.txt', 'iroh.txt', 'llama.cpp.txt', 'node.txt'] as const;
 
 /** Every file of the signed app, by what the build puts into it: `dist` names what `pnpm build --release` writes. */
 export const hostFiles = (dist: readonly string[]): string[] =>

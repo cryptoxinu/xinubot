@@ -38,6 +38,8 @@ public struct RoomsArrange: View {
   private let model: RoomsModel
   @State private var opened: String?
   @State private var newName = ""
+  /// The house elsewhere that a new scene is of. Nil: that of the server.
+  @State private var home: DeviceId?
   @State private var asks: HouseGroup?
   @Environment(\.dismiss) private var dismiss
 
@@ -125,6 +127,16 @@ public struct RoomsArrange: View {
       Text("Set the lights, plugs and blinds as you like them, and give that a name.")
         .font(Letters.second).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
+      if !model.houses.isEmpty {
+        Sentence {
+          Text("Save it for").font(Letters.message).foregroundStyle(Tint.ink)
+          InlinePill(model.houseName(chosen) ?? "Home", id: "scene.house") {
+            ForEach(model.houses, id: \.name) { house in
+              Button(house.name) { home = house.home }
+            }
+          }
+        }
+      }
       TextField("Name of the scene", text: $newName).font(Letters.message).entryLook()
         .onSubmit(saveScene).accessibilityIdentifier("scene.name")
       Pill("Save how it is now", .pale, id: "scene.save", action: saveScene)
@@ -132,8 +144,12 @@ public struct RoomsArrange: View {
     }
   }
 
+  /// One that is gone since is none that is saved for: then it is that of the server, as the page says.
+  private var chosen: DeviceId? { model.houses.first { $0.home == home }?.home }
+
   private func saveScene() {
-    Task { if await arranging.save(newName) { newName = "" } }
+    let house = chosen
+    Task { if await arranging.save(newName, in: house) { newName = "" } }
   }
 
   // MARK: One of them

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { goesOnAfter, looksAgain, sends, waitsForModel } from '../support/model-away.ts';
 import { accountId } from '../support/sign-in.ts';
 import { cards, fails, lines, main, says, twoModels } from '../support/two-models.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -10,6 +11,9 @@ const another = (id: string, label: string) => ({
   ...({ id, label, slug: 'fake', wire: 'anthropic', model: 'main', role: 'primary' } as const),
 });
 const spent = () => fails({ code: 'provider_quota' });
+const USED_UP = /used up\. This goes on by itself/;
+/** Longer than an empty account rests. */
+const HOUR_MS = 3_600_000;
 /** What a vendor says with an answer when the limit is nearly reached. */
 const NEARLY = {
   'anthropic-ratelimit-requests-limit': '100',
@@ -42,13 +46,15 @@ for (const [name, first, then] of [
   ['key 2 before key 1', TWO, ONE],
 ] as const)
   test(`one_limit: of keys that take turns none goes around the limit of the other, also a message later (${name})`, async (t) => {
-    const d = await two(t, [says('fake'), spent()]);
+    const d = await two(t, [says('fake'), spent(), says('fake')]);
     const id = await talkBalanced(d, [first, then]);
     d.server.headers = NEARLY;
     assert.equal(await d.ask(id, 'One'), 'succeeded');
     d.server.headers = {};
-    assert.equal(await d.ask(id, 'Two'), 'failed');
-    assert.equal(await d.ask(id, 'Three'), 'failed', 'the first key draws on the same limit');
+    const run = await sends(d, id, 'Two');
+    await waitsForModel(d, run, USED_UP);
+    await looksAgain(d, run, id, 'Three');
+    assert.equal(d.script.seen.length, 2, 'the first key draws on the same limit');
     assert.deepEqual([...new Set(asked(d))], [first, then].slice(0, asked(d).length));
     const { outcome, skipped } = await resolved(d, id);
     assert.equal(outcome, 'exhausted');
@@ -59,13 +65,14 @@ for (const [name, first, then] of [
         [first, 'limit'],
       ],
     );
+    await goesOnAfter(d, run, HOUR_MS);
     d.script.check();
   });
 
 test('one_limit: of three keys that take turns only the one with a limit of its own takes over', async (t) => {
   const d = await twoModels(
     t,
-    [says('fake'), spent(), says('fake'), says('fake'), spent()],
+    [says('fake'), spent(), says('fake'), says('fake'), spent(), says('fake')],
     [another('B', 'Key two'), another('C', 'Key three')],
   );
   nameLimits(d, { [ONE]: 'team', [TWO]: 'team', [THREE]: 'own' });
@@ -77,9 +84,12 @@ test('one_limit: of three keys that take turns only the one with a limit of its 
   assert.equal(await d.ask(id, 'Three'), 'succeeded');
   assert.equal((await resolved(d, id))['outcome'], 'ok');
   assert.deepEqual(((await resolved(d, id))['now'] as JsonObject)['profile'], THREE);
-  assert.equal(await d.ask(id, 'Four'), 'failed');
-  assert.equal(await d.ask(id, 'Five'), 'failed', 'two limits are reached, and key 1 draws on one of them');
+  const run = await sends(d, id, 'Four');
+  await waitsForModel(d, run, USED_UP);
+  await looksAgain(d, run, id, 'Five');
+  assert.equal(d.script.seen.length, 5, 'two limits are reached, and key 1 draws on one of them');
   assert.equal((await resolved(d, id))['outcome'], 'exhausted');
+  await goesOnAfter(d, run, HOUR_MS);
   d.script.check();
 });
 

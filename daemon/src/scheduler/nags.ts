@@ -2,7 +2,7 @@ import { quietUntil } from '../attention/quiet.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { Automation, AutomationId, TimeTrigger } from './automation.ts';
-import { nextFiring } from './missed.ts';
+import { endsAt, nextFiring } from './missed.ts';
 import { type Chain, type Nag, isExtra, nagIn, nagKey, nextNag } from './reminder-form.ts';
 import { type Occurrence, occurrencesWhere } from './rows.ts';
 
@@ -35,7 +35,7 @@ export function* nagsAfter(
   if (first === undefined) return;
   // The next one of the clock takes its place.
   const next = nextFiring(a.trigger as TimeTrigger, zone, first, isExtra(o.root) ? null : o.root);
-  const chain: Chain = { first, came, end: Math.min(next?.at ?? Infinity, a.expiresAt ?? Infinity) };
+  const chain: Chain = { first, came, end: Math.min(next?.at ?? Infinity, endsAt(a, zone) ?? Infinity) };
   const where = { zone, quiet: (at: number) => quietUntil(r, at) };
   let at = nextNag(nag, chain, o.after ?? came.at(-1) ?? first, where);
   for (let n = o.n + 1; at !== null; n++) {

@@ -1,3 +1,5 @@
+import type { TestContext } from 'node:test';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { Book } from '../../../daemon/test/support/fake-calendar/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
@@ -6,6 +8,7 @@ import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import type { WholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import { budgetOf } from './budgets.ts';
 
 /** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
@@ -24,7 +27,18 @@ export interface SentMail {
   files: string[];
 }
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
+export interface Meter {
+  bytes: number;
+  tokens: number;
+  input: number;
+  cachedRead: number;
+  cacheWrite: number;
+  output: number;
+  maxOutput: number;
+  role: 'writing' | 'primary' | 'background';
+}
 export interface Outcome {
+  requests?: Meter[];
   state: string;
   /** The code that the run ended with, if it has one. */
   reason?: string;
@@ -37,7 +51,13 @@ export interface Outcome {
   /** Actions with an effect outside. */
   effects: number;
   /** What waits for the yes of the owner before it is written anywhere. */
-  proposals: { kind: string; target: string; change: string }[];
+  proposals: { id?: string; kind: string; target: string; change: string; source?: string }[];
+  /** Recorded at the fixture, including repeated requests to the same destination. */
+  posts?: { to: string; body: string }[];
+  approvals?: number;
+  observed?: string[];
+  threadId?: string;
+  headings?: string[][];
   /** The provider of each request that carried a picture. */
   seenBy: string[];
   /** The addresses that were opened on a site, and those of them that gave a page. */
@@ -60,8 +80,10 @@ export interface Outcome {
   steps: number;
   /** The calls that were answered, each as `tool.operation`. */
   used: string[];
+  /** Every call that began, also one that failed or whose end nobody knows: it can have pressed something all the same. */
+  tried?: string[];
   /** What the tools gave the model in the run that is judged, each with `tool.operation`: no refusals and no errors. */
-  answers: { by: string; text: string }[];
+  answers: { by: string; text: string; delivered?: string }[];
   /** The rows of the table cards that this run showed. */
   tables: string[][][];
   costMicro: number;
@@ -85,7 +107,7 @@ export interface Outcome {
   mail?: { sent: SentMail[]; sends: { state: string; by: string | null }[] };
   /** Of a task with a tracker: its rows, each with what its newest change was from. */
   tracker?: {
-    rows: { data: JsonObject; evidence: string[] }[];
+    rows: { id?: string; rev?: number; data: JsonObject; evidence: string[] }[];
     /** It was looked at after the last change of it. */
     readBack: boolean;
   };
@@ -167,7 +189,19 @@ export interface Meaning {
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
+  waitingFor?: string;
+  work?: true;
+  forms?: true;
+  lent?: true;
+  /** Requests answered by local handlers without a model. */
+  playLocal?(t: TestContext, trace: Trace): Promise<Outcome>;
+  house?(root: string): DaemonModule;
+  respond?(d: WholeDaemon, trace: Trace | `nearly.${string}`): Promise<boolean>;
+  prepare?(d: WholeDaemon, t: TestContext): Promise<void>;
+  observe?(d: WholeDaemon, answers: Outcome['answers']): string[];
   asks: string;
+  /** Send the typed order from an open app. Only the scripted model uses this reading of it. */
+  readOrder?(words: string): Turn;
   /** Words of somebody else that the owner pasted behind their own. */
   pasted?: string;
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */

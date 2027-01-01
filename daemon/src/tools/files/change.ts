@@ -70,6 +70,7 @@ export async function planChange(
   ctx: ToolContext,
 ): Promise<Change> {
   const at = readable(p, args.path, ctx.runId);
+  if (at.unreached !== undefined) throw at.unreached;
   if (at.inWorkspace === 'files' || at.inWorkspace === 'tmp')
     throw new XinuError('invalid_argument', `${args.path} is a folder; name a file in it`);
   const now = await presentAt(at, p.host);

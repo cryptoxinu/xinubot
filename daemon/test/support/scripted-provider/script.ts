@@ -148,6 +148,8 @@ const digest = (s: string): string => createHash('sha256').update(s).digest('hex
 export class ScriptedProvider {
   readonly script: Script;
   readonly seen: Seen[] = [];
+  /** Also includes implicit judgement requests, which consume no scripted turn. */
+  readonly metered: { seen: Seen; usage: Required<UsageNumbers> }[] = [];
   readonly faults: string[] = [];
   /** What each answer said it used. */
   readonly used: Required<UsageNumbers>[] = [];
@@ -288,7 +290,10 @@ export class ScriptedProvider {
         const output = Math.ceil(written * (model.tokensPerByte ?? 0.25));
         const said =
           usage === 'omit' ? null : usage === 'auto' ? this.#count(seen, model, output) : full(usage);
-        if (said !== null) this.used.push(said);
+        if (said !== null) {
+          this.used.push(said);
+          this.metered.push({ seen, usage: said });
+        }
         beats.push({ type: 'end', reason: e.stop, usage: said });
       }
     }

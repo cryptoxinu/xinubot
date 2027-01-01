@@ -522,6 +522,11 @@ export function ownMacTool(p: OwnMacParts): Tool {
         nearest: 'The bot can write the code itself and try it out in that Mac.',
       },
     },
+    ready(op, ctx) {
+      return Promise.try(() => {
+        if (op !== 'stop' && p.isOpen()) p.work().before(ctx.space, ctx);
+      });
+    },
     run(op, given, ctx) {
       const a = given as Args;
       // A model can call by its name what nobody offers it.

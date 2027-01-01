@@ -279,6 +279,9 @@ export class MarkingRedactor implements Redactor {
     this.places.push(place);
     return { value: v, hits: [] };
   }
+  stopsInside(): boolean {
+    return false;
+  }
   keep(): () => void {
     return () => undefined;
   }

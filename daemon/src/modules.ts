@@ -20,6 +20,7 @@ import { engineModule } from './engine/module.ts';
 import { errandsModule } from './errands/module.ts';
 import { exportModule } from './export/module.ts';
 import { fileJobsModule } from './file-jobs/module.ts';
+import { meetingsModule } from './meetings/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { featuresModule } from './features/module.ts';
 import { findModule } from './find/module.ts';
@@ -30,6 +31,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { Phone } from './calls/line.ts';
 import { callStopsModule, callsModule } from './calls/module.ts';
 import { captureModule } from './capture/module.ts';
+import { type CheckoutOptions, checkoutModule } from './checkout/module.ts';
 import { GOOGLE_PICKED, cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import { codesModule } from './credentials/codes-module.ts';
@@ -56,6 +58,8 @@ import { hostModule } from './host/module.ts';
 import { installationModule } from './installation/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { lentModule } from './lent/module.ts';
+import { nodesModule } from './nodes/module.ts';
 import { houseRulesModule } from './house/rules/module.ts';
 import { HABITS_REFUSED } from './house/rules/refusal.ts';
 import { moneyModule } from './money/module.ts';
@@ -88,6 +92,7 @@ import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { type LookupOptions, lookupModule } from './tasks/lookup/module.ts';
 import { tasksModule } from './tasks/module.ts';
+import { routinesModule } from './tasks/routine/module.ts';
 import { taskRulesModule } from './tasks/rules/module.ts';
 import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
@@ -147,10 +152,16 @@ export const modules = (o: {
   lookup?: Pick<LookupOptions, 'sites'>;
   /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
   forms?: boolean;
+  /** Only a test gives it: whether a further Mac may help, in the place of the switch in `nodes/open.ts`. */
+  helpers?: boolean;
+  /** Only a test gives it: whether a bot may work in one, in the place of the switch in `lent/open.ts`. */
+  lent?: boolean;
   /** Only a test gives it: whether bots answer a conversation by themselves, in the place of `answering/open.ts`. */
   answers?: boolean;
   /** For tests: whether a bot may use what is in the vault. Else it is as `VAULT_USE` says. */
   vaultUse?: boolean;
+  /** Only a test gives it: a shop that is played, in the place of the switch in `checkout/switch.ts`. */
+  checkout?: CheckoutOptions;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
   /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
@@ -169,6 +180,8 @@ export const modules = (o: {
   ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: the same for a copy of the person's that comes back (R-725). */
+  freeForCopy?: () => Promise<number>;
   /** Only a test gives it: the program of a try-out, and what is free for one. */
   tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free' | 'reserve'>;
   /** Only a test gives it: where other programs of this Mac call. */
@@ -185,7 +198,13 @@ export const modules = (o: {
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
     // Whose computer this is, before any part begins that would do too much on one of another person (L70).
-    { module: installationModule(o), whenPaused: true },
+    {
+      module: installationModule({
+        ...o,
+        ...(o.freeForCopy === undefined ? {} : { free: o.freeForCopy }),
+      }),
+      whenPaused: true,
+    },
     // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
     ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },
@@ -203,6 +222,18 @@ export const modules = (o: {
     { module: taskRulesModule() },
     { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
     { module: coreShellModule({ folder: o.dir.root }) },
+    // The further Macs of the owner (L30), before the house, which one of them can be in.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: nodesModule({
+              ...(o.helpers === undefined ? {} : { isOpen: o.helpers }),
+              ...(o.lent === undefined ? {} : { isLent: o.lent }),
+            }),
+            whenPaused: true as const,
+          },
+        ]
+      : []),
     // A switch on the wall and its tile stay in step while the bots are paused.
     ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: skillsModule({ folder: o.dir.root }) },
@@ -210,6 +241,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
     // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
     ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
+    // What the owner's Mac writes down of a meeting, and the notes of it (W8).
+    ...(o.waits === undefined ? [{ module: meetingsModule() }] : []),
     // Letters, reports and contracts in versions, each value with its source (L51a), on the makers above.
     ...(o.waits === undefined ? [{ module: composeModule({ folder: o.dir.root }) }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
@@ -232,6 +265,8 @@ export const modules = (o: {
           { module: tasksModule() },
         ]
       : []),
+    // The same tasks at a time or on a watch (L89c).
+    ...(o.waits === undefined ? [{ module: routinesModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // What is said in films, podcasts and recordings (W37). Beside the pages it needs the files, and the recogniser of this Mac.
     ...(o.waits === undefined ? [{ module: transcriptsModule({ folder: o.dir.root }) }] : []),
@@ -253,6 +288,8 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
+          // Paying at a shop with a card of the owner's (L83).
+          { module: checkoutModule(o.checkout), whenPaused: true as const },
         ]
       : []),
     // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
@@ -276,6 +313,10 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: outboundModule() }] : []),
     // The bots' computers: who has one, and its picture for the owner (L54). They are looked at and given back in a pause too.
     ...(o.waits === undefined ? [{ module: computersModule(), whenPaused: true as const }] : []),
+    // A further Mac of the owner's that is lent to a bot for one work (R-730). What was lent ends also while paused.
+    ...(o.waits === undefined
+      ? [{ module: lentModule(o.lent === undefined ? {} : { isOpen: o.lent }), whenPaused: true as const }]
+      : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined

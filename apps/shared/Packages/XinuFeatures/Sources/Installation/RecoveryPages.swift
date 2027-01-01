@@ -107,7 +107,7 @@ struct RecoveryPage: View {
         .app, state: .needs, title: Text("A key that only you have"),
         line: Text(
           verbatim:
-            "It opens your backups, and it lets you back in if you lose this \(Compat.deviceWord). Neither \(host) nor anybody else can make it again. Have paper and a pen ready."
+            "It opens your backups, and it lets you back in if you lose this \(Compat.deviceWord). Neither \(host) nor anybody else can make it again. Have paper and a pen ready. If you have a copy from before, bring that back first: it comes with the key that you have."
         ))
     case .shown:
       if let key = model.key {

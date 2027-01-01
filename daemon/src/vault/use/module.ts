@@ -11,6 +11,7 @@ import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
 import { registerFacts, registerHelperGated } from '../../policy/index.ts';
 import { insideQuotes } from '../../policy/outside-name.ts';
+import { Registry } from '../../registry.ts';
 import type { Tx } from '../../store/index.ts';
 import type {} from '../../tools/shell/module.ts';
 import { SIGN_IN_TOOL } from '../../tools/sign-in/sign-in-tool.ts';
@@ -23,7 +24,8 @@ import { HeldValues } from './held.ts';
 import { useOf } from './items.ts';
 import { type Offered, Offers } from './offers.ts';
 import { loginFor } from './plan.ts';
-import type {} from './port.ts';
+import type { WantedBy } from './port.ts';
+import { Reads } from './read-now.ts';
 import { endLeftUses, usesSince } from './rows.ts';
 import { type UseParts, VaultSignIn } from './sign-in.ts';
 import { VAULT_USE } from './switch.ts';
@@ -43,9 +45,11 @@ export interface VaultUseOptions {
   ca?: string;
 }
 
+const others = new Registry<string, WantedBy>('tool that uses the vault');
 type Used = Pick<Action, 'tool' | 'target'>;
 const useIn = ({ tool, target }: Used): VaultUseTarget | null =>
-  (tool === SIGN_IN_TOOL || tool === VAULT_TOOL) && typeof target['item'] === 'string'
+  (tool === SIGN_IN_TOOL || tool === VAULT_TOOL || others.get(tool) !== undefined) &&
+  typeof target['item'] === 'string'
     ? (target as unknown as VaultUseTarget)
     : null;
 
@@ -58,13 +62,14 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
   return {
     name: 'vault_use',
     core: false,
-    requires: ['audit', 'policy', 'toolRegistry'],
-    wants: ['signInBrowser', 'guardedDialer', 'commands', 'addressRecord'],
+    requires: ['audit', 'policy', 'spaceContext', 'toolRegistry', 'vaultFiles', 'blobs', 'redactor'],
+    wants: ['signInBrowser', 'guardedDialer', 'commands', 'addressRecord', 'documentWork'],
     wire(h) {
       begun = h.clock.now();
       const helper = () => h.optional('helper');
       const offers = new Offers({ clock: () => h.clock, helper });
       const values = (held = new HeldValues({ clock: h.clock, log: h.log, store: () => h.store, helper }));
+      const reads = new Reads(() => h.port('redactor'));
       const made = (): VaultSignIn => (signIn ??= signInOn(h, { offers, held: values }, o.fill));
 
       const giver = (): Giver =>
@@ -86,6 +91,10 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
             ...{ store: () => h.store, http, giver, commands: () => h.optional('commands') },
             commandsReady: () => h.need('core-shell'),
             addresses: () => h.port('addressRecord'),
+            contextOf: (runId) => h.port('spaceContext').of(runId),
+            documents: { work: () => h.port('documentWork'), keeps: () => h.port('vaultFiles') },
+            blobs: () => h.port('blobs'),
+            reads,
             // Without Xinu Host there is no vault.
             isOpen,
           }),
@@ -93,6 +102,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       });
       registerFacts(VAULT_TOOL, '*', []);
       registerHelperGated(VAULT_TOOL, 'use', null);
+      registerHelperGated(VAULT_TOOL, 'read', null);
 
       registerSignInTier({
         tier: 1,
@@ -102,20 +112,27 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
       });
 
       h.provide('vaultUse', {
+        isOpen,
+        uses(tool, by) {
+          others.add(tool, by);
+        },
+        giver,
         isUse: (a) => useIn(a) !== null,
         async beforeCard(actionId) {
           const a = h.store.readTx((r) => readAction(r, actionId));
           const target = useIn(a);
           if (target === null) return;
-          const login = h.store.readTx((r) => wanted(r, h, a, target));
+          const login = h.store.readTx((r) => (others.get(a.tool) ?? wantedIn(h))(r, a, target));
           if (!isOpen() || login === null)
-            throw new XinuError('conflict', 'this login may not be used now: ask once more');
+            throw new XinuError('conflict', 'this may not be used now: ask once more');
           await offers.make(a, login);
         },
         shown: (r, a) => (useIn(a) === null ? null : offers.shown(r, a.id)),
         allowed(a, wrap) {
           if (useIn(a) !== null) offers.take(a.id, wrap);
         },
+        fill: (text, by) => reads.fill(text, by),
+        isRead: (thread) => reads.isRead(thread),
         holds: values.holds,
         scrub(run, content) {
           dropPictures(h, content);
@@ -125,6 +142,7 @@ export function vaultUseModule(o: VaultUseOptions = {}): DaemonModule {
 
       onWorkOver((t, root) => {
         values.over(t, root);
+        reads.over(t, root);
       });
     },
     work(h) {
@@ -158,19 +176,22 @@ const isThere = (h: Host): boolean => (h.optional('hostStatus')?.health() ?? nul
 function isClosed(h: Host, account: string, { id, space }: Pick<Run, 'id' | 'space'>): boolean {
   const { sites } = h.port('signInBrowser');
   try {
-    return sites.isConfirmed(sites.need(account, { runId: id, space, signingIn: true }));
+    return sites.need(account, { runId: id, space, signingIn: true }).isSignedIn;
   } catch (e) {
     if (e instanceof XinuError) return true;
     throw e;
   }
 }
 
+const wantedIn =
+  (h: Host): WantedBy =>
+  (r, a, target) =>
+    wanted(r, h, a, target);
 /** What the action uses, as it is now. */
 function wanted(r: Reader, h: Host, a: Action, target: VaultUseTarget): Offered | null {
   if (a.tool === VAULT_TOOL) {
     const run = readRun(r, a.runId);
-    const [field = ''] = target.fields;
-    const use = useOf(r, run, { item: target.item, field, place: target.place });
+    const use = useOf(r, run, { item: target.item, fields: target.fields, place: target.place });
     return use?.version === target.version ? use : null;
   }
   const site = target.place.kind === 'site' ? target.place.origin : '';

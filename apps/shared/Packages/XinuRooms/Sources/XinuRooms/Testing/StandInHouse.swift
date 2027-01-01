@@ -18,6 +18,8 @@
       [(group: HouseGroupId, setting: HouseSetting)] = []
     @ObservationIgnored public private(set) var arranged: [(id: String, body: JSONObject)] = []
     @ObservationIgnored public private(set) var saved: [String] = []
+    /// The house of each of them. Nil: that of the server.
+    @ObservationIgnored public private(set) var savedIn: [DeviceId?] = []
     /// So a change of a room, a scene or a group fails.
     @ObservationIgnored public var arrangeFails: HouseError?
     @ObservationIgnored public private(set) var codes: [String?] = []
@@ -117,6 +119,27 @@
           HouseActOutcome(part: part, result: try ending!.get(), at: SampleHouse.evening + 500)
         ])
     }
+    /// The networks that were called home, and those that are none. `signs` as above.
+    @ObservationIgnored public private(set) var homes: [HouseNetwork] = []
+    @ObservationIgnored public private(set) var noHomes: [HouseNetwork] = []
+    /// So a word on the network is not taken.
+    @ObservationIgnored public var homeFails: HouseError?
+    public func isHome(_ network: HouseNetwork, reason: String) async throws {
+      guard signs == true else { throw WorkspaceError.notSigned }
+      if let homeFails { throw homeFails }
+      homes.append(network)
+      (view.place, view.network, view.homeMark) = (.here, nil, network.mark)
+    }
+    public func forgetHome(_ mark: String) async throws {
+      guard view.homeMark == mark, var network = homes.last else { throw HouseError.notSent }
+      network.asks = .no
+      (view.place, view.network, view.homeMark) = (.away, network, nil)
+    }
+    public func isNoHome(_ network: HouseNetwork) async throws {
+      if let homeFails { throw homeFails }
+      noHomes.append(network)
+      view.network?.asks = .no
+    }
     public func check(_ part: PartId) async throws -> HouseReadAnswer {
       HouseReadAnswer(part: try checked.get(), asOf: checkedAt)
     }
@@ -135,8 +158,9 @@
           HouseActOutcome(part: $0, result: result, at: SampleHouse.evening + 500)
         })
     }
-    public func saveScene(_ name: String) async throws -> HouseSceneAnswer {
+    public func saveScene(_ name: String, in home: DeviceId?) async throws -> HouseSceneAnswer {
       saved.append(name)
+      savedIn.append(home)
       if let arrangeFails { throw arrangeFails }
       let group = HouseGroup(
         id: "grp_\(SampleHouse.ulid(900 + saved.count))", name: name, kind: .scene, members: [])
@@ -160,12 +184,18 @@
       if let arrangeFails { throw arrangeFails }
       view.groups.removeAll { $0.id == group }
     }
-    public func findDevices() async throws -> Millis { view.asOf + 30_000 }
+    /// The houses in which somebody looked, and into which something was added.
+    public private(set) var places: [DeviceId?] = []
+    public func findDevices(in home: DeviceId?) async throws -> Millis {
+      places.append(home)
+      return view.asOf + 30_000
+    }
     public func pair(
-      candidate: String?, code: String?, as op: UUID
+      candidate: String?, code: String?, as op: UUID, in home: DeviceId?
     ) async throws -> HousePairAnswer {
       codes.append(code)
       pairs.append(op)
+      places.append(home)
       if !pairFails.isEmpty { throw pairFails.removeFirst() }
       return pairing
     }

@@ -14,23 +14,35 @@ private let password = "Heron#Mast 77/b"
 private let seed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 private let shop = VaultPlace.site(.init(origin: "https://shop.example"))
 private let payload = "Sign in"
+private let cardNumber = "4242424242424242"
 
 /// A kept login, and what the daemon sends for one use of it.
 private struct Uses {
   let b: OwnerBench
   let envelope: VaultEnvelope
+  /// What the owner reads beside the button.
+  var words = payload
 
-  init() async throws {
-    b = try OwnerBench()
+  /// `isCard`: a card of the owner's instead of a login. Its number is one that no bank gives out.
+  init(
+    in host: (state: StateBox, clock: TestClock)? = nil, isCard: Bool = false, hasFile: Bool = false
+  ) async throws {
+    b = try OwnerBench(in: host)
     try await b.setUp(b.sign(b.setupBody()))
     func field(_ name: String, _ secret: Bool, _ value: String) -> JSONValue {
       .object(["name": .string(name), "secret": .bool(secret), "value": .string(value)])
     }
+    var fields =
+      isCard
+      ? [
+        field("number", true, cardNumber), field("code", true, "737"),
+        field("pin", true, "4711"), field("expiry", false, "2031-04"),
+      ]
+      : [field("user", false, "sam"), field("password", true, password), field("seed", true, seed)]
+    if hasFile { fields.append(field("file", true, "made up")) }
     let one: JSONObject = [
-      "item": .string(b.item), "kind": .string("login"), "title": .string("Shop"),
-      "fields": .array([
-        field("user", false, "sam"), field("password", true, password), field("seed", true, seed),
-      ]),
+      "item": .string(b.item), "kind": .string(isCard ? "card" : "login"),
+      "title": .string("Shop"), "fields": .array(fields),
     ]
     let answer = try await b.sealer.handle(
       .vaultSeal,
@@ -43,12 +55,13 @@ private struct Uses {
 
   func content(
     _ place: VaultPlace = shop, fields: [String] = ["user", "password"], bot: String = "sage",
-    tool: (String, String) = ("sign_in", "sign_in")
+    tool: (String, String) = ("sign_in", "sign_in"), payment: Payment? = nil
   ) throws -> ActionContent {
-    let use = VaultUseTarget(item: b.item, version: 1, fields: fields, place: place)
+    let use = VaultUseTarget(
+      item: b.item, version: 1, fields: fields, place: place, payment: payment)
     return ActionContent(
       tool: tool.0, operation: tool.1, bot: bot, space: "personal", machine: "host",
-      binding: 1, target: try jsonValue(use).fields, payloadSha256: sha256Hex(payload))
+      binding: 1, target: try jsonValue(use).fields, payloadSha256: sha256Hex(words))
   }
 
   func offer(_ content: ActionContent) async throws -> VaultOffer {
@@ -75,7 +88,7 @@ private struct Uses {
     hostWrap: VaultWrap? = nil, origin: VaultReleaseParams.Origin = .owner, root: String = "sage"
   ) -> VaultReleaseParams {
     .init(
-      content: content, payload: Data(payload.utf8).base64EncodedString(), envelope: envelope,
+      content: content, payload: Data(words.utf8).base64EncodedString(), envelope: envelope,
       run: "run_1", origin: origin, root: root, authority: authority, wrap: wrap, hostWrap: hostWrap
     )
   }
@@ -158,7 +171,8 @@ private struct Uses {
     let vault = ("vault", "use")
     let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
     let command = VaultPlace.command(.init(prefix: ["gpg", "--import"]))
-    for place in [service, command] {
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    for place in [service, command, person] {
       let uses = try await Uses()
       let good = try await uses.allowed(
         uses.content(place, fields: ["password"], tool: vault))
@@ -167,13 +181,72 @@ private struct Uses {
       #expect(await lateCode { try await uses.release(wrong) } == .policyBlocked)
     }
     let open = VaultPlace.service(.init(origin: "http://api.example", field: "x-key"))
-    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let nobody = VaultPlace.person(.init(account: "acc_1", handle: ""))
     let nothing = VaultPlace.command(.init(prefix: []))
-    for place in [open, person, nothing, shop] {
+    for place in [open, nobody, nothing, shop] {
       let uses = try await Uses()
       let params = try await uses.allowed(uses.content(place, fields: ["password"], tool: vault))
       #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
     }
+  }
+
+  /// R-728: into a file with the tool of the vault, and to a model with the act that reads aloud and with no other.
+  @Test func aDocumentAndAModelGetItFromTheirActAlone() async throws {
+    let (use, read) = (("vault", "use"), ("vault", "read"))
+    let document = VaultPlace.document(.init(name: "form.pdf"))
+    let reader = VaultPlace.reader(.init(provider: "made-up", name: "Made Up AI"))
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let cases: [(VaultPlace, (String, String), Bool)] = [
+      (document, use, true), (reader, read, true),
+      (document, read, false), (reader, use, false), (person, read, false),
+      (.document(.init(name: "")), use, false),
+      (.reader(.init(provider: "", name: "x")), read, false),
+    ]
+    for (place, tool, opens) in cases {
+      let uses = try await Uses()
+      let params = try await uses.allowed(uses.content(place, fields: ["password"], tool: tool))
+      if opens {
+        #expect(try await uses.release(params) == ["password": password])
+      } else {
+        #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+      }
+    }
+  }
+
+  /// The key of a file goes to a person, alone. Nothing else ever gets it.
+  @Test func aFileGoesToAPersonAlone() async throws {
+    let tool = ("vault", "use")
+    let person = VaultPlace.person(.init(account: "acc_1", handle: "kim@example.com"))
+    let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
+    let document = VaultPlace.document(.init(name: "form.pdf"))
+    let good = try await Uses(hasFile: true)
+    let params = try await good.allowed(good.content(person, fields: ["file"], tool: tool))
+    #expect(try await good.release(params) == ["file": "made up"])
+    for (place, fields) in [
+      (person, ["file", "password"]), (service, ["file"]), (document, ["file"]),
+    ] {
+      let uses = try await Uses(hasFile: true)
+      let params = try await uses.allowed(uses.content(place, fields: fields, tool: tool))
+      #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+    }
+  }
+
+  /// "Always" for a model is for its provider, whatever the owner calls it by now.
+  @Test func alwaysForAModelIsForItsProvider() async throws {
+    let read = ("vault", "read")
+    let uses = try await Uses()
+    let place = { (provider: String, name: String) in
+      VaultPlace.reader(.init(provider: provider, name: name))
+    }
+    let wrap = try await uses.always(
+      .init(places: [place("made-up", "Made Up AI")], everyBot: false, bots: ["sage"]))
+    let renamed = uses.params(
+      try uses.content(place("made-up", "Mine"), fields: ["password"], tool: read), hostWrap: wrap)
+    #expect(try await uses.release(renamed) == ["password": password])
+    let other = uses.params(
+      try uses.content(place("other", "Made Up AI"), fields: ["password"], tool: read),
+      hostWrap: wrap)
+    #expect(await lateCode { try await uses.release(other) } == .needsApproval)
   }
 
   /// "Always" is for the very header and the very words.
@@ -247,6 +320,93 @@ private struct Uses {
     }
     _ = try await uses.b.choose(.ask, scope)
     #expect(await lateCode { try await uses.release(good) } == .needsApproval)
+  }
+}
+
+/// L83: a card pays by the one tool that pays, for the sum that was signed.
+@Suite("card.only_here") struct VaultCardTests {
+  private let fields = ["code", "expiry", "number"]
+  private let mug = Payment(intent: "cart-1", total: 1840, currency: "EUR")
+  private let buy = ("buy", "checkout")
+
+  @Test func aYesPaysOnceAtItsShop() async throws {
+    let uses = try await Uses(isCard: true)
+    let params = try await uses.allowed(uses.content(fields: fields, tool: buy, payment: mug))
+    #expect(
+      try await uses.release(params) == [
+        "number": cardNumber, "code": "737", "expiry": "2031-04",
+      ])
+    #expect(await lateCode { try await uses.release(params) } != nil)
+    // As a page writes it, it is found too.
+    let shown = try await uses.scrub(["Paid with 4242 4242 4242 4242, ending 4242."])
+    #expect(shown.texts == ["Paid with [vault: Shop], ending 4242."])
+  }
+
+  @Test func anotherSumIsNotTheOneThatWasAllowed() async throws {
+    let uses = try await Uses(isCard: true)
+    var params = try await uses.allowed(uses.content(fields: fields, tool: buy, payment: mug))
+    let more = Payment(intent: "cart-1", total: 18400, currency: "EUR")
+    params.content = try uses.content(fields: fields, tool: buy, payment: more)
+    #expect(await lateCode { try await uses.release(params) } == .approvalMismatch)
+  }
+
+  /// No other tool gets a card, the one that pays gets nothing else, and nobody gets the PIN.
+  @Test func nothingElseOpensIt() async throws {
+    let service = VaultPlace.service(.init(origin: "https://api.example", field: "x-key"))
+    for (place, tool, payment) in [
+      (shop, ("sign_in", "sign_in"), nil), (shop, ("sign_in", "sign_in"), mug), (shop, buy, nil),
+      (service, ("vault", "use"), nil), (service, ("vault", "use"), mug), (service, buy, mug),
+      (shop, ("buy", "find"), mug),
+    ] as [(VaultPlace, (String, String), Payment?)] {
+      let uses = try await Uses(isCard: true)
+      let params = try await uses.allowed(
+        uses.content(place, fields: ["number"], tool: tool, payment: payment))
+      #expect(await lateCode { try await uses.release(params) } == .policyBlocked)
+    }
+    let login = try await Uses()
+    let params = try await login.allowed(
+      login.content(fields: ["password"], tool: buy, payment: mug))
+    #expect(await lateCode { try await login.release(params) } == .policyBlocked)
+    let uses = try await Uses(isCard: true)
+    let pin = try await uses.allowed(
+      uses.content(fields: ["number", "pin"], tool: buy, payment: mug))
+    #expect(await lateCode { try await uses.release(pin) } == .invalidArgument)
+  }
+
+  @Test func alwaysPaysWithinWhatWasSignedAlone() async throws {
+    let uses = try await Uses(isCard: true)
+    let limit = CardLimit(
+      perPurchase: 2000, perMonth: 6000, currency: "EUR", shops: ["https://shop.example"])
+    let wrap = try await uses.always(
+      .init(places: [shop], everyBot: true, bots: [], limit: limit))
+    func params(_ payment: Payment, at place: VaultPlace = shop) throws -> VaultReleaseParams {
+      uses.params(
+        try uses.content(place, fields: fields, tool: buy, payment: payment), hostWrap: wrap)
+    }
+    #expect(try await uses.release(params(mug))["number"] == cardNumber)
+    for payment in [
+      Payment(intent: "cart-2", total: 2001, currency: "EUR"),
+      Payment(intent: "cart-2", total: 1840, currency: "USD"),
+      Payment(intent: "cart-2", total: 1840, currency: "EUR", once: true),
+    ] {
+      #expect(await lateCode { try await uses.release(params(payment)) } == .needsApproval)
+    }
+    let other = VaultPlace.site(.init(origin: "https://other.example"))
+    #expect(await lateCode { try await uses.release(params(mug, at: other)) } == .needsApproval)
+  }
+
+  /// The owner signs "any amount" in the app, for the shops that stand there.
+  @Test func anyAmountIsAnyAmountAtItsShop() async throws {
+    let uses = try await Uses(isCard: true)
+    let wrap = try await uses.always(
+      .init(places: [shop], everyBot: true, bots: [], limit: .init(currency: "USD")))
+    let other = VaultPlace.site(.init(origin: "https://other.example"))
+    for (place, opens) in [(shop, true), (other, false)] {
+      let params = uses.params(
+        try uses.content(place, fields: fields, tool: buy, payment: mug), hostWrap: wrap)
+      let code = await lateCode { try await uses.release(params) }
+      #expect(code == (opens ? nil : .needsApproval))
+    }
   }
 }
 
@@ -335,5 +495,80 @@ private struct Uses {
     for text in ["", "short", "otpauth://hotp/Shop?secret=\(seed)", "not base 32!!"] {
       #expect(OneTimeCode(text) == nil)
     }
+  }
+}
+
+/// L82b: a text with a kept secret in it. The value goes from the vault into the text, and the answer holds nothing of it.
+@Suite("sink.text", .timeLimit(.minutes(1))) struct VaultTextTests {
+  private let w: TextWorld
+  private let desk: TextDesk
+  private var uses: Uses
+  private let standIn = "[vault: Shop, sam]"
+  private let toSam = VaultPlace.person(.init(account: "acc_1", handle: sam))
+
+  init() async throws {
+    w = try TextWorld()
+    w.texts.chat(samChat, [sam])
+    w.texts.chat("group-1", [sam, kim], group: true)
+    w.texts.chat("any;-;\(kim)", [kim])
+    uses = try await Uses(in: (w.host.state, w.host.clock))
+    uses.words = "To: Sam (\(sam))\nFrom: Messages\n\nIt is \(standIn), as you asked."
+    desk = TextDesk(
+      state: w.host.state, store: w.store, proof: w.proof, mac: w.host.mac, vault: uses.b.sealer)
+  }
+  private var sent: [String] { w.app.taken.withLock { $0.map(\.text) } }
+
+  private func give(
+    _ use: VaultReleaseParams, chat: String = samChat, id: String = "act_1", standIn: String? = nil
+  ) async throws -> Receipt {
+    let p = TextGiveParams(use: use, id: id, chat: chat, standIn: standIn ?? self.standIn)
+    return try fromJSON(Receipt.self, await desk.handle(.appleMessagesGive, jsonValue(p)))
+  }
+  private func content(_ place: VaultPlace? = nil) throws -> ActionContent {
+    try uses.content(place ?? toSam, fields: ["password"], tool: ("vault", "use"))
+  }
+
+  @Test func theValueStandsInTheOneTextThatWasAllowed() async throws {
+    let use = try await uses.allowed(content())
+    let receipt = try await give(use)
+    #expect(sent == ["It is \(password), as you asked."])
+    let readBack = try await w.became("act_1")
+    #expect(readBack.state == .sent)
+    #expect(readBack.receipt?.ref["messageId"] == receipt.ref["messageId"])
+    #expect(receipt.level == .readBack)
+    #expect(!String(decoding: try JSONEncoder().encode(receipt), as: UTF8.self).contains(password))
+    // The same yes opens nothing a second time.
+    #expect(await lateCode { try await give(use) } == .conflict)
+    #expect(await lateCode { try await give(use, id: "act_2") } == .approvalMismatch)
+    #expect(sent.count == 1)
+    // It is looked for in what the run reads next.
+    #expect(try await uses.scrub(["he wrote \(password)"]).found == 1)
+  }
+
+  @Test func nobodyElseGetsItAndNoOtherWordsDo() async throws {
+    let use = try await uses.allowed(content())
+    #expect(await lateCode { try await give(use, chat: "any;-;\(kim)") } == .approvalMismatch)
+    #expect(await lateCode { try await give(use, chat: "group-1") } == .approvalMismatch)
+    #expect(await lateCode { try await give(use, chat: "nowhere") } == .notFound)
+    #expect(await lateCode { try await give(use, standIn: "It") } == .invalidArgument)
+    #expect(await lateCode { try await give(use, standIn: "[vault: Other]") } == .invalidArgument)
+    w.host.mac.lock()
+    #expect(await lateCode { try await give(use) } == .hostLocked)
+    w.host.mac.lock(false)
+    #expect(sent.isEmpty)
+    // None of these used the yes up.
+    _ = try await give(use)
+    #expect(sent.count == 1)
+  }
+
+  @Test func alwaysIsForThisPersonAlone() async throws {
+    let wrap = try await uses.always(.init(places: [toSam], everyBot: false, bots: ["sage"]))
+    _ = try await give(uses.params(content(), hostWrap: wrap))
+    #expect(sent.count == 1)
+    let toKim = VaultPlace.person(.init(account: "acc_1", handle: kim))
+    let other = uses.params(try content(toKim), hostWrap: wrap)
+    #expect(
+      await lateCode { try await give(other, chat: "any;-;\(kim)", id: "act_2") } == .needsApproval)
+    #expect(sent.count == 1)
   }
 }
