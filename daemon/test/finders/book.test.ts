@@ -5,6 +5,7 @@ import { weigh } from '../../src/finders/worth.ts';
 import { levelOf } from '../../src/gateway/push/gate.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { cardRecord } from '../../src/store/index.ts';
+import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, NINE } from '../support/scheduler-lab.ts';
 import { BILL, type FindLab, findLab } from './support/lab.ts';
 
@@ -250,13 +251,22 @@ test('finds.perhaps: a promise that may be kept already says so and is not heard
   assert.ok(!isHeard(x, 'find'));
 });
 
+/**
+ * So long at once, as when the Mac slept: every job runs once, late. `pass` lives each minute of it, and for a hundred
+ * days those are 144,000, which took a busy machine longer than a test may take.
+ */
+async function sleeps(x: FindLab, ms: number): Promise<void> {
+  await x.lab.b.clock.jump(ms);
+  await rest();
+}
+
 test('finds.not_right_for_good: after a year it still does not come again, and nothing that was written is kept', async (t) => {
   const x = await findLab(t);
   const { b } = x.lab;
   const f = x.offer({ quote: 'Please pay.' });
   x.sweep();
   b.tx((t2) => x.finds.act(t2, f.id, { state: 'not_right' }, byOwner(b.phone.deviceId)));
-  await x.lab.pass(100 * DAY, 25 * DAY);
+  await sleeps(x, 100 * DAY);
   x.sweep();
   const [kept] = x.all();
   assert.deepEqual([kept?.title, kept?.why, kept?.quote, kept?.from], ['', '', null, []]);
@@ -312,7 +322,7 @@ test('finds.sender: after the mail is forgotten only its sender is remembered, u
     const f = x.offer({ key, fields, quote: 'Your private invoice', accountId: 'acc_1' });
     b.tx((tx) => x.finds.act(tx, f.id, { state: 'yes', act: 'done' }, byOwner(b.phone.deviceId)));
   }
-  await x.lab.pass(100 * DAY, 25 * DAY);
+  await sleeps(x, 100 * DAY);
   x.sweep();
   const now = b.clock.now();
   const next = x.offer({ kind: 'renewal', key: 'another', fields, clock: now, endsAt: now + DAY });
