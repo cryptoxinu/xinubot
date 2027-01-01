@@ -1,6 +1,7 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { orderRun, runsOfOrder } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
+import { FOR_ONE_ELSE } from '../engine/unheard.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
 import { holdsHealth, ofHealthRun } from '../tools/labels.ts';
@@ -39,7 +40,8 @@ function cut(text: string, most: number): string {
 
 /**
  * What was said in one run, as one piece that recall finds: the owner's words and the last of the bot's. It is made once,
- * by code, and not from a thread that has read text from outside. The answer is the id of the new row.
+ * by code, and not from a thread that has read text from outside, nor of words that were for one model alone which never
+ * answered them (R-736). The answer is the id of the new row.
  */
 export function keepRound(
   t: Tx,
@@ -62,8 +64,9 @@ export function keepRound(
   if (holdsHealth(ofHealthRun(t, o.runId))) return null;
   const messages = t
     .prepare(
-      `SELECT id, role, blocks, created_at FROM messages
-       WHERE (run_id = ?1 OR (role = 'owner' AND run_id = ${orderRun('?1')})) AND id NOT IN (${HIDDEN}) ORDER BY n`,
+      `SELECT m.id, m.role, m.blocks, m.created_at FROM messages m
+       WHERE (m.run_id = ?1 OR (m.role = 'owner' AND m.run_id = ${orderRun('?1')})) AND m.id NOT IN (${HIDDEN})
+         AND NOT ${FOR_ONE_ELSE} ORDER BY m.n`,
     )
     .all([o.runId])
     .map((m) => ({

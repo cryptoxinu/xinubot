@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import { keepNamed } from '../../src/engine/unheard.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
@@ -578,4 +579,53 @@ test('capture.on_cards: what was answered on a card is read beside the message, 
   s.onCards = null;
   await s.say(s.chat(), words);
   assert.doesNotMatch(s.requests.at(-1) ?? '', /card_answers/);
+});
+
+const TOLD = 'Ilse Brandt is a lawyer now';
+/** A model has answered this run. */
+const isAnswered = (s: CaptureLab, runId: string): void =>
+  s.store.tx((tx) => {
+    const now = s.clock.now();
+    tx.prepare(
+      `INSERT INTO steps (id, run_id, n, kind, labels, status, started_at, ended_at, created_at, session_id)
+       VALUES (?, ?, 1, 'model', ?, 'done', ?, ?, ?, 'ses_one')`,
+    ).run([s.newId('stp'), runId, JSON.stringify(NO_LABELS), now, now, now]);
+  });
+/** Each way in which memory comes to read what the owner said, one after the other. */
+async function readsAll(s: CaptureLab, chat: string, runId: string): Promise<void> {
+  await s.capture.run(runId);
+  await s.capture.waiting(chat, runId);
+  await s.capture.redo();
+  s.clock.set(20 * 60_000);
+  for (const id of s.capture.unfinished()) await s.capture.session(id);
+}
+
+for (const [way, marks] of [
+  ['by its words', (s, { messageId }) => void s.named.add(messageId)],
+  [
+    'by its run alone, as when the name leads nowhere by now',
+    (s, { messageId, runId }) => s.store.tx((tx) => keepNamed(tx, runId, [messageId])),
+  ],
+] satisfies [string, (s: CaptureLab, m: { messageId: string; runId: string }) => void][])
+  test(`capture.named: what was for one model alone is given to no other before that one has answered, known ${way}`, async (t) => {
+    const s = captureLab(t);
+    s.writer = finds(item({ subject: 'Ilse Brandt', predicate: 'role', value: 'a lawyer' }));
+    const chat = s.chat();
+    const m = s.sent(chat, TOLD);
+    marks(s, m);
+    await readsAll(s, chat, m.runId);
+    assert.deepEqual([s.requests, s.judgments, s.overs, s.facts()], [[], [], [], []]);
+    // It was for that one, which has it by now, so the words are like any other.
+    isAnswered(s, m.runId);
+    await s.capture.run(m.runId);
+    assert.equal(s.requests.length, 1);
+    assert.match(s.requests.join(), /Ilse Brandt is a lawyer now/);
+    assert.deepEqual(inForce(s), ['Ilse Brandt | role | a lawyer']);
+  });
+
+test('capture.named: without a name what a run never answered is read all the same', async (t) => {
+  const s = captureLab(t);
+  const m = s.sent(s.chat(), TOLD);
+  await s.capture.run(m.runId);
+  assert.match(s.requests.join(), /Ilse Brandt is a lawyer now/);
 });

@@ -220,10 +220,15 @@ export class Resolver {
   }
   /** Whether the owner said of this message who is to answer it, so that it is for nobody who is at work already. */
   isForOne(r: Reader, messageId: string, space: string): boolean {
-    return (
-      this.#o.places.ofMessages(r, [messageId], 'talk') !== null ||
-      this.#named(r, space, { own: ownVoiceOf(r, messageId), hasPicture: false }) !== null
-    );
+    return this.#isTapped(r, messageId) || this.isNamed(r, messageId, space);
+  }
+  /** The same of a name in the words alone. What was chosen with a tap counts more, and may have others behind it. */
+  isNamed(r: Reader, messageId: string, space: string): boolean {
+    const about = { own: ownVoiceOf(r, messageId), hasPicture: false };
+    return !this.#isTapped(r, messageId) && this.#named(r, space, about) !== null;
+  }
+  #isTapped(r: Reader, messageId: string): boolean {
+    return this.#o.places.ofMessages(r, [messageId], 'talk') !== null;
   }
 
   resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy } = {}): Resolved {

@@ -1,4 +1,5 @@
 import { isClosedSpace } from '../../engine/registry.ts';
+import { isUnanswered } from '../../engine/unheard.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -99,6 +100,8 @@ export interface CaptureParts {
   note: (t: Tx, fact: Fact, pages: string[], deviceId: string) => void;
   /** The reason why no model reads, for the health of the module; null when one does. */
   unread: (why: string | null) => void;
+  /** Whether the owner named in this message who is to answer it (R-736). */
+  isNamed?: (r: Reader, messageId: string, space: string) => boolean;
 }
 
 export interface ByHand {
@@ -232,7 +235,8 @@ export class Capture {
 
   /**
    * What nobody has read, in one part for each day on which it was said, as "tomorrow" hangs on it. In a closed space
-   * something may stand that the owner had removed: all of it waits there until the space is open.
+   * something may stand that the owner had removed: all of it waits there until the space is open. What is for one model
+   * alone waits for its answer, also while no run has taken it.
    */
   #unreadOf(where: string, args: string[], runId = ''): { group: Group; messages: Message[] }[] {
     const { store, ledger } = this.#p;
@@ -240,10 +244,15 @@ export class Capture {
       const rows = r
         .prepare(`${UNREAD} AND ${where} ORDER BY m.n`)
         .all(args)
-        .filter((m) => !isClosedSpace(String(m['space'])));
+        .filter((m) => !isClosedSpace(String(m['space'])) && !this.#isForOneElse(r, m));
       const days = Map.groupBy(rows, (m) => ledger.dayOf(r, Number(m['created_at'])));
       return [...days.values()].flatMap((of) => groupOf(r, of, runId) ?? []);
     });
+  }
+
+  #isForOneElse(r: Reader, m: Record<string, unknown>): boolean {
+    const id = String(m['id']);
+    return this.#p.isNamed?.(r, id, String(m['space'])) === true && isUnanswered(r, id);
   }
 
   async #read(where: string, args: string[], runId = ''): Promise<Result[]> {

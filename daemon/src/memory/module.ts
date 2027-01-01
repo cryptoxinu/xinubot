@@ -271,6 +271,7 @@ function build(h: Host, o: MemoryOptions) {
           forgetSoon();
         },
         note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
+        isNamed: (r, messageId, space) => h.optional('modelChoice')?.isNamed(r, messageId, space) === true,
         unread: (why) =>
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
       }),

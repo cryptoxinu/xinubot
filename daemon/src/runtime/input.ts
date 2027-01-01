@@ -2,6 +2,7 @@ import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
 import { DECLINED, orderRun, takesUp } from '../engine/again.ts';
 import { Strangers } from '../engine/in-question.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
+import { FOR_ONE_ELSE, unheardOf } from '../engine/unheard.ts';
 import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, findRun } from '../engine/rows.ts';
@@ -577,7 +578,8 @@ function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
  * not come back, and neither does what was refused with it: that run has read all up to its `input_seq`, so nothing
  * before it is looked at again. `since`: the event with which the run began that last looked here; what a guest of the
  * talk has said after it, no request of that run has brought. What the owner asked beside the work comes with its answer.
- * `isForOther`: a message that says itself who is to answer it goes to nobody else when that one could not (R-736).
+ * `isForOther`: a message that says itself who is to answer it goes to nobody else when that one could not (R-736), also
+ * when that one is not there any more. `mine`: those that the run answers itself.
  */
 export function leftOver(
   r: Reader,
@@ -586,6 +588,7 @@ export function leftOver(
     after: number;
     since: number;
     isForOther: (m: { id: string; runId: string }) => boolean;
+    mine: readonly string[];
   },
 ): Part[] {
   const from = refusedTo(r, o.threadId);
@@ -599,13 +602,15 @@ export function leftOver(
     )
     .all([o.threadId, Math.max(o.after, from), Math.max(o.since, from)]);
   const found: Part[][] = [];
+  const others = rows.map((m) => String(m['id'])).filter((id) => !o.mine.includes(id));
+  const forOneElse = unheardOf(r, others);
   for (const row of rows) {
     if (row['role'] === 'peer') {
       found.push(guestParts(r, row));
       continue;
     }
     const [state, reason] = [row['state'], row['state_reason']];
-    if (row['stops'] === 1) continue;
+    if (row['stops'] === 1 || forOneElse.has(String(row['id']))) continue;
     if (row['handled_by'] === null && o.isForOther({ id: String(row['id']), runId: String(row['run_id']) }))
       continue;
     const parts = ownersParts(row);
@@ -696,7 +701,8 @@ export const ROWS = 200;
 /**
  * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
  * may have. It leaves out what `leftOver` leaves out, what no model has read, and what a bot said after a word of a device
- * that was never the owner's. `forked`: for a talk that goes on from this one at `upTo`. Nothing after that comes along, nor what
+ * that was never the owner's; and what was for one model alone that never answered it (R-736), but for `mine`, the messages
+ * that the run answers which reads this. `forked`: for a talk that goes on from this one at `upTo`. Nothing after that comes along, nor what
  * the owner has had forgotten since; what a run was asked by a program does, as the answer says nothing without it. `isUpTo`: nor what a
  * bot has said after `upTo`.
  */
@@ -710,6 +716,7 @@ export function entriesFromRows(
     since?: Since;
     forked?: { most: number };
     isUpTo?: true;
+    mine?: readonly string[];
     /** Who reads it. Without a name it is the bot of this thread. */
     bot?: string;
   },
@@ -721,7 +728,8 @@ export function entriesFromRows(
   return r
     .prepare(
       `SELECT ${SAID_HEALTH('m')} AS of_health, m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by,
-         r.thread_id <> m.thread_id AS by_guest
+         r.thread_id <> m.thread_id AS by_guest,
+         iif(m.id IN (SELECT value FROM json_each(r.named)), m.id, NULL) AS named
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot' AND NOT ?8)
          AND (m.created_at >= ?4 OR (?5 AND ifnull(r.ended_at >= ?4, 1)))
@@ -732,11 +740,13 @@ export function entriesFromRows(
          AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
            SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.status = 'done'
              AND s.started_at >= m.created_at))
+         AND (m.id IN (SELECT value FROM json_each(?9)) OR NOT ${FOR_ONE_ELSE})
        ORDER BY e.seq DESC LIMIT ?7`,
     )
     .all([
       ...[o.threadId, o.after, o.upTo, o.since?.at ?? 0, o.since?.wholeRuns === true ? 1 : 0],
       ...[o.forked === undefined ? 0 : 1, o.forked?.most ?? ROWS, o.isUpTo === true ? 1 : 0],
+      JSON.stringify(o.mine ?? []),
     ])
     .reverse()
     .flatMap((m): Entry[] => {
@@ -766,6 +776,7 @@ export function entriesFromRows(
           ...{ role: isBot ? 'assistant' : 'user', parts },
           ...{ at: Number(m['created_at']), run: String(m['run_id']) },
           ...(wasStopped({ state: m['state'], reason: m['state_reason'] }) ? { stopped: true } : {}),
+          ...(typeof m['named'] === 'string' ? { named: m['named'] } : {}),
         },
       ];
     });

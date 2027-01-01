@@ -1,6 +1,7 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
+import { keepNamed, unheardOf } from '../engine/unheard.ts';
 import { isBelow } from '../engine/links.ts';
 import { PLAN_BUSY, PLAN_QUOTA, quotaRetry } from '../engine/plan-busy.ts';
 import { findRun, isOwnersTurn } from '../engine/rows.ts';
@@ -34,12 +35,23 @@ import {
 import type { LabelStore } from '../tools/types.ts';
 import { besideOf } from './beside.ts';
 import type { Checkpoints } from './checkpoint.ts';
-import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
+import { type Contexts, type Tail, hasExpired, isGone, withoutOthers } from './context.ts';
 import { DECLINED, isTurnedDown, turnedDown } from './declined.ts';
-import { type Entry, type Part, UNKNOWN, has, labelsOf, noted, textPart, userEntry } from './history.ts';
+import {
+  type Entry,
+  type Part,
+  UNKNOWN,
+  askedFirst,
+  has,
+  labelsOf,
+  noted,
+  textPart,
+  userEntry,
+} from './history.ts';
 import {
   type Unread,
   againNote,
+  askedIn,
   entriesFromRows,
   heardStranger,
   leftForLater,
@@ -110,6 +122,17 @@ export interface WorkerParts extends OpeningParts {
   wouldWaitForPlan?: (run: Run) => boolean;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
+  /** Why these models may not do this part of the work of a bot that is kept to one agent. Null: nothing is in the way. */
+  astray?: (run: Run, refs: readonly ModelRef[]) => string | null;
+}
+/** What a conversation is loaded for. */
+interface Loading {
+  /** The firing of an automation, which begins anew. */
+  work: AutomationWork | null;
+  /** The messages that the run answers. */
+  mine: readonly string[];
+  /** The model that is asked first. */
+  first?: ModelRef;
 }
 /** One model of a plan, and the program that runs it. */
 export interface PlanWay {
@@ -166,11 +189,11 @@ export class Worker implements RunWorker {
     screen?.end();
     const { checkpoints, labels, sessions } = this.#p;
     const { run } = ctx;
-    const { session, history } = await this.#talk(ctx, null);
-    const input = history
-      .filter((e) => e.run === run.id && e.role === 'user' && !has(e, 'result'))
-      .slice(0, 1);
-    const volatile = await this.#volatile(run, input);
+    const { session, history } = await this.#talk(ctx, { work: null, mine: [] });
+    const asked = askedFirst(
+      history.filter((e) => e.run === run.id && e.role === 'user' && !has(e, 'result')),
+    );
+    const volatile = await this.#volatile(run, asked === undefined ? [] : [asked]);
     const at = {
       ...{ ctx, legs, session, history, volatile },
       answered: (a: WhoAnswered) =>
@@ -190,21 +213,30 @@ export class Worker implements RunWorker {
   }
 
   /** The session in force with its conversation, or one made anew when a purge has taken a part of that. */
-  async #talk(
-    ctx: RunContext,
-    work: AutomationWork | null,
-    first?: ModelRef,
-  ): Promise<{ session: Session; history: Entry[] }> {
+  async #talk(ctx: RunContext, o: Loading): Promise<{ session: Session; history: Entry[] }> {
     const { contexts } = this.#p;
     const { id } = ctx.run;
-    const session = await this.#session(ctx, work, first);
+    const session = await this.#session(ctx, o);
     try {
-      return this.#marked(ctx, { session, history: await contexts.load(session, id) });
+      return this.#marked(ctx, { session, history: await contexts.load(session, id, o.mine) });
     } catch (e) {
       if (!isGone(e)) throw e;
-      const next = await this.#open(ctx, 'purge', hasExpired(e) ? session : null);
-      return this.#marked(ctx, { session: next, history: await contexts.load(next, id) });
+      const next = await this.#open(ctx, 'purge', { before: hasExpired(e) ? session : null, mine: o.mine });
+      return this.#marked(ctx, { session: next, history: await contexts.load(next, id, o.mine) });
     }
+  }
+
+  /** Whether one of these was for one model alone when the run took it, and the name leads nowhere by now. */
+  #hasLostNamed(run: Run, ids: readonly string[]): boolean {
+    const isForOne = this.#forOne(run);
+    return this.#p.store().readTx((r) => [...unheardOf(r, ids)].some((id) => !isForOne(r, id)));
+  }
+  /** The messages that a run answers now, and of an order that it takes up again those of the run that had it first. */
+  #mineOf(run: Run, { answers }: Picked): string[] {
+    const ids = answers?.ids ?? [];
+    if (!takesUp(run)) return ids;
+    const asked = this.#p.store().readTx((r) => askedIn(r, run.rootId));
+    return [...ids, ...asked.map((m) => m.id)];
   }
 
   /** The thread lets go of this label with each message of the owner's, and has it again when its talk still holds a number. */
@@ -236,12 +268,17 @@ export class Worker implements RunWorker {
       talk.isNamed === true
         ? { chain: [], wanted: [] }
         : await pickModels('vision', { ...scopeOf(run), isNext });
+    // Written down before anything can go wrong, as nobody else reads those words when that one never answers (R-736).
+    const named = talk.isNamed === true ? (talk.answers?.ids ?? []) : [];
+    if (named.length > 0) ctx.commit((t) => keepNamed(t, run.id, named));
     // What waits for a run of its own stays unread, also when this one ends before it has asked anybody.
     const waiting = this.#leftBy(run, talk.answers);
     if (waiting.length > 0) ctx.commit((t) => ctx.leaveInputs(t, waiting));
     // The bot is kept to an agent that cannot be had: the owner is told, and nobody else is asked (R-736).
     if (talk.chain.length === 0 && talk.why !== undefined)
       throw new XinuError('provider_not_allowed', talk.why, { bot: run.bot });
+    if (talk.isNamed !== true && this.#hasLostNamed(run, talk.answers?.ids ?? []))
+      throw new XinuError('provider_not_allowed', NAMED_IS_GONE, { bot: run.bot });
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
       .citations?.()
@@ -249,7 +286,13 @@ export class Worker implements RunWorker {
       .catch((e: unknown) => log().error('runtime.citations', e));
 
     const work = this.#p.store().readTx((r) => (run.parentId === undefined ? automationWork(r, run) : null));
-    let { session, history } = await this.#talk(ctx, work, talk.chain[0]);
+    const mine = this.#mineOf(run, talk);
+    const [first] = talk.chain;
+    let { session, history } = await this.#talk(ctx, {
+      work,
+      mine,
+      ...(first === undefined ? {} : { first }),
+    });
     if (ctx.resumed?.by === 'crash' && !again) screen?.repair(await contexts.said(run.id));
 
     // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
@@ -279,10 +322,14 @@ export class Worker implements RunWorker {
     };
     try {
       const shared = { session, vision, isNext, tail, progress, setReader };
-      const wayOf = (): PlanWay | null =>
-        run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain, isNext) ?? null) : null;
+      const wayOf = (): PlanWay | null => {
+        const way = run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain, isNext) ?? null) : null;
+        // It is chosen anew, and nobody else is asked than the one that was named.
+        const isOther = talk.isNamed === true && way !== null && !talk.chain.some((r) => isSame(r, way.ref));
+        return isOther ? null : way;
+      };
       const reload = (): Promise<Entry[]> =>
-        contexts.load(session, run.id).catch((e: unknown) => {
+        contexts.load(session, run.id, mine).catch((e: unknown) => {
           log().error('runtime.fallback_reload', e);
           return history;
         });
@@ -303,20 +350,20 @@ export class Worker implements RunWorker {
           return Promise.resolve({ fellBack: turnedDown([asked]) });
         return this.#driveLane(ctx, screen, on, { ...shared, ...o, talk, way, fallback: on === 'runtime' });
       };
-      let first = await drive(lane, { history, begins: tail?.runId === run.id });
+      let driven = await drive(lane, { history, begins: tail?.runId === run.id });
       // One plan has reached its limit, and the owner's next model is one of another vendor's plan: that one is asked in
       // the same way. Each plan has one try, so this ends. After an order was turned down it is up to the native lane.
-      for (const tried = new Set<string>(); 'fellBack' in first && way !== null;) {
+      for (const tried = new Set<string>(); 'fellBack' in driven && way !== null;) {
         tried.add(signInOf(way.ref));
         // Nor is one asked when the talk holds a number from Apple Health.
-        const isOver = isTurnedDown(first.fellBack) || this.#holdsHealth(run);
+        const isOver = isTurnedDown(driven.fellBack) || this.#holdsHealth(run);
         const next = isOver ? null : wayOf();
         if (next === null || tried.has(signInOf(next.ref))) break;
-        log().info('runtime.fell_back_to_plan', { run: run.id, reason: first.fellBack.message });
+        log().info('runtime.fell_back_to_plan', { run: run.id, reason: driven.fellBack.message });
         way = next;
-        first = await drive('runtime', { history: await reload(), begins: await isStored() });
+        driven = await drive('runtime', { history: await reload(), begins: await isStored() });
       }
-      if (!('fellBack' in first)) return first;
+      if (!('fellBack' in driven)) return driven;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
       // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. A step of the plan lane
@@ -326,7 +373,7 @@ export class Worker implements RunWorker {
       log().info('runtime.fell_back_to_native', {
         run: run.id,
         from: run.lane,
-        reason: first.fellBack.message,
+        reason: driven.fellBack.message,
       });
       const fell = await this.#driveLane(ctx, screen, 'native', {
         ...shared,
@@ -336,10 +383,10 @@ export class Worker implements RunWorker {
         begins: await isStored(),
         fallback: false,
         // After an order was turned down the native lane says itself how it ends, as it knows by whom.
-        ...(isTurnedDown(first.fellBack) ? {} : { fellBackFrom: first.fellBack }),
+        ...(isTurnedDown(driven.fellBack) ? {} : { fellBackFrom: driven.fellBack }),
       });
       // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
-      return 'fellBack' in fell ? this.#ended(ctx, screen, first.fellBack) : fell;
+      return 'fellBack' in fell ? this.#ended(ctx, screen, driven.fellBack) : fell;
     } finally {
       progress.stop();
     }
@@ -384,6 +431,7 @@ export class Worker implements RunWorker {
     const reader = new Inbox(this.#p, ctx, runtime, {
       ...{ tail: o.tail, from: o.session.fromSeq },
       ...{ laterOf: this.#laterThan(run, o.talk.answers), isForOne: this.#forOne(run) },
+      ...{ mine: this.#mineOf(run, o.talk), isNamed: o.talk.isNamed === true },
     });
     o.setReader(() => reader.look());
     /** Whether anything of an earlier turn or of this one has reached the owner, or any tool ran. */
@@ -404,6 +452,10 @@ export class Worker implements RunWorker {
         // A purge can have taken them from a run at work, and its rules hold to its end.
         const there = begun && o.history.some((e) => e.run === run.id && has(e, 'volatile'));
         const volatile = there ? [] : await this.#volatile(run, input);
+        // The last look before anything leaves: whom the plans gave can be another one than whom the run was given, and
+        // either of the two bots can have changed since (R-736).
+        const astray = this.#p.astray?.(run, chain) ?? null;
+        if (astray !== null) throw new XinuError('provider_not_allowed', astray, { bot: run.bot });
         const turn = runtime.send({
           ...{ runId: run.id, volatile, input, attended: run.attended, run: ctx },
           look: () => reader.look(),
@@ -721,28 +773,29 @@ export class Worker implements RunWorker {
 
   // -- Which session
 
-  async #session(ctx: RunContext, work: AutomationWork | null, first?: ModelRef): Promise<Session> {
-    if (work !== null && !this.#hasBegun(ctx.run)) return this.#open(ctx, 'reset', null, work);
+  async #session(ctx: RunContext, { work, mine, first }: Loading): Promise<Session> {
+    const anew = { before: null, mine };
+    if (work !== null && !this.#hasBegun(ctx.run)) return this.#open(ctx, 'reset', { ...anew, work });
     let current: Session | null;
     try {
       current = await this.#p.sessions.current(ctx.run.threadId);
     } catch (e) {
       if (!isGone(e)) throw e;
-      return this.#open(ctx, 'purge', null);
+      return this.#open(ctx, 'purge', anew);
     }
-    if (current === null) return this.#open(ctx, 'new', null);
+    if (current === null) return this.#open(ctx, 'new', anew);
     // A handoff can arrive in a thread with a prefix built for other work.
     if (current.prefix.tools.length > 0 && this.#p.store().readTx((r) => automationForbidsTools(r, ctx.run)))
-      return this.#open(ctx, 'reset', null);
+      return this.#open(ctx, 'reset', anew);
     // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
     const { id } = current;
-    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, id))) return this.#open(ctx, 'purge', null);
+    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, id))) return this.#open(ctx, 'purge', anew);
     // Nor may another model than one of this host read on in it once a number from Apple Health stands there (R-642).
     if (first !== undefined && !this.#mayRead(first, ctx.run))
       if (this.#p.store().readTx((r) => holdsEarlierHealth(r, ctx.run, id)))
-        return this.#open(ctx, 'purge', null);
+        return this.#open(ctx, 'purge', anew);
     return this.#isOfBefore(current) || this.#needsFreshPrefix(ctx.run, current)
-      ? this.#open(ctx, 'idle', current)
+      ? this.#open(ctx, 'idle', { before: current, mine })
       : current;
   }
 
@@ -792,13 +845,16 @@ export class Worker implements RunWorker {
   async #open(
     ctx: RunContext,
     reason: SessionReason,
-    before: Session | null,
-    work: AutomationWork | null = null,
+    {
+      before,
+      mine,
+      work = null,
+    }: { before: Session | null; mine: readonly string[]; work?: AutomationWork | null },
   ): Promise<Session> {
     const { sessions, labels } = this.#p;
     const { id: runId, threadId, bot, space } = ctx.run;
     // The blobs of the old one can go at any time before the new one stands.
-    const old = reason === 'new' || work !== null ? null : await this.#before(ctx.run, before);
+    const old = reason === 'new' || work !== null ? null : await this.#before(ctx.run, before, mine);
     const { prefix, labels: fixed } = await sessions.build(bot, space, ctx.run);
     const opening =
       old === null
@@ -828,12 +884,13 @@ export class Worker implements RunWorker {
   async #before(
     { id, threadId }: Run,
     session: Session | null,
+    mine: readonly string[],
   ): Promise<{ entries: Entry[]; earlier: Opening | null; about: Labels; gone?: SessionReason }> {
     const { contexts, labels, sessions, store } = this.#p;
     let old: Session | null = null;
     if (session !== null)
       try {
-        const entries = await contexts.load(session, id);
+        const entries = await contexts.load(session, id, mine);
         return { entries, earlier: session.opening, about: NONE };
       } catch (e) {
         if (!isGone(e)) throw e;
@@ -849,10 +906,13 @@ export class Worker implements RunWorker {
     const rows = store().readTx((r) => [
       // What the first session of a talk that goes on from another one had begun with.
       ...(old === null && after === 0 ? (entriesBefore(r, threadId) ?? []) : []),
-      ...entriesFromRows(r, { threadId, after, upTo, about, ...since }),
+      ...entriesFromRows(r, { threadId, after, upTo, about, mine, ...since }),
     ]);
     if (old === null) return { entries: rows, earlier: null, about, gone: 'purge' };
-    const kept = (old.opening?.entries ?? []).filter((e) => !holdsHealth(labelsOf([e])));
+    const begun = old.opening?.entries ?? [];
+    const kept = store()
+      .readTx((r) => withoutOthers(r, begun, mine))
+      .filter((e) => !holdsHealth(labelsOf([e])));
     const entries = [...kept, ...rows];
     const isWhole = kept.length === (old.opening?.entries.length ?? 0);
     return { entries, earlier: isWhole ? old.opening : null, about, gone: 'idle' };
@@ -942,6 +1002,8 @@ const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
     'This could not be finished, because the disk of the Mac that Xinu Bot runs on is nearly full. Make some room there, then ask again.',
 };
 
+const NAMED_IS_GONE =
+  'The model that you asked for by its name is not there any more. Nobody else was asked. Send it again without the name, or name another.';
 const WAITS_NOW = 'No model can be reached now.';
 const WAITS: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
   provider_quota: 'The credit at the provider is used up.',
@@ -962,6 +1024,9 @@ class Inbox {
   readonly #old: { tail: Tail | null; from: number };
   readonly #laterOf: LaterOf;
   readonly #isForOne: ForOne;
+  readonly #mine: readonly string[];
+  /** Those are for the model that it was given for them, and for nobody else. */
+  readonly #isNamed: boolean;
   /** What the runtime has and nobody has marked yet. */
   #given = new Set<string>();
   /** The next step is the first of the run. */
@@ -971,16 +1036,25 @@ class Inbox {
     p: Pick<WorkerParts, 'store' | 'labels'>,
     ctx: RunContext,
     runtime: AgentRuntime,
-    { laterOf, isForOne, ...old }: { tail: Tail | null; from: number; laterOf: LaterOf; isForOne: ForOne },
+    o: {
+      tail: Tail | null;
+      from: number;
+      laterOf: LaterOf;
+      isForOne: ForOne;
+      mine: readonly string[];
+      isNamed: boolean;
+    },
   ) {
     this.#p = p;
     this.#ctx = ctx;
     this.#run = ctx.run;
     this.#by = ctx.resumed?.by;
     this.#runtime = runtime;
-    this.#old = old;
-    this.#laterOf = laterOf;
-    this.#isForOne = isForOne;
+    this.#old = { tail: o.tail, from: o.from };
+    this.#laterOf = o.laterOf;
+    this.#isForOne = o.isForOne;
+    this.#mine = o.mine;
+    this.#isNamed = o.isNamed;
   }
 
   /** What is for this run. `later`: the messages that are not. */
@@ -999,7 +1073,7 @@ class Inbox {
     return !this.#ctx.signal.aborted && this.#p.store().readTx((r) => this.#unread(r)).length > 0;
   }
 
-  /** What stands at the start of a turn, as one message. */
+  /** What stands at the start of a turn, as one message. What is for one model alone is one of its own, and says so. */
   next(begun: boolean): Entry[] {
     const { found, first } = this.#p.store().readTx((r) => ({
       found: this.#unread(r),
@@ -1007,8 +1081,13 @@ class Inbox {
     }));
     this.#given = new Set(found.map((u) => u.id));
     this.#begins = !begun;
-    const parts = [...first, ...found.flatMap((u) => u.parts)];
-    return parts.length === 0 ? [] : [userEntry(...parts)];
+    const asked = found.flatMap((u) => u.parts);
+    const named = this.#isNamed ? this.#mine[0] : undefined;
+    const mark = named === undefined ? {} : { named };
+    const entries = found.some((u) => u.id === named)
+      ? [userEntry(...first), { ...userEntry(...asked), ...mark }]
+      : [{ ...userEntry(...first, ...asked), ...mark }];
+    return entries.filter((e) => e.parts.length > 0);
   }
   /** What a run begins with: what was stopped before it, words of the owner that were left over, its task or its order. */
   #first(r: Pick<Tx, 'prepare'>): Part[] {
@@ -1022,6 +1101,7 @@ class Inbox {
       ...leftOver(r, {
         ...{ threadId, after, since: Math.max(from, workedFrom(r, threadId, tail?.runId)) },
         isForOther: ({ id, runId }) => !own.includes(runId) && this.#isForOne(r, id),
+        mine: this.#mine,
       }),
       ...(this.#run.source === 'owner' ? [] : taskOf(r, this.#run)),
       ...(takesUp(this.#run) ? [againNote()] : []),

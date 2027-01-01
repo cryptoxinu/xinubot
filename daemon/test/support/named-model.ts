@@ -23,7 +23,14 @@ export function choosesMain(h: Pick<Host, 'provide'>, isNamed: () => boolean): v
     };
   };
   h.provide('modelChoice', {
-    ...{ resolve, mayAsk: () => true, isKept: () => false, isForOne: () => false, chosenAt: () => 0 },
+    ...{
+      resolve,
+      mayAsk: () => true,
+      isKept: () => false,
+      isForOne: () => false,
+      isNamed: () => false,
+      chosenAt: () => 0,
+    },
     ...{ answered: () => undefined, turnedDown: () => undefined, nameOf: (ref: ModelRef) => ref.model },
     answeredBy: ({ ref }: { ref: ModelRef }) => ({ ...refOf(ref), name: ref.model }),
   } as unknown as ModelChoice);

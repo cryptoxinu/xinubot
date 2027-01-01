@@ -15,6 +15,7 @@ import { type CompactionParts, afterNotes, cutPoint, flushTurn } from './compact
 import {
   type Entry,
   type Part,
+  askedFirst,
   bare,
   callsOf,
   has,
@@ -354,7 +355,7 @@ export class Checkpoints {
     const isOfOrder = (e: Entry): boolean => e.run === run.id || (takesUp(run) && e.run === run.rootId);
     const isInput = (e: Entry): boolean => isOfOrder(e) && e.role === 'user' && !has(e, 'result');
     const old = history.slice(0, cut);
-    const input = old.find(isInput);
+    const input = askedFirst(old.filter(isInput));
     const kept = [...(input === undefined ? [] : [input]), ...history.slice(cut)];
     const at = kept.findIndex(isInput);
     const begins = kept.flatMap((e, i) => (i === at ? withVolatile([e], volatile) : [e]));

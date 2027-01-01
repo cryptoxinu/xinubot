@@ -1,5 +1,6 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { Strangers } from '../../engine/in-question.ts';
+import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
 import { masked } from '../secrets.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { Tx } from '../../store/index.ts';
@@ -21,11 +22,14 @@ export interface Message extends Said {
  * device is, and never when it is not (R-541).
  */
 const WAITS = 'EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)';
-/** Messages by the marks of `memory_due`, which go first: what is not due is not looked at. */
+/**
+ * Messages by the marks of `memory_due`, which go first: what is not due is not looked at. One that was for one model alone
+ * waits until that one has answered it, and is read by nobody when it never does (R-736).
+ */
 const DUE = `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, t.space, t.labels FROM memory_due d
   CROSS JOIN messages m ON m.id = d.message_id JOIN threads t ON t.id = m.thread_id
   WHERE t.private_to IS NULL AND m.id NOT IN (${HIDDEN})
-    AND NOT ${WAITS}`;
+    AND NOT ${WAITS} AND NOT ${FOR_ONE_ELSE}`;
 const hasRow = (message: string, which: string): string =>
   `EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = ${message} AND ${which})`;
 /** A row that a reading has made, or one that is over. */

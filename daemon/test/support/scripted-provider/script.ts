@@ -81,6 +81,10 @@ export const nothingToKeep = (seen: Seen): Turn | undefined =>
     ? { events: [{ text: '{"items":[]}' }, { stop: 'end' }] }
     : undefined;
 
+/** All that one request gave to a model: tools, system text and the talk. */
+export const allOf = (seen: Seen): string =>
+  [...seen.head.map((h) => h.body), ...seen.blocks.flatMap((b) => [b.body, b.text ?? ''])].join('\n');
+
 /** Whether the finders ask which of the things that code has found in new mail are there. */
 export const isSorting = (seen: Seen): boolean =>
   seen.blocks.some((b) => b.text?.includes('</mails>') === true);

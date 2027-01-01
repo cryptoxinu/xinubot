@@ -39,7 +39,10 @@ export function price(
 export async function threeModels(
   t: TestContext,
   turns: Turn[],
-  more: Pick<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'modelClock' | 'sees' | 'fixtures'> = {},
+  more: Pick<
+    NonNullable<Parameters<typeof wholeDaemon>[2]>,
+    'modelClock' | 'sees' | 'fixtures' | 'background'
+  > = {},
 ): Promise<WholeDaemon> {
   const d = await wholeDaemon(t, turns, { ...more, signIns: [THREE] });
   await d.host.need('bots');

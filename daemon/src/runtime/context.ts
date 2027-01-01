@@ -11,12 +11,14 @@ import {
   has,
   hasState,
   isAsk,
+  withoutNamed,
   withoutRefused,
   withoutState,
   withoutVolatile,
   workIn,
 } from './history.ts';
 import { wasStopped } from '../engine/links.ts';
+import { unheardOf } from '../engine/unheard.ts';
 import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
 import type { Session } from './session.ts';
@@ -162,6 +164,12 @@ export function goesOn(
 
 type Reader = Pick<Tx, 'prepare'>;
 
+/** The conversation without what was for one model alone that never answered it (R-736), but for `mine`. */
+export function withoutOthers(r: Reader, entries: readonly Entry[], mine: readonly string[]): Entry[] {
+  const named = entries.flatMap((e) => (e.named === undefined || mine.includes(e.named) ? [] : [e.named]));
+  return withoutNamed(entries, unheardOf(r, named));
+}
+
 /** Reads the conversation of a session back from its steps, in their order. */
 export class Contexts {
   readonly #clock: Clock;
@@ -193,9 +201,10 @@ export class Contexts {
 
   /**
    * The conversation of the session. Provider state stays only in the answers of this run since its last change of model
-   * (rule 5). The entry up to which a provider has what it was sent carries a mark.
+   * (rule 5). The entry up to which a provider has what it was sent carries a mark. `mine`: the messages that the run
+   * answers. Of the others none is there that was for one model alone and that this one never answered (R-736).
    */
-  async load(session: Session, runId: string): Promise<Entry[]> {
+  async load(session: Session, runId: string, mine: readonly string[] = []): Promise<Entry[]> {
     const steps = await this.#steps(session);
     const last = steps.at(-1);
     let kept = steps.length;
@@ -239,8 +248,9 @@ export class Contexts {
       history.push({ ...(i >= kept ? output : withoutState(output)), ...about });
     }
     const runs = [...new Set(history.flatMap((e) => (e.run === undefined ? [] : [e.run])))];
-    const refused = this.#store().readTx((r) => refusedRuns(r, runs));
-    return withoutRefused(marked(history, mark), refused);
+    return this.#store().readTx((r) =>
+      withoutOthers(r, withoutRefused(marked(history, mark), refusedRuns(r, runs)), mine),
+    );
   }
 
   /** The texts of every answer of a run that is a part of the conversation, oldest first. */

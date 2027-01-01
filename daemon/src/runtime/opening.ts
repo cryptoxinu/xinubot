@@ -71,8 +71,9 @@ export function lastExchanges(entries: readonly Entry[]): Entry[] {
       const answer = last.length > 0 ? last : said.map(texts).findLast((t) => t.length > 0);
       const about = bare(of[0] ?? userEntry());
       const { at = about.at } = of.at(-1) ?? {};
+      const named = of.find((e) => e.named !== undefined)?.named;
       return [
-        { ...about, role: 'user', parts: asked },
+        { ...about, role: 'user', parts: asked, ...(named === undefined ? {} : { named }) },
         ...(answer === undefined
           ? []
           : [{ ...about, ...(at === undefined ? {} : { at }), role: 'assistant' as const, parts: answer }]),
@@ -120,13 +121,17 @@ export async function openingAfter(
   const found = await digestOf(p, threadId);
   // One that was made with a number from Apple Health is none for a talk that goes on without those (R-642).
   const isLeft = found !== null && holdsHealth(found.labels) && !holdsHealth(labelsOf(o.entries));
+  const exchanges = lastExchanges(entries);
+  const gone = entries.filter((e) => !exchanges.some((x) => x.run === e.run));
+  // What is for one model alone stands word for word below, where its mark is, and in no note (R-736).
+  const told = entries.filter((e) => e.named === undefined || gone.includes(e));
   const given = isLeft ? null : found;
   const reaches = given !== null && given.text !== '' && given.throughTseq >= end;
   const notes = reaches
     ? shorter(given.text, room)
     : showNotes(
         shortened(
-          withAdded(parseNotes(o.earlier?.notes ?? ''), plainNotes(entries, { now: clock.now(), zone })),
+          withAdded(parseNotes(o.earlier?.notes ?? ''), plainNotes(told, { now: clock.now(), zone })),
           room,
         ),
       );
@@ -135,8 +140,6 @@ export async function openingAfter(
   const labels = [source, kept.labels].reduce(unionLabels, o.about);
   const digest = [kept.text, notes].filter((s) => s !== '').join('\n\n');
   const text = `, not the owner's words. What was said here before, in short:\n${digest}`;
-  const exchanges = lastExchanges(entries);
-  const gone = entries.filter((e) => !exchanges.some((x) => x.run === e.run));
   return {
     ...{ v: 2, notes },
     words: ownWords(gone, { earlier: o.earlier?.words ?? [], tokens: MOST_OWNER_WORDS, zone }),

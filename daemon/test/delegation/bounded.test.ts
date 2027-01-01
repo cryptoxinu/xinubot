@@ -242,3 +242,46 @@ test('bounded.agent: a part that still waits is refused when one of the two bots
     else assert.deepEqual([state, stateReason, isAsked], ['failed', 'provider_not_allowed', false], said);
   }
 });
+
+test('bounded.agent: a part is refused also when one of the two bots changes while its talk is laid out, after its model was chosen', async (t) => {
+  const changes: ['primary' | 'research', Routing, 'refused' | 'goes on'][] = [
+    ['research', { only: OTHER }, 'refused'],
+    ['research', {}, 'refused'],
+    ['primary', { only: OTHER }, 'refused'],
+    // The same sign-in still, or the first bot is free by now.
+    ['research', { only: ITS_BEST }, 'goes on'],
+    ['primary', {}, 'goes on'],
+  ];
+  const x = await delegationLab(t);
+  x.always('primary', () => says('So.'));
+  x.always('research/child', () => says('Rome.'));
+  const sources = x.h.port('promptSources');
+  const indexes = sources.indexes.bind(sources);
+  let meanwhile: (() => void) | null = null;
+  sources.indexes = (bot, space) => {
+    if (bot === 'research') {
+      meanwhile?.();
+      meanwhile = null;
+    }
+    return indexes(bot, space);
+  };
+  for (const [bot, routing, what] of changes) {
+    const said = JSON.stringify([bot, routing]);
+    for (const one of ['primary', 'research']) kept(x, one, { only: ONE });
+    x.plays('primary', calls(part('Rome', { bot: 'research' })), says('Started.'));
+    const before = x.requests('research/child').length;
+    meanwhile = () => kept(x, bot, routing);
+    await x.talk(x.chat(), 'Look into Rome.');
+    await x.quiet();
+    assert.equal(meanwhile, null, `${said}: it was changed while the part began`);
+    const child = x.runs("link = 'spawn'").at(-1);
+    const isAsked = x.requests('research/child').length > before;
+    if (what === 'goes on') assert.deepEqual([child?.state, isAsked], ['succeeded', true], said);
+    else
+      assert.deepEqual(
+        [child?.state, child?.stateReason, isAsked],
+        ['failed', 'provider_not_allowed', false],
+        said,
+      );
+  }
+});

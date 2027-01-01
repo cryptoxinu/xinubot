@@ -71,6 +71,8 @@ export interface Entry {
   readonly seen?: true;
   /** A provider keeps what it was sent up to here. */
   readonly mark?: true;
+  /** The message in it that is for one model alone, whom the owner named: nobody else reads it before that one (R-736). */
+  readonly named?: string;
 }
 
 /** Of something that does not say where it comes from. */
@@ -253,6 +255,18 @@ export function withoutRefused(entries: readonly Entry[], refused: ReadonlySet<s
   });
 }
 
+/** The conversation without these messages, each of which was for one model alone. What a call came to stays. */
+export const withoutNamed = (entries: readonly Entry[], messages: ReadonlySet<string>): Entry[] =>
+  entries.flatMap((e) => {
+    if (e.role !== 'user' || e.named === undefined || !messages.has(e.named)) return [e];
+    const parts = e.parts.filter((p) => !REFUSED.has(p.kind));
+    return parts.length === 0 ? [] : [{ ...e, parts }];
+  });
+/** Which of its own entries says what a run was asked. Words that were left over can stand before what is for it alone. */
+export function askedFirst([first, second]: readonly Entry[]): Entry | undefined {
+  return second?.named !== undefined && second.at === first?.at ? second : first;
+}
+
 const isState = (p: Part): boolean => p.block.type === 'provider_state';
 export const hasState = (e: Entry): boolean => e.parts.some(isState);
 export const withoutState = (e: Entry): Entry =>
@@ -343,9 +357,10 @@ export const withoutVolatile = (e: Entry): Entry => without(e, 'volatile', 'rule
 export const withoutRules = (e: Entry): Entry => without(e, 'rules');
 
 /** The entries without what holds for one request alone, as they are stored. */
-export const bare = ({ role, parts, at, run, stopped }: Entry): Entry => ({
+export const bare = ({ role, parts, at, run, stopped, named }: Entry): Entry => ({
   ...{ role, parts },
   ...(at === undefined ? {} : { at }),
   ...(run === undefined ? {} : { run }),
   ...(stopped === undefined ? {} : { stopped }),
+  ...(named === undefined ? {} : { named }),
 });

@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
+import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
 import { THEIR_MESSAGE } from '../../memory/pass/own-messages.ts';
 import { isStop, wordsOf } from '../../memory/retrieve/stems.ts';
 import { sentencesIn } from '../../tasks/route/read.ts';
@@ -63,7 +64,8 @@ export function isAlike(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean
 /**
  * The corrections of the owner in the chats of a bot in one space since then, the oldest first: typed or spoken on a
  * phone or Mac that is theirs, right after the bot had worked. One that taught something, that a question on a card is
- * about, or that led to a change of the files is no finding any more (R-382, point 2). `like`: only messages in which one
+ * about, or that led to a change of the files is no finding any more (R-382, point 2), and neither is one that was for one
+ * model alone which never answered it (R-736). `like`: only messages in which one
  * of these words stands, as the index knows without reading each of them.
  */
 export function correctionsOf(
@@ -80,7 +82,7 @@ export function correctionsOf(
       `SELECT m.n, m.id, m.thread_id, m.created_at, m.blocks FROM messages m
          JOIN threads h ON h.id = m.thread_id JOIN devices d ON d.id = m.device_id
        WHERE h.bot = ?1 AND h.space = ?2 AND h.private_to IS NULL AND m.created_at >= ?3
-         AND ${THEIR_MESSAGE}
+         AND ${THEIR_MESSAGE} AND NOT ${FOR_ONE_ELSE}
          AND EXISTS (SELECT 1 FROM messages b WHERE b.thread_id = m.thread_id AND b.role = 'bot' AND b.n < m.n)
          AND NOT EXISTS (SELECT 1 FROM home_changes c WHERE c.run_id = m.run_id AND c.actor LIKE 'owner%')
          ${words === null ? '' : 'AND m.n IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?4)'}

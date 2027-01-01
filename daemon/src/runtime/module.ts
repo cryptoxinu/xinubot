@@ -31,7 +31,7 @@ import { Planner } from './planner.ts';
 import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
-import { aloneWork, modelPicker, modelResolver } from './resolve-models.ts';
+import { aloneWork, astray, modelPicker, modelResolver } from './resolve-models.ts';
 import { type PlanLane, planLanes, registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
 import { judgeStillOpen } from './still-open.ts';
@@ -294,6 +294,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           wouldWaitForPlan: (run) => planLeaves.wouldWait(run, plansOf(run)),
           passesOver: (run, ref, chain) =>
             isPassedOver({ store, labels, control, chosenAt, allowed: asks.allowed }, run, ref, chain),
+          astray: (run, refs) => astray({ store, choice, roster: () => h.optional('roster') }, run, refs),
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,

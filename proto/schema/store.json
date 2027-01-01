@@ -402,6 +402,7 @@
         "recoveries": { "type": "integer", "mark": "metadata" },
         "step_limit": { "type": "integer", "mark": "metadata" },
         "file_searches": { "type": "integer", "mark": "metadata" },
+        "named": { "type": "json", "mark": "metadata" },
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "until_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "limit_seq": { "type": "integer", "optional": true, "mark": "metadata" },

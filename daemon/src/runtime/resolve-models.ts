@@ -48,6 +48,26 @@ const ASTRAY =
   'This is a part of the work of a bot that is kept to one agent, and this bot does not work with only that one any more. Nobody was asked. Ask for it again, or keep both bots to the same agent under Models.';
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
 
+/**
+ * Whether a part of the work of a bot that is kept to one agent would now be done by another one, as the owner can have
+ * changed either of the two bots since the part was begun (R-736). `refs`: those that are about to be asked, which were
+ * chosen a while ago or anew since. Null: nothing stands against it; else what the owner is told.
+ */
+export function astray(
+  p: { store: () => Store; roster?: () => Roster | null; choice: () => ModelChoice | null },
+  { link, parentId, bot }: Run,
+  refs: readonly ModelRef[] = [],
+): string | null {
+  const roster = p.roster?.() ?? null;
+  if (link !== 'spawn' || parentId === undefined || roster === null) return null;
+  const { from, isWith } = p.store().readTx((r) => {
+    const from = findRun(r, parentId)?.bot;
+    return { from, isWith: from === undefined || mayTakePart(r, roster, from, bot) };
+  });
+  const mayAsk = (ref: ModelRef): boolean => from === undefined || (p.choice()?.mayAsk(from, ref) ?? true);
+  return isWith && refs.every(mayAsk) ? null : ASTRAY;
+}
+
 declare module '../host.ts' {
   interface PortMap {
     /** For a part that asks before a run begins which models it would have (L14). */
@@ -136,15 +156,13 @@ export function modelPicker(p: {
   };
   return async (role, scope) => {
     const { id, space, below } = scope;
-    const { run, work, above, isAstray } = p.store().readTx((r) => {
+    const { run, work, above } = p.store().readTx((r) => {
       const found = id === undefined ? null : findRun(r, id);
       const above = below === undefined ? null : findRun(r, below);
-      return {
-        ...{ run: found, work: found === null ? null : aloneWork(r, found, role), above },
-        isAstray: found !== null && hasGoneAstray(r, found),
-      };
+      return { run: found, work: found === null ? null : aloneWork(r, found, role), above };
     });
-    if (isAstray) return { ...NOBODY, why: ASTRAY };
+    const why = run === null ? null : astray(p, run);
+    if (why !== null) return { ...NOBODY, why };
     if (above !== null) {
       const from = { id: above.id, attended: above.attended };
       const covers = (account?: string): boolean => p.leaveCovers?.(from, account) ?? false;
@@ -159,17 +177,6 @@ export function modelPicker(p: {
       p.leaveCovers?.({ id: run.id, attended: run.attended }, account) ?? false;
     return covered(found, { own, isTold: p.choice()?.isKept(scope.bot) === true, isCovered });
   };
-
-  /**
-   * Whether a part of the work of a bot that is kept to one agent would now be done by another one: the owner can have
-   * changed either of the two bots since the part was begun (R-736).
-   */
-  function hasGoneAstray(r: Reader, { link, parentId, bot }: Run): boolean {
-    const roster = p.roster?.() ?? null;
-    if (link !== 'spawn' || parentId === undefined || roster === null) return false;
-    const from = findRun(r, parentId)?.bot;
-    return from !== undefined && !mayTakePart(r, roster, from, bot);
-  }
 
   /** What is left for work that nobody waits for. */
   function covered(

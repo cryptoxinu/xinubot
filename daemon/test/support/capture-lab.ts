@@ -125,6 +125,8 @@ export interface CaptureLab extends RecallLab {
   sharedKinds: Set<string>;
   /** The places of messages that another part has taken. */
   taken: Map<string, { start: number; end: number }[]>;
+  /** The messages in which the owner named who is to answer them. */
+  named: Set<string>;
   chat(o?: { bot?: string; space?: string; labels?: Partial<Labels>; privateTo?: string }): string;
   /** The owner sends it, the run ends, and what is behind the answer has been done. */
   say(threadId: string, text: string | MessageBlock[]): Promise<{ messageId: string; runId: string }>;
@@ -169,7 +171,15 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       chain: [{ provider: 'fake', model: 'background' }],
       why: [],
     },
-    ...{ taught: [], heard: [], forgotten: [], onCards: null, sharedKinds: new Set(), taken: new Map() },
+    ...{
+      taught: [],
+      heard: [],
+      forgotten: [],
+      onCards: null,
+      sharedKinds: new Set(),
+      taken: new Map(),
+      named: new Set(),
+    },
   });
   const client = {
     catalogue: () => Promise.resolve([]),
@@ -248,6 +258,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
         return Promise.resolve();
       },
       note: () => undefined,
+      isNamed: (_, messageId) => s.named.has(messageId),
       unread: (why) => void s.why.push(why),
     });
   s.capture = s.again();

@@ -12237,8 +12237,10 @@ card tests the private reader before replacing it and reminds its operator a wee
    go past it, and a choice for the bot or a talk that names another agent is refused. A part of the work of such a bot
    goes to the same bot, or to one that is kept as strictly to the same agent. Any other bot is refused for it
    (`policy_blocked`, `agent`). This is asked once more when the work on the part begins: when the owner has changed
-   either bot since, the part ends with the reason and no model is asked (`provider_not_allowed`). A bot that is asked
-   with `consult_bot`, by a handoff or as a guest answers as itself, with its own agent.
+   either bot since, the part ends with the reason and no model is asked (`provider_not_allowed`). It is asked a last
+   time right before each request leaves, of the model that is then to answer: a plan is chosen anew once the talk is
+   loaded, and may not be one that the first bot is not kept to. A bot that is asked with `consult_bot`, by a handoff or
+   as a guest answers as itself, with its own agent.
 2. **For one message the owner may name another.** "Use opus for this" counts for that message alone. An agent that is
    named and is not connected, not allowed in the space, paused or signed out is not swapped for another: the owner reads
    why, and nothing is asked. This takes the place of R-563 where another one answered. Nobody stands behind the one that
@@ -12246,7 +12248,11 @@ card tests the private reader before replacing it and reminds its operator a wee
    and not for a part of that answer. A talk that has grown too long is shortened for it by the named model or by code,
    and so is what long work writes down between two legs. The name ends with the message. A message that names a model has
    a run of its own: nothing that waited before it or came after it goes along, whenever it came. When the named one
-   cannot be had, what waits behind it is answered, and the refused words go to no other model with it.
+   cannot be had, what waits behind it is answered, and the refused words go to no other model with it. Nor do they
+   later: the run writes down which of its messages were for one model alone (`runs.named`), so that it holds also when
+   the sign-in is gone. Until that model has answered them, or has turned them down, they are left out of the history
+   of the talk, a fork, what memory reads and keeps, the search of earlier talks and what skills learn from, also when
+   the step that held them was stored before it was refused. Afterwards they are a part of the talk like all else.
 3. **Sparing.** The router of R-563 reads in code what the work is: a plain thing to do with a text goes to a small
    model, and code, a review or what health, money or a right hangs on goes to a strong one. Hard work goes to a company
    that has a strong model before one that has none. A paid key never takes the work of a plan for it. A model that
@@ -12271,5 +12277,5 @@ card tests the private reader before replacing it and reminds its operator a wee
 7. **In the vault's words.** A sign-in behind a model in `BOT.yaml` is no secret, and is let through only as the end of a
    value of `model`. The same signs in a comment, a name or any other text of the file are looked at as all else is.
 
-*Tests:* `kept.*`, `named.*`, `efficient.*`, `bounded.*`, `legs.children`, `legs.named`, `compaction.named`,
-`owner_later`, `limits.children`, `home.settings`, `cli.agent`.
+*Tests:* `kept.*`, `named.*`, `capture.named`, `efficient.*`, `bounded.*`, `legs.children`, `legs.named`,
+`compaction.named`, `owner_later`, `limits.children`, `home.settings`, `cli.agent`.

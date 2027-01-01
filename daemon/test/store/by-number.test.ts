@@ -70,6 +70,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/engine/owner-dispatch.ts': {
     'a.undoUntil <= a.createdAt': 'whether this action was due immediately, with no time to undo it',
   },
+  'daemon/src/engine/unheard.ts': {
+    '>= m.created_at': 'a message and a step share no number; both are of one order',
+    'hx.created_at <=': 'as above; which message came later says the number beside it',
+  },
   'daemon/src/engine/usage-months.ts': {
     'at < month.from': 'the month in which something was paid',
     'at >= month.to': 'as above',

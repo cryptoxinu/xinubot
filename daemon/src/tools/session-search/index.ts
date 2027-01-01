@@ -6,6 +6,7 @@ import { XinuError } from '../../errors.ts';
 import { endOf, startOf } from '../../memory/dates.ts';
 import { textOf } from '../../memory/pass/turns.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
+import { FOR_ONE_ELSE } from '../../engine/unheard.ts';
 import { quoted } from '../../memory/retrieve/question.ts';
 import { isStop, wordsOf } from '../../memory/retrieve/stems.ts';
 import { HIDDEN } from '../../memory/tombstones.ts';
@@ -65,10 +66,10 @@ export const threadsOf = (r: Reader, c: SpaceContext): Map<string, Labels> =>
   c.askedBy === null ? ownThreads(r, c) : new Map<string, Labels>();
 /**
  * Nor is there anything that a device wrote which the owner has not called theirs (R-541), or that was said of a number from
- * Apple Health (R-642). Of a message `m`.
+ * Apple Health (R-642), or that was for one model alone and was never answered by it (R-736). Of a message `m`.
  */
 export const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN}) AND NOT ${SAID_HEALTH('m')}
-  AND NOT ${ANSWERS_FORGOTTEN}
+  AND NOT ${ANSWERS_FORGOTTEN} AND NOT ${FOR_ONE_ELSE}
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
 /** A bot said it where such a device had a word before, so it can hold that word. */
 const isTheirs = (s: Strangers, m: Row): boolean =>

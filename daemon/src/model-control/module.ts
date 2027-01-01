@@ -59,6 +59,8 @@ export interface ModelChoice {
   mayAsk(bot: string, ref: ModelRef): boolean;
   /** Whether the owner said of this message who is to answer it, by a tap or by name (R-736). */
   isForOne(r: Reader, messageId: string, space: string): boolean;
+  /** The same of a name alone. Nobody else is given such a message before that one has answered it. */
+  isNamed(r: Reader, messageId: string, space: string): boolean;
   /** Whether the bot is kept to an agent, and nobody may stand in for it. */
   isKept(bot: string): boolean;
   /** For a bot that is still to be made. `known` comes back when the programs of the plans have been looked at. */
@@ -134,6 +136,7 @@ export function modelControlModule(): DaemonModule {
           otherMaker(r, { clock, control: maybeControl, facts, leaveCovers }, where, o),
         mayAsk: (bot, ref) => h.store.readTx((r: Reader) => resolver.mayAsk(r, bot, ref)),
         isForOne: (r, messageId, space) => resolver.isForOne(r, messageId, space),
+        isNamed: (r, messageId, space) => resolver.isNamed(r, messageId, space),
         isKept: (bot) => h.store.readTx((r: Reader) => resolver.isKept(r, bot)),
         agents: {
           check: (r, only, spaces) => checkOnly(r, { control, facts, roster }, only, spaces),

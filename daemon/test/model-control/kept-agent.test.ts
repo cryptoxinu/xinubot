@@ -6,7 +6,7 @@ import { Eyes } from '../pictures/support/eyes.ts';
 import { signed } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
-import { type ScriptError, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
+import { type ScriptError, type Turn, allOf, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { accountId } from '../support/sign-in.ts';
 import { letIn, notMe } from '../support/strangers.ts';
 import { ITS_ID, picker, threeModels } from '../support/three-models.ts';
@@ -408,15 +408,18 @@ test('named.queue: when the one that was named cannot be had, what waits behind 
     'And where in Oslo?',
   );
   assert.deepEqual(runs, ['succeeded', 'failed', 'succeeded'], why(d));
-  // Memory reads what was said with a model of its own choice, and that is no answer.
   const talked = d.script.seen.filter((s) => nothingToKeep(s) === undefined);
   assert.deepEqual(
     talked.map((s) => s.model),
     ['main', 'main'],
   );
-  const heard = talked.flatMap((s) => s.blocks.map((b) => b.text ?? '')).join('\n');
-  assert.match(heard, /Oslo/);
-  assert.doesNotMatch(heard, /boat/, 'nobody stands in for the one that was named');
+  assert.match(talked.map(allOf).join('\n'), /Oslo/);
+  // Of all that was asked, also by the memory, which reads with a model of its own choice.
+  assert.doesNotMatch(
+    d.script.seen.map(allOf).join('\n'),
+    /boat/,
+    'nobody is given the words in the place of the one that was named',
+  );
   const told = d.rows("SELECT blocks FROM messages WHERE blocks LIKE '%You asked for Opus%'");
   assert.equal(told.length, 1);
   d.script.check();
