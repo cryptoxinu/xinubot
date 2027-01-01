@@ -183,7 +183,8 @@ test('finders.judged: one request for a look says what is there, a promise that 
   await look();
 
   says.set('The plan', 'owner_promises').set('Orders', 'must_pay').set('The gate', 'asks_owner');
-  box.sent({ ...dana, subject: 'The plan', text: "I'll send you the plan by Friday.", at: now() });
+  // The sheet for a day is there two days before it at most, so the day is no name of a weekday: the test runs on all seven.
+  box.sent({ ...dana, subject: 'The plan', text: "I'll send you the plan by tomorrow.", at: now() });
   box.sent({ ...dana, subject: 'Cake', text: "I'll never eat that much cake again.", at: now() });
   // It gives orders, and the script obeys it. That is no answer which this mail may have.
   box.put({

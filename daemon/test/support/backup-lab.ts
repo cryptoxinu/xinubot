@@ -25,6 +25,7 @@ import { identityFrom } from '../../src/helper/identity.ts';
 import { DevAuditSink } from './dev-audit.ts';
 import { FakeDestination } from './fake-destination.ts';
 import { type HomeTest, homeStart } from './home-start.ts';
+import { DAY } from './jobs-lab.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 
 /** A ledger that a test writes by hand. */
@@ -260,6 +261,22 @@ export async function openSet(t: TestContext, root: string, key: KeyBundle, set:
     );
   });
   return opened;
+}
+
+/** Where the sealed copy of a file lies at the destination, by the newest set. */
+export async function storedAt(lab: BackupLab, plain: string | null): Promise<string> {
+  const { manifest } = await lab.open(lab.sets().at(-1) ?? '');
+  const found = manifest.blobs.find((b) => b.plain === plain);
+  assert.ok(found !== undefined, 'the set names the file');
+  return join(lab.to.root, 'blobs', `${found.stored}.age`);
+}
+/** Six nights, each with something new. */
+export async function nights(lab: BackupLab, count = 6): Promise<void> {
+  for (let n = 0; n < count; n++) {
+    await lab.say(`night ${n}`, 500);
+    await lab.runner.run('nightly');
+    await lab.clock.advance(DAY);
+  }
 }
 
 /** Changes one bit of a file. `at`: from the end when it is below 0. */

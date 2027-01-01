@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Calls } from '../../src/connections/calls.ts';
 import { rowOf } from '../../src/connections/rows.ts';
 import type { Credentials } from '../../src/connections/types.ts';
 import { connectionsStart, over } from '../support/connections-start.ts';
@@ -44,6 +45,29 @@ test('pause.free: a pause from any device answers once nothing of the account ru
   await x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
   await assert.rejects(x.port('connections').use(mail, 'personal', (c) => c.token()));
   assert.ok(x.holds.on.has(v.id));
+});
+
+test('stop.calls: when the daemon stops, what runs for an account is ended, and nothing begins after it', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const call = Promise.withResolvers<void>();
+  const signals: AbortSignal[] = [];
+  const read = x.port('connections').use(v.parts?.[0]?.id ?? '', 'personal', (_, signal) => {
+    signals.push(signal);
+    return call.promise;
+  });
+  await until('it reads', () => signals.length === 1);
+  await x.restart();
+  call.resolve();
+  await read;
+  assert.deepEqual(
+    signals.map((s) => s.aborted),
+    [true],
+  );
+
+  const calls = new Calls(() => assert.fail('there is nothing to log'));
+  calls.end();
+  assert.equal(await calls.run(['an account'], (signal) => Promise.resolve(signal.aborted)), true);
 });
 
 test('identity.binding: work that was looked at for one account gets nothing of the next', async (t) => {
