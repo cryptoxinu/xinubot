@@ -21,11 +21,13 @@ Statuses: `todo`, `open`, `in_audit`, `changes_requested`, `done`, `blocked`, `d
 | Gate evidence | Command, commit, pass or fail. For a spike, its file in `docs/plan/spike-results/`. Aggregates only: no owner data. |
 | Audit | Verdict and round. Findings stay outside the repository. Spikes are not audited. |
 
-**Where it stands, 2026-12-28:** the pieces of phases 0 to 3 are nearly all merged, and many of phases 4 to 6. No phase gate is
-signed off. `done` is merged and audited. `in_audit` is merged, or ready to be, and not closed: the note says what is left. "Switched
-off" means that it is in the program and does nothing until its trial has passed. Nothing has run yet on a real phone, as a signed
-app, or with a real model of a provider.
-**Plan version:** 5, rules R-001 to R-678. Numbers missing in between belong to designs in work or were never given.
+**Where it stands, 2027-01-01** (the joined train at `b15dd4fe2e`): the planned branches of the last wave are joined, and with them
+the code of nearly every lane of phases 0 to 6. The last ones in were the follow-up of the calls, sharing a bot, several accounts at
+one company, and bots that are kept to one agent. No phase gate is signed off. `done` is merged and audited. `in_audit` is merged, or
+ready to be, and not closed: the note says what is left. "Switched off" means that it is in the program and does nothing until its
+trial has passed. Nothing has run yet on a real phone, as a signed app, or with a real model of a provider. What is left is mostly
+that live sitting with the owner: see "Release switches" below.
+**Plan version:** 5, rules R-001 to R-736. Numbers missing in between belong to designs in work or were never given.
 **Build authorised by the owner:** yes, 2026-12-23.
 **E5 condition:** not known yet.
 
@@ -56,7 +58,7 @@ Trial data only. No real account is connected.
 | L05 | Native agent loop | done | | | | | | | | |
 | L06 | Policy engine | done | | | | | | | | |
 | L39 | Claude on the owner's subscription | done | | t3/subscription-and-models | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Attended turns on the owner's plan. Nobody can sign in before the choice of models in the apps is merged. Open: a turn with a real sign-in, with the owner present |
-| L39b | A leave for a plan: unattended work | open | | | | | | | | R-637; brief in `lanes/W18-plans-to-calls.md`, section 1. Gate: `plan.entry` on the built daemon |
+| L39b | A leave for a plan: unattended work | in_audit | | | | | | | | Merged: the leave is signed, shown and taken back in the apps (R-637, R-718). Left: work in the background on a real plan |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | done | | | | | The new look: full suite on GitHub's Linux, Swift tests of the look, cards and screens on Mac and iOS, 2026-12-25 | | | The iPhone app has the owner's new look (chats like a messenger, one black act per card); the Mac app follows. Very long pictures of tests are drawn in strips |
@@ -74,8 +76,8 @@ Trial data only. No real account is connected.
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | in_audit | | t3/new-look-mac | | | | | | Merged. Left: the signed app on a Mac |
-| L11 | Bots and spaces | done | | | | | | | | |
-| L40 | Model control | done | | | | | Tests of the lane through the whole daemon, 2026-12-24 | | | Choice for a message, talk, bot, space and everyone, in the talk and by the routes; one line when another model answers; use by sign-in and bot. Open: the caller of `askForWriting` (L14), a choice for an automation (L19), the screens (L25a) |
+| L11 | Bots and spaces | done | | | | | | | | Since then merged: a bot goes to somebody else as a link or a `.xinubot` file, and comes in only by a signature (CHANGES 2222). The link for a browser is switched off (`WEB_LINKS`) until the owner holds its domain |
+| L40 | Model control | in_audit | | | | | Tests of the lane through the whole daemon, 2026-12-24 | | | Merged and audited before: the choice for a message, talk, bot, space and everyone. Merged since: several accounts at one company, each with what it has left and its reset, and Manual (the preset) or Automatic switching between them (CHANGES 2223); a bot kept to one sign-in or model, small models for small work, and parts of the work held to three at a time and six in all (CHANGES 2230, R-736). Left: real accounts |
 | L12 | Memory | done | | | | | Full suite on GitHub's Linux, Swift tests of the protocol, sync and screens, 2026-12-24 | | | Audited four times. On 92 cases of the last look, 70 right (24 before) and 8 harmful (64 before), 7 of these known. The round after it closed what was still owed after "I now owe", a wrong row beside a debt, what the health buttons say, and words left unread by a long stop. Owed: figures with a real model |
 | L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
@@ -94,7 +96,7 @@ Trial data only. No real account is connected.
 | L42c | Freedom inside a balance: mandates | in_audit | | t3/mandates-scheduler | | | | | | On one branch with L19a |
 | L42e | Freedom inside a balance: does as told | in_audit | | t3/as-told | | | | | | The gate is written and unmeasured |
 | L19a | Scheduler | in_audit | | t3/mandates-scheduler | | | | | | In Phase 2 since R-458, after L42c. Takes the six things of `CHANGES.md`, entry 318, before it is built |
-| L91a | Reminders that hold, and the one place that speaks | open | | | | | | | | The daemon part is merged. Left: the screen Today in the app |
+| L91a | Reminders that hold, and the one place that speaks | in_audit | | | | | | | | Merged, with the screen Today in both apps (CHANGES 1869, 2119 to 2121). Apple's lists, driving times and places of the phone are switched off in the apps (`DayServices`). Left: a real phone |
 | L90a | Screens that bots compose: the kit | in_audit | | t3/kit-drawing | | | Part 1 (the format, the check, the examples): full suite on GitHub, Swift tests of the kit, cards and screens, 2026-12-24 | | | Merged. Left: a look by a person |
 | L92a | The house in the daemon | done | | t3/house | | | Full suite on GitHub's Linux, Swift tests of the protocol, cards, sync and screens, 2026-12-24; ten minutes at rest with 40 devices: `xinu-house` 130 to 133 MB, 0.18% of a core, the store unchanged; 40 parts that tell for a day: under 5 MB. HS-1 to HS-20 are closed, each with a test | first look: HS-1 to HS-16; second look: HS-17 to HS-20 | | Everything runs against simulated devices on loopback. On 200 unseen sentences 157 right, 0 wrong. One driver, `matter`. Not part of the Phase 2 gate. Repaired on 2026-12-25 (changes 693 to 695): the house ends whatever step failed, a port in use no longer fails a pairing, a time-out is not called a wrong code |
 | L92i | The house: Rooms on the iPhone and the Mac | done | | t3/house-hold | | | Full suite on GitHub's Linux; the packages of the apps on a Mac and in the simulator; 15 screen tests with rule 99 measured; one lamp added, switched and told through the whole daemon, and a lock that locks, sticks and says nothing, 2026-12-24; a lock behind a bridge that does not reach it, and a valve that does not know, 2026-12-25 | closed | | Against the simulated house. Open of the gate: a tap from a real phone, and on the Mac the mark at the foot of the sidebar that opens Rooms, which waits for the new shell of the Mac app |
@@ -129,35 +131,35 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L21 | Calendar and contacts | in_audit | | t3/calendar-contacts | | | | | | Merged. Left: real accounts |
 | L21b | Calendars and address books over DAV | in_audit | | t3/calendar-contacts | | | | | | Merged. Left: a real account for a week |
 | L22 | Slack | in_audit | | | | | | | | Merged. Left: a real workspace |
-| L23 | Texting and Apple data | todo | | | | | | | | |
+| L23 | Texting and Apple data | in_audit | | | | | | | | Merged: texts read and sent through Xinu Host, codes, triggers and chosen folders (CHANGES 1879 to 1886, 2135, 2136). Signed orders for texts are switched off (`TEXT_WORK`, R-734). Left: the real Messages on the host |
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
 | L93 | Trackers: the three that fill themselves | in_audit | | | | | | | | Merged. Left: real data |
 | L94 | A tracker in step with a sheet | in_audit | | t3/sheet-links | | | | | | The step and the link (parts 1 and 2 of its brief) are built. Each link has an automation of its own, which starts its steps and stands in the list (CHANGES 1188). A sheet online is followed while nobody else can open it (CHANGES 1197, R-629). Both ways after L45b and E20; a sheet that is shared on purpose is owed (R-517, R-594) |
 | L91b | What is noticed | in_audit | | | | | | | | Merged. Left: its gate, the simulated month on a set the auditor writes and the builder never sees (R-459) |
 | L91c | Tracking by talking | in_audit | | t3/track-by-talking | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510); pictures at 31 with the reader of L48b (R-610) |
 | L91d | What is noticed: messages that are not in English | dropped | | | | | | | | Dropped 2026-12-28: the product is in English only |
-| L92b | The house: rules | open | | | | | | | | The daemon part is merged. Left: the part in the app |
-| L92c | The house: guarded things | todo | | | | | | | | After L92a, L92i and L81a. Until it is merged a lock is shown and locked, not unlocked. Its gate holds ST-318: text from outside gets a refusal and no card |
-| L92d | The house: the helped way | open | | | | | | | | Begun. Left: the makers themselves |
+| L92b | The house: rules | in_audit | | | | | | | | Merged, with its card, scenes, groups and "When I am home" in the apps (CHANGES 1764 to 1766, 1899). Left: a real home |
+| L92c | The house: guarded things | in_audit | | | | | | | | Merged: locks, garages, gates, valves and what heats open by the owner's order or signature (CHANGES 1903, 1906, R-709). Left: a real lock |
+| L92d | The house: the helped way | in_audit | | | | | | | | Merged: Hue, Shelly, Home Assistant, SmartThings and Sonos (CHANGES 1901, 1902). What speaks to other makers' things at home is switched off (`PROVEN`). Left: the sitting of E25, and the real devices |
 | E10 | File jobs by library on the locked host | open | | | | | Partial: `spike-results/E10.md` | n/a | | Measured unlocked and locked on a virtual Mac. Open: the locked run on the host itself (`spikes/E10/locked.sh`), which also settles the careful reading of scans. Until then no job runs while the host is locked |
 | L50a | File jobs: the frame and a checked new PDF | in_audit | | t3/file-jobs | | | | | | Four kinds: pages, words behind a scan, pictures, compare. They work unlocked; one constant opens them for the locked host after E10 |
 | L50b | File jobs: blacking out, drafts and the hand-off | in_audit | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
-| L41a | Systems a bot builds | open | | | | | | | | A part is merged. Left: packages, steps of a model, triggers beside the clock |
+| L41a | Systems a bot builds | in_audit | | | | | | | | Merged, with packages, requests to signed sites and recorded trials (CHANGES 1947 to 1949). Left: a system of the owner's |
 | L90b | Screens that bots compose: kept and live | in_audit | | | | | | | | Merged. |
-| L41b | Pages and small apps of a system | open | | | | | | | | Written, not merged |
-| L89c | Tasks: routines, a tool, sharing | open | | | | | | | | Being finished |
+| L41b | Pages and small apps of a system | in_audit | | | | | | | | Merged (CHANGES 1393, 1804, 1805). Left: a look by a person |
+| L89c | Tasks: routines, a tool, sharing | in_audit | | | | | | | | Merged: a taught task by the clock, as a watch and as a file (CHANGES 1837, 1838). Left: a real model |
 | L28a | Connectors (MCP) | done | | t3/mcp-connectors | | | Full suite on GitHub's Linux, 2026-12-25; its tests on a Mac, 2026-12-25 | closed | | Open: a real service, and its pages tried on a phone |
 | L36b | Connections: directory | in_audit | | helmline/connections-directory-cloud-files | | | | | | Merged. Left: one real sign-in at each service |
 | L37a | Telegram: the connected bot | in_audit | | | | | | | | Merged. Left: a real account |
 | L38a | The wiki: pages from mail | in_audit | | | | | | | | Merged. Left: its audit, and real mail. Offered once, no form, no page for a trip (R-512) |
-| L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
-| L38c | The wiki: further sources | todo | | | | | | | | After L38b, L21, L22 and L23; the Telegram file when L37a is merged (R-515) |
-| L42d | Freedom inside a balance: replies inside their thread | open | | | | | | | | A part is merged |
+| L38b | The wiki: the owner's part | in_audit | | | | | | | | Merged (CHANGES 1911). Left: its audit, and real use |
+| L38c | The wiki: further sources | in_audit | | | | | | | | Merged: Slack, Telegram, texts and the calendar, each once it is signed for (CHANGES 1912). Left: real accounts |
+| L42d | Freedom inside a balance: replies inside their thread | open | | | | | | | | Merged: the wait with Undo, the number of a day, the list "Done for you" (R-667), and answering one conversation on one sheet, switched off (`ANSWERS`, R-731). Left: `replyEligible`, so a reply written after reading something from outside still asks |
 | L36c | Connections: cloud files, read | in_audit | | helmline/connections-directory-cloud-files | | | | | | Merged. Left: a real account |
 | E20 | Editing a workbook without losing anything | done | | | | | | n/a | | Our own patch (`spike-results/E20.md`). By hand: Excel and Numbers, one workbook of the owner's, before an edit ships |
 | L45b | Workbooks and documents: edit | in_audit | | t3/workbooks-documents-edit | | | | | | No edit of an existing workbook ships before E20's check by hand |
 | L47a | Find a document: host and services | in_audit | | | | | | | | Merged. Left: real accounts |
-| L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
+| L47b | Find a document: the owner's Mac | in_audit | | | | | | | | Merged: the search asks a chosen Mac of the owner (CHANGES 1959, 1960). Left: E21, which decides whether it is offered, and a real Mac |
 | L45c | Workbooks and documents: online sheets | in_audit | | | | | | | | Merged. Left: a real sheet |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
 | L95a | Keep growing: the act and the proof | in_audit | | lane/L95a-guide | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
@@ -173,26 +175,26 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | E16 | The view, measured on real Chrome | open | | | | | | n/a | | A part is measured. Left: the phone |
 | L54 | The view of a bot's computer | in_audit | | | | | |  | | Merged. Left: the figures of E16 and a real phone |
 | L17 | Browser service | in_audit | | t3/browser-errand | | | | | | Moves to Phase 3 if the E5 condition holds. The browser is the first computer of the view; this lane builds no view of its own |
-| L89d | Tasks: sites | open | | | | | | | | Written, not merged. Which sites are used is the owner's decision (R-547) |
+| L89d | Tasks: sites | in_audit | | | | | | | | Merged. Signing in to a site is switched off (`SITES`). Which sites are used is the owner's decision (R-547) |
 | L18a | Credential broker: the stage, a signed fill, keeping | in_audit | | | | | | | | Merged, and switched off. Left: a signed trial on the locked host |
 | E12 | The system's doors to Apple Passwords | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L52a. Needs the owner for 30 minutes with an iPhone and a Mac, and logins made for the test |
-| L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
-| L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
-| L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
+| L52a | The owner's passwords: fill, keep, repair | in_audit | | | | | | | | Merged: a login picked from Apple Passwords is used once, or kept (CHANGES 1892). Keeping is switched off (`VAULT_KEEP`). Left: E12, and a real iPhone |
+| L18b | Credential broker: codes read for a sign-in | in_audit | | | | | | | | Merged: a code is read from the mail or the texts that the owner signed for (CHANGES 1888). Left: a real sign-in |
+| L52b | The owner's passwords: bring several over | in_audit | | | | | |  | | Merged, and only in a build made with `XINU_TRANSFER=YES`. `dropped` if E12 shows that more than the chosen entries arrive |
 | L51a | Documents: compose to PDF | in_audit | | | | | |  | | After L45b and L50a. First slice: the contract through every step, with the maker of L45b. The rest is named in CHANGES 1284 |
 | E28 | A provider that only reads, for money | open | | | | | Part from published pages done, nothing measured: `spike-results/E28.md` | n/a | | The measured part needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
 | L43a | Money: views | in_audit | | t3/money-rows | | | | | | Merged. Left: a real export of a bank. A connection waits for E28 |
 | L46a | Web errands: a prepared form | in_audit | | | | | | | | Merged, and switched off. Left: whole errands on invented sites |
-| L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here. A sign-in goes the one way of R-499; "Book this" on a row of a comparison starts here (R-502) |
-| L82a | The vault: the release, the card, a page, the log; scrubbing | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |
-| L89e | Tasks: accounts and codes | todo | | | | | | | | After L89d, L18a and L82a. ST-247 runs here. S26 passes here but for its step 6, which is L89f's (R-503) |
-| L89f | Tasks: learned steps | todo | | | | | | | | After L89d |
-| L82b | The vault: a service, a command, a person, a file | todo | | | | | | | | |
+| L46b | Web errands: long forms | in_audit | | | | | | | | Merged, with long forms, a start behind a sign-in and chats with a support desk (CHANGES 1950 to 1952), and switched off (`FORMS`). Left: whole errands on invented sites |
+| L82a | The vault: the release, the card, a page, the log; scrubbing | in_audit | | | | | | | | Merged, and switched off (`VAULT_USE`, CHANGES 1887). Left: one made-up login from a real Xinu Host into a real page by a tap on a real iPhone; ST-207 runs on that signed build |
+| L89e | Tasks: accounts and codes | in_audit | | | | | | | | Merged (CHANGES 1954, 1957, 1958). Left: real accounts; the sign-in of a site waits for `SITES` |
+| L89f | Tasks: learned steps | in_audit | | | | | | | | Merged: code learns the way through a site and goes it by itself (CHANGES 1955). Left: real sites |
+| L82b | The vault: a service, a command, a person, a file | in_audit | | | | | | | | Merged, and switched off with L82a: a service, a command, a person, a form or a document (CHANGES 1889, 1893, 2152). Left: the same trial |
 | L83 | Paying with a card | in_audit | | | | | | | | Merged, and switched off. Replaces L43c. Left, before the switch opens (R-706): two real purchases that the owner wants, one under "Ask me" and one under "Always", each paid once with its receipt, and a search that finds no number of the card anywhere |
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | open | | | | | | n/a | | Measured on a rented Mac and in the simulator: yes for the form of R-625. Left: the owner's ten minutes with a real iPhone (`spikes/E23/OWNER-STEPS.md`) |
-| L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
-| L92k | The house: the owner's look at a camera | open | | | | | | | | The fake camera, and the cameras of a Home Assistant for the owner and for a bot (2150). A real one is still to be looked through. R-639, R-726 |
+| L92h | The house: a built connector | in_audit | | | | | | | | Merged (CHANGES 1905). Left: a real device that nothing here knows |
+| L92k | The house: the owner's look at a camera | in_audit | | | | | | | | Merged: the fake camera, and the cameras of a Home Assistant for the owner and for a bot (2150). Left: a look through a real one. R-639, R-726 |
 | E26 | The phone as the one that pairs | open | | | | | Read on paper, not measured: `spike-results/E26.md` | n/a | | On paper no reason to drop L92f. The sitting of 45 minutes on a real iPhone, with two Matter test devices and a border router, after L92j, decides whether it is built: `spikes/E26/README.md` |
 
 ## Phase 5: phone polish and extension
@@ -201,26 +203,26 @@ Ends with the milestone "Extended".
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| L25a | Phone app, full: inbox and editors | open | | | | | | | | Written, not merged |
-| L25b | Phone app, full: work views | open | | | | | | | | Written, not merged |
+| L25a | Phone app, full: inbox and editors | in_audit | | | | | | | | Merged. Left: a real iPhone |
+| L25b | Phone app, full: work views | in_audit | | | | | | | | Merged. Left: a real iPhone |
 | L26 | Voice | in_audit | | | | | | | | Merged. Left: a real microphone |
 | L35b | Mac app: what a Mac does better | in_audit | | | | | | | | Merged. |
-| L28b | Plug-ins | open | | | | | | | | A part is merged. Left: scripts and servers of an extension, after L60c |
+| L28b | Plug-ins | in_audit | | | | | | | | Merged, with plug-ins from git and their pages (CHANGES 1858 to 1863, 2160). Their scripts and servers run in the bot's own Mac alone, which is switched off (`WORK`). Left: a real plug-in |
 | L25c | Phone app, full: optional surfaces | in_audit | | | | | | | | Merged. Left: a real iPhone |
-| L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
-| L25e | Phone app: four health numbers | open | | | | | | | | Written, not merged |
-| L25f | Phone app: the phone's place for one question | open | | | | | | | | Written, not merged |
+| L25d | Phone app: a real alarm | in_audit | | | | | | | | Merged (R-641). Left: one alarm in silent mode on a phone. Brief in `lanes/W18-plans-to-calls.md`, section 3 |
+| L25e | Phone app: four health numbers | in_audit | | | | | | | | Merged. Left: a real iPhone |
+| L25f | Phone app: the phone's place for one question | in_audit | | | | | | | | Merged, and off until the owner signs for it on that phone (CHANGES 1322, R-589). Left: a real iPhone |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | in_audit | | | | | |  | | `CHANGES.md`, entry 1808 |
 | L84a | The vault: camera, pictures and files, share sheet, import | in_audit | | | | | | | | Merged, and switched off. Left: its trials on a real iPhone and Mac |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | in_audit | | | | | | | | Merged, and switched off. Left: its trials with a real message and a real model |
-| L89g | Tasks: show me once | todo | | | | | | | | After L89f and L54 (R-385) |
-| L90c | Screens that bots compose: the free page | todo | | | | | | | | E23 said yes to the form of R-625; off on the iPhone until ST-270 passed on a real one. Waits for the owner's word on `CHANGES.md`, entry 298 |
-| L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
-| L92f | The house: the phone pairs | todo | | | | | | | | Needs a yes of E26; otherwise `dropped` |
+| L89g | Tasks: show me once | in_audit | | | | | | | | Merged: what the owner shows once becomes a task after their yes (CHANGES 1956). Left: a real site |
+| L90c | Screens that bots compose: the free page | in_audit | | | | | | | | Merged, and switched off (`FREE`, and `FreeRelease` in the apps; CHANGES 1962). Left: ST-270 on a real iPhone, and the owner's word on `CHANGES.md`, entry 298 |
+| L92e | The house: outside the app | in_audit | | | | | | | | Merged: Siri and Shortcuts on the iPhone, and widgets and Control Centre in a build made with `XINU_SURFACES=YES` (CHANGES 1900). Left: a real iPhone, and the menu bar of the Mac |
+| L92f | The house: the phone pairs | in_audit | | | | | | | | Merged, and only in a build made with `XINU_HOUSE_PAIRING=YES` (CHANGES 1904). Left: E26 on a real phone; `dropped` if it says no |
 | L95d | Keep growing: the try-out on the host | in_audit | | lane/L95d-build | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
-| L44 | The owner's X account | open | | | | | | | | Written, not merged. Left: one real post |
-| L97 | Calls to businesses | open | | | | | | | | R-643, R-697, R-698; brief `lanes/L97-calls-to-businesses.md`. Built on a fake line with the real adapters switched off (CHANGES 1329, 2017 to 2024). Open: a phone service of the owner's, the listening test, the first real call |
+| L44 | The owner's X account | in_audit | | | | | | | | Merged. Left: one real post |
+| L97 | Calls to businesses | in_audit | | | | | | | | Merged, and switched off both ways (`CALLS`). In: the sheet, the voices, reading along, taking over, answering the owner's telephone and moving appointments, with every door of the follow-up shut (CHANGES 2017 to 2024, 2216, 2224 to 2229; R-643, R-697, R-698). Left: a phone service of the owner's, the listening test, the first real call to their own telephone |
 | L98 | How the owner decides | in_audit | | `wave28/knows-me` | | | | | | Brief `lanes/L98-knows-me.md`; R-695, R-696 |
 | L60a | The bot's Mac: the machine | in_audit | | t3/own-mac-host-e11-l60a | | | | | | Merged, and switched off. Left: the rest of E11 on the host |
 
@@ -235,17 +237,17 @@ named. The Codex part of E2 and L32 was opened on 2026-12-25 at the owner's requ
 |---|---|---|---|---|---|---|---|---|---|---|
 | E4 | Desktop engine | todo | | | | | | n/a | | Phase 6 prerequisite: must be `done` before L29 |
 | L29 | Desktop control | todo | | | | | | | | |
-| L30 | Nodes | todo | | | | | | | | |
-| L60b | The bot's Mac: its screen and hands | open | | | | | | | | A part is merged. Left: the bot's own hands inside its Mac |
+| L30 | Nodes | in_audit | | | | | | | | Merged, and switched off (`HELPERS`): a further Mac pairs and lends its files, a program or the screen (`LENT`; CHANGES 1943, 1946, 2162 to 2164, R-683, R-730). Left: a run between two real Macs |
+| L60b | The bot's Mac: its screen and hands | in_audit | | | | | | | | Merged, with the bot's own hands inside its Mac (CHANGES 1935 to 1938, R-681), and switched off (`MAC_HANDS`). Left: the shipping programs on the host |
 | L60c | The bot's Mac: a shell and foreign code | in_audit | | | | | | | | Merged, and switched off. Takes the place of L31 where a guest is always ready (R-586). Left: a real run in its Mac on the host |
-| L92g | The house: a house elsewhere | todo | | | | | | | | After L92j and L30: the house process on a node at home, for a host that stands elsewhere |
+| L92g | The house: a house elsewhere | in_audit | | | | | | | | Merged, and switched off with L30 (`HELPERS`, CHANGES 1944, 1945). Left: a real second home |
 | L33 | Hardening and release | open | | t3/owner-setup | | | First half: full suite on GitHub's Linux, 2026-12-25 | | | In: an app with everything in it, the set-up at Apple and GitHub, the check of a release, the drills as a script, the search of a finished repository. Left: the first signed release, the drills themselves, the seven days of use |
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |
 | L70c | Hosted installation: the release lane's part | in_audit | | | | | | | | Built with L70a and L70b. Left: the first signed release |
 | L31 | The container for untrusted code | todo | | | | | | | | Goes into L60c and is not built by itself |
 | E2 | Runtime lane | done | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex and Antigravity are decided (R-565, R-638). Other vendors on demand |
 | E27 | Apple Home through a helper on the host | todo | | | | | | n/a | | Only on the owner's word, after he has read what it costs: his Apple Account signed in at the host. Not before L92j |
-| L32 | Runtime lane build | in_audit | | t3/openai-plan | | | | | | Merged. Left: the first real sign-in |
+| L32 | Runtime lane build | in_audit | | t3/openai-plan | | | | | | Merged: Codex, and Google's plan behind a switch of its own (`ANTIGRAVITY`, R-638, R-714). Left: the first real sign-in at each |
 
 ## Phase gates
 
@@ -260,6 +262,25 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 4 | Browser, the view, sign-in and documents | none | | | |
 | 5 | Phone polish and extension | Extended | | | |
 | 6 | Reach | none | | | |
+
+## Release switches
+
+A part that is joined and not yet let out stands behind a switch in the code, and every one of them is off at `b15dd4fe2e`.
+No setting of the owner turns one, and none is opened to make something work. The comment above each says which trial opens
+it, and that trial is a part of the live sitting. `docs/MAP.md`, "Switches", has the full list with the file of each, and the
+commands that read it out of the code.
+
+| What | Switches |
+|---|---|
+| Calls and answering | `CALLS` (`open` and `answering`), `ANSWERS`, `TEXT_WORK` |
+| The vault, paying and signing in | `VAULT_USE`, `VAULT_READ`, `VAULT_KEEP`, `VAULT_SENT`, `VAULT_SCAN`, `VAULT_FILES`, `VAULT_EXPIRY`, `CHECKOUT`, `SITES`, `FORMS` |
+| Further computers | `MAKING_IS_OPEN`, `MAC_HANDS`, `WORK`, `HELPERS`, `LENT`, `BROWSER_BEHIND_OTHER_SESSION` |
+| Models, connections and sharing | `ANTIGRAVITY`, `GITHUB`, `GOOGLE_PICKED`, `MORE` (each of its seven by itself), `WEB_LINKS` |
+| The home | `PROVEN` in the daemon; `housePlan` and the plan of `NearKeeper`, both empty in Xinu Host |
+| The apps and the rest | `LOCK`, `PROTECTION`, `FREE`, `TRY_OUT`, `WORKBOOKS_CHECKED`, the option `importer`, and those of the apps and Xinu Host |
+
+Without a switch, and the owner's to choose: sharing a bot by a link of the app or a file, several accounts at one company
+with Manual or Automatic (Manual until they choose), and a bot kept to one agent. Trackers are on trial and start on.
 
 ## Waiting on the owner
 

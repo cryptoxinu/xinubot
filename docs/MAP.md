@@ -48,27 +48,28 @@ Paths here are below `daemon/src/`. Where a folder has a `module.ts`, the part s
 **Core and data**
 
 - `store/`: SQLite, blobs, migrations. Every write is in a transaction (`store/tx.ts`).
-- `engine/`: runs, leases, effects, receipts and budgets. What makes work survive a crash.
+- `engine/`: runs, leases, effects, receipts and budgets. What makes work survive a crash. Which plan accounts a run has
+  asked is `engine/plans-asked.ts`; words that were for one model alone and got no answer are `engine/unheard.ts`.
 - `gateway/`: the way in for devices and apps. Routes in `gateway/routes/`, notices to phones in `gateway/push/`.
 - `helper/`: the channel to Xinu Host. `helper/host-ports.ts` starts it and has its ports; the wire is `helper/client.ts`.
-- `link/`: which relay the link uses. `link/choice.ts`.
-- `host/`: the Mac underneath: power, readiness, restarts.
-- `audit/`: the chained record of what was decided, approved and done. `audit/log.ts`.
+- `link/`: which relay the link uses (`link/choice.ts`). `host/`: the Mac underneath: power, readiness, restarts.
+- `audit/`: the chained record of what was decided, approved and done (`audit/log.ts`).
 - `ledger/`: the record beside the backups, so that what was purged stays purged after a restore.
-- `redact/`: takes secrets and codes out of text. `redact/pattern-redactor.ts`.
-- `retention/`: deletes operational data when its time is over.
-- `features/`: switches of parts on trial, turned by the owner.
-- `installation/`: whose computer this runs on, for a person who is hosted on another person's Mac.
+- `redact/`: takes secrets and codes out of text. `retention/`: deletes operational data when its time is over.
+- `features/`: switches of parts on trial. `installation/`: whose computer this is, for a person who is hosted.
 
 **Thinking**
 
-- `runtime/`: the agent loop, `runtime/native.ts`. Programs of vendors on a plan: `runtime/claude-plan/` and
-  `runtime/codex-plan/`; `runtime/antigravity-plan/` is written and wired nowhere.
+- `runtime/`: the agent loop, `runtime/native.ts`. Programs of vendors on a plan: `runtime/claude-plan/`,
+  `runtime/codex-plan/` and, behind its switch, `runtime/antigravity-plan/`. Whether a run may go on with another account
+  of the same company is `runtime/same-account.ts`: never once one of its tools has begun.
 - `prompt/`: builds the prefix of each request. `prompt/assemble.ts`, base text in `prompt/harness.md`.
 - `models/`: providers, catalogue, prices, fallbacks. Adapters in `models/adapters/`.
-- `model-control/`: which model works where, as the owner chose.
-- `local-model/`: runs a model file on this Mac, closed in. `local-model/runner.ts`.
-- `second-opinion/`: the same question to a model of another company.
+- `model-control/`: which model works where, as the owner chose. `resolver.ts` finds it, `automatic.ts` weighs the work.
+  - Several accounts at one company: `account-pool.ts` (what each has left), `accounts-before.ts` (who may take over from
+    whom). Manual or Automatic is `models/switch-policy.ts`.
+  - A bot kept to one sign-in or model: `agents.ts` (the choice), `only.ts` (the rule). For one message: `named.ts`.
+- `local-model/`: runs a model file on this Mac, closed in. `second-opinion/`: asks a model of another company too.
 - `memory/`: facts, people, notes and search (`memory/retrieve/`). Deleting for good is `memory/purge/`.
 - `ways/`: how the owner decides, learned from what they do.
 - `skills/`: finds and loads written ways of doing things.
@@ -85,7 +86,9 @@ Paths here are below `daemon/src/`. Where a folder has a `module.ts`, the part s
 **Bots and their work**
 
 - `bots/`: the folders of the bots, proposals, history. Handing work on is `bots/delegation/`, bringing in another
-  assistant is `bots/import/`, and a bot as a link or a file for somebody else is `bots/share/`.
+  assistant is `bots/import/`.
+- `bots/share/`: a bot as a link or a file for somebody else. `blueprint.ts` is the list of what may go, `scrub.ts` takes
+  out what is private, `out.ts` gives, `link.ts` packs and reads, `in.ts` takes in.
 - `tools/`: one folder for each family of tools. `tools/core-tools.ts`, `tools/registry.ts`, `tools/executor.ts`.
 - `tasks/`: what the owner teaches a bot. Rules in `tasks/rules/`, routines in `tasks/routine/`.
 - `scheduler/`: automations, alarms, the morning brief. What starts them is in `scheduler/triggers/`.
@@ -112,7 +115,10 @@ Paths here are below `daemon/src/`. Where a folder has a `module.ts`, the part s
   `notes`, `x`, `github`, and `more` for small ones. `dav` and `shared` hold what several of them use.
 - `mcp/`: outside tool servers (`mcp/hub.ts`). Plug-ins are `mcp/extensions/`.
 - `voices/`: drafts as the owner would write. `outbound/`: sends exactly what is on the card, once.
-- `answering/`: conversations that a bot answers by itself. `calls/`: telephone calls.
+- `answering/`: conversations that a bot answers by itself.
+- `calls/`: telephone calls. Begin at `service.ts`; `make.ts` puts up the sheet, `dial.ts` dials, `line.ts` has the ports.
+  - `calls/lines/`: the phone service and the sound. `calls/voices/`: the voices of the vendors, one port for all.
+  - `calls/talk/`: what is said and what may not be. `calls/answer/`: calls that come in, and appointments moved in them.
 - `house/`: devices of the home. What the home does by itself is `house/rules/`.
 - `computers/`: the owner's view of the computers that bots use. `desk/`: the bot's own Mac. `nodes/`: further Macs of the
   owner. `lent/`: one of those, lent for a piece of work.
@@ -139,7 +145,7 @@ Paths here are below `daemon/src/`. Where a folder has a `module.ts`, the part s
 ## Switches
 
 A part that is built and not yet let out stands behind a constant in the code; no setting of the owner turns it. The comment
-above it says what opens it. This list can age, and the code cannot:
+above it says what opens it. This list can age, and the code cannot (`CALLS`, `MORE` and `PROVEN` are written in other ways):
 
 ```
 git grep -nE '= \{ open: (true|false) \}' -- daemon/src
@@ -150,30 +156,24 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 **In the daemon, all off.** Paths are below `daemon/src/`.
 
 - `ANSWERS`, `answering/open.ts`: conversations that a bot answers by itself
-- `CALLS`, `calls/open.ts`: telephone calls
+- `ANTIGRAVITY`, `runtime/antigravity-plan/open.ts`: the owner's Google plan
+- `CALLS`, `calls/open.ts`: telephone calls; `open` for those that a bot makes, `answering` for those that come in
 - `CHECKOUT`, `checkout/switch.ts`: paying with a kept card
-- `FORMS`, `errands/open.ts`: forms on the web
-- `FREE`, `views/bundle.ts`: free pages; `FreeRelease` in the apps
-- `GITHUB`, `connectors/github/open.ts`: notices from GitHub
-- `GOOGLE_PICKED`, `connections/files/module.ts`: picked files at Google
-- `HELPERS`, `nodes/open.ts`: further Macs; `HelperDesk` in Xinu Host
+- `FORMS`, `errands/open.ts`: forms on the web; `FREE`, `views/bundle.ts`: free pages, with `FreeRelease` in the apps
+- `GITHUB`, `connectors/github/open.ts`: its notices; `GOOGLE_PICKED`, `connections/files/module.ts`: picked files at Google
+- `HELPERS`, `nodes/open.ts`: further Macs, with `HelperDesk` in Xinu Host
 - `LENT`, `lent/open.ts`: a lent Mac; needs `HELPERS`, and `LentWork` in Xinu Host
-- `LOCK`, `unlock/open.ts`: the lock of the apps
-- `MAC_HANDS`, `desk/hands-open.ts`: a bot's hands in its own Mac
-- `WORK`, `desk/work-open.ts`: programs in the bot's own Mac
-- `MAKING_IS_OPEN`, `desk/module.ts`: making that Mac at all
+- `MAKING_IS_OPEN`, `desk/module.ts`: making the bot's own Mac at all
+- `MAC_HANDS`, `desk/hands-open.ts`: a bot's hands in that Mac; `WORK`, `desk/work-open.ts`: programs in it
 - `MORE`, `connectors/more/open.ts`: `drafts`, `chrome`, `things`, `bear`, `trello`, `linear`, `sentry`, each by itself
-- `PROTECTION`, `protection/open.ts`: imitators and harmful files
-- `SITES`, `connections/sites.ts`: sites where the owner signs in
+- `LOCK`, `unlock/open.ts`: the lock of the apps; `PROTECTION`, `protection/open.ts`: imitators and harmful files
+- `PROVEN`, `house/module.ts`: things at home of other makers; `housePlan` and `NearKeeper` in `apps/mac/App/Assembly.swift`
+- `SITES`, `connections/sites.ts`: sites where the owner signs in; `TRY_OUT`, `try/open.ts`: the try-out
 - `TEXT_WORK`, `policy/text-work.ts`: signed orders for texts; `TextOrders` in the apps
-- `TRY_OUT`, `try/open.ts`: the try-out
 - `WEB_LINKS`, `bots/share/link.ts`: a link to a shared bot that a browser opens; one that comes in is read already
-- `VAULT_USE`, `vault/use/switch.ts`: a bot uses what is in the vault
-- `VAULT_READ`, `vault/read-switch.ts`: a model reads a value
-- `VAULT_KEEP`, `vault/keep.ts`: a login that was typed is kept
-- `VAULT_SENT`, `vault/sent-switch.ts`: a secret that somebody sent is kept
-- `VAULT_SCAN`, `vault/scan-switch.ts`: a photo of a card or paper goes in
-- `VAULT_FILES`, `vault/files-switch.ts`: sealed files
+- `VAULT_USE`, `vault/use/switch.ts`: a bot uses the vault; `VAULT_READ`, `vault/read-switch.ts`: a model reads a value
+- `VAULT_KEEP`, `vault/keep.ts`: a typed login is kept; `VAULT_SENT`, `vault/sent-switch.ts`: a secret that was sent
+- `VAULT_SCAN`, `vault/scan-switch.ts`: a photo of a card or paper; `VAULT_FILES`, `vault/files-switch.ts`: sealed files
 - `VAULT_EXPIRY`, `vault/expiry.ts`: papers and cards that run out
 - `BROWSER_BEHIND_OTHER_SESSION`, `browser/service.ts`: the browser while another account is at the screen
 - `WORKBOOKS_CHECKED`, `documents/module.ts`: changing a workbook in its place; until then the change goes into a copy
@@ -196,7 +196,6 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 `XINU_HOUSE_PAIRING`, `XINU_WATCH`, `XINU_TRANSFER`.
 
 **On trial, turned by the owner** on the page "Update": `daemon/src/features/list.ts`. It holds `trackers`, which starts on.
-
 No switch: `isBuilt` in `daemon/src/voices/ports.ts` says whether a connector can write to that channel.
 
 ## Protocol and generated code
@@ -237,11 +236,10 @@ The owner signs the list of what "Full access" turns on, so each operation of a 
   from the folders and the Trash of whoever runs it. Node's own test command, called by hand, has no such guard.
 - Types and lint: `pnpm typecheck`, `pnpm lint`; for one folder `pnpm lint:part <path>`.
 - Format: `pnpm format` for TypeScript and JavaScript; `xcrun swift-format lint --strict --recursive --parallel apps`.
-- Generated: `pnpm codegen:check`, `pnpm check:manifest`.
 - Nothing private: `pnpm check:leaks` for addresses, paths and hosts, `pnpm check:secrets` for keys. Both read the history.
-- Apps: `pnpm check:seams`, `pnpm check:parity`. Connections: `pnpm check:descriptors`.
-- Guide and releases: `pnpm check:guide`, `pnpm check:released`, `pnpm check:kept`.
-- Supply: `pnpm check:licences`, `pnpm check:vulns`, `pnpm check:workflows`.
+- Apps: `pnpm check:seams`, `pnpm check:parity`. Connections: `pnpm check:descriptors`. Generated: `pnpm codegen:check`.
+- Guide and releases: `pnpm check:guide`, `pnpm check:released`, `pnpm check:kept`. Supply: `pnpm check:licences`,
+  `pnpm check:vulns`, `pnpm check:workflows`.
 - `pnpm xcode:generate` writes the Xcode projects, which are not in the repository.
 
 ## The plan
