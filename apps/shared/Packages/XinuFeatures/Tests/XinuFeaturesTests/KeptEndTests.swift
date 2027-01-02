@@ -25,8 +25,17 @@ import Testing
 
   @Test func aJumpOfTheSystemToTheTopEndsIt() {
     var end = KeptEnd()
-    end.starts(at: 400)
+    end.starts(at: 400, lastEnd: 400)
     let movesOn = end.rests(isAtEnd: false, at: 0)
+    #expect(!movesOn)
+    #expect(!end.follows)
+  }
+
+  /// VoiceOver, a switch or a test goes to a button further up. The talk is there before the movement is told of.
+  @Test func aJumpToARowIsNotFetchedBack() {
+    var end = KeptEnd()
+    end.starts(at: 120, lastEnd: 400)
+    let movesOn = end.rests(isAtEnd: false, at: 120)
     #expect(!movesOn)
     #expect(!end.follows)
   }
@@ -35,7 +44,7 @@ import Testing
   /// still nobody has left it.
   @Test(arguments: [0, 60] as [CGFloat]) func whatGrowsBelowIsNoJump(way: CGFloat) {
     var end = KeptEnd()
-    end.starts(at: 0)
+    end.starts(at: 0, lastEnd: 0)
     let movesOn = end.rests(isAtEnd: false, at: way)
     #expect(movesOn)
     #expect(end.follows)
@@ -43,7 +52,7 @@ import Testing
 
   @Test func aFingerThatLeftTheEndIsNotFetchedBack() {
     var end = KeptEnd()
-    end.starts(at: 400)
+    end.starts(at: 400, lastEnd: 400)
     end.moved(isAtEnd: false)
     let movesOn = end.rests(isAtEnd: false, at: 400)
     #expect(!movesOn)

@@ -334,7 +334,7 @@ public struct ThreadScreen: View {
       // From its top, for what stands above the talk can change its height meanwhile.
       let y = context.geometry.contentOffset.y + context.geometry.contentInsets.top
       // On the Mac the keys and the bar at the side move the talk too, and `macEnd` looks after its end.
-      if old == .idle, Compat.isPhone { end.starts(at: y) }
+      if old == .idle, Compat.isPhone { end.starts(at: y, lastEnd: inView.lastEnd) }
       inView.line.isMoved = phase == .interacting || phase == .decelerating
       if phase == .idle, wanted == nil, end.rests(isAtEnd: isAtEnd, at: y) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
@@ -356,6 +356,7 @@ public struct ThreadScreen: View {
       isCovered = edges.isCovered && !isMoved
       inView.offset = edges.y + edges.top
       inView.endOffset = edges.end + edges.top
+      if edges.isAtEnd { inView.lastEnd = inView.offset }
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         end.moved(isAtEnd: edges.isAtEnd)
