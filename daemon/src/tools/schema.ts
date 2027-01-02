@@ -76,13 +76,39 @@ function shapeOf(field: Json, inside = false): string {
 export function usageOf(
   operation: string,
   schema: JSONSchema,
-  shape = (field: Json): string => shapeOf(field, true),
+  shape: (field: Json, name: string) => string = (field) => shapeOf(field, true),
 ): string {
   const required = requiredOf(schema);
   const fields = Object.entries(childrenOf(schema)).map(
-    ([name, field]) => `${name}${required.includes(name) ? '' : '?'}${shape(field)}`,
+    ([name, field]) => `${name}${required.includes(name) ? '' : '?'}${shape(field, name)}`,
   );
   return `${operation}(${fields.join(', ')})`;
+}
+
+/** From so many characters on, what is inside a field is told once. */
+const LONG_SHAPE = 200;
+/**
+ * The operations behind the first `full`, a line for each. What is inside a long field that an operation before it has too,
+ * whole or in its own line, is not told again: `update(slug, automation: as in create)`.
+ */
+export function usagesOf(
+  operations: readonly { operation: string; parameters: JSONSchema }[],
+  full: number,
+): string[] {
+  const first = new Map<string, string>();
+  const keyOf = (name: string, field: Json): string => JSON.stringify([name, field]);
+  return operations.flatMap(({ operation, parameters }, i) => {
+    const line = usageOf(operation, parameters, (field, name) => {
+      const shape = shapeOf(field, true);
+      const before = first.get(keyOf(name, field));
+      return shape.length < LONG_SHAPE || before === undefined ? shape : `: as in ${before}`;
+    });
+    for (const [name, field] of Object.entries(childrenOf(parameters))) {
+      const key = keyOf(name, field);
+      if (!first.has(key)) first.set(key, operation);
+    }
+    return i < full ? [] : [line];
+  });
 }
 
 /**

@@ -4,7 +4,7 @@ import type { JSONSchema } from '../models/types.ts';
 import { NONE } from './labels.ts';
 import { ranked, serverOf } from './ranking.ts';
 import type { Tools } from './registry.ts';
-import { openOperations, usageOf } from './schema.ts';
+import { openOperations, usagesOf } from './schema.ts';
 import type { FoundTool, Tool, ToolContext, ToolResult } from './types.ts';
 
 export const TOOL_SEARCH = 'tool_search';
@@ -38,7 +38,7 @@ interface Shown {
 /** A tool with its first `full` operations whole, or in short with none. */
 function shownWith(tool: readonly FoundTool[], full: number): Shown {
   const { name = '', description = '' } = tool[0] ?? {};
-  const others = tool.slice(full).map((f) => (full === 0 ? f.operation : usageOf(f.operation, f.parameters)));
+  const others = full === 0 ? tool.map((f) => f.operation) : usagesOf(tool, full);
   return {
     ...{ name, description: full === 0 ? cut(description, LINE) : description },
     operations: Object.fromEntries(tool.slice(0, full).map((f) => [f.operation, f.parameters])),

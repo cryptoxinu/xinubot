@@ -279,3 +279,37 @@ test('tool_search.room: the operation that is meant is whole, and what finds no 
   assert.deepEqual([other?.operations, other?.others], [{}, ['call']]);
   assert.ok((other?.description.length ?? 999) <= 100);
 });
+
+test('tool_search.once: what is inside a long field is told once, and the operation that has it is named', () => {
+  const plan = (day: string) => ({
+    ...{ type: 'object', required: ['day'] },
+    properties: {
+      day: { type: 'string', enum: [day] },
+      ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`part_${String(i)}`, { type: 'string' }])),
+    },
+  });
+  const op = (operation: string, properties: FoundTool['parameters']): FoundTool => ({
+    ...tool('planner', 'Plans', operation),
+    // So long that one of them alone has room as a whole.
+    parameters: { type: 'object', properties, required: ['plan'], description: 'It is long. '.repeat(300) },
+  });
+  const all = [
+    op('list', { plan: { type: 'string' } }),
+    op('create', { plan: plan('today') }),
+    op('update', { slug: { type: 'string' }, plan: plan('today') }),
+    op('move', { plan: plan('tomorrow') }),
+  ];
+  const others = (query: string): string[] => answerOf(query, all, 5).tools[0]?.others ?? [];
+
+  const [list, update, move = '', ...more] = others('create in the planner');
+  assert.deepEqual([list, update, more], ['list(plan)', 'update(slug?, plan: as in create)', []]);
+  assert.match(
+    move,
+    /^move\(plan\{day: tomorrow, part_0\?.*part_29\?\}\)$/,
+    'the same name, and another inside',
+  );
+
+  const [create = '', again] = others('list of the planner');
+  assert.match(create, /^create\(plan\{day: today, part_0\?.*part_29\?\}\)$/);
+  assert.equal(again, 'update(slug?, plan: as in create)');
+});
