@@ -45,6 +45,7 @@ public struct LockedTask<Act: View>: View {
   private let isStale: Bool
   private let who: String?
   private let act: Act
+  @Environment(\.dynamicTypeSize) private var textSize
 
   /// `who`: it is a call with them. `act` is the button below it.
   public init(
@@ -58,7 +59,9 @@ public struct LockedTask<Act: View>: View {
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: Space.m) {
+    // A call has a button as well, so larger words need the room of the label and some of the edges.
+    let isTight = who != nil && textSize > .large
+    VStack(alignment: .leading, spacing: isTight ? Space.tight : Space.m) {
       HStack(spacing: Space.m) {
         TaskSign(state)
         VStack(alignment: .leading, spacing: 0) {
@@ -69,8 +72,10 @@ public struct LockedTask<Act: View>: View {
           if who == nil || isStale { TaskLine(state, isStale: isStale) }
         }
         Spacer(minLength: 0)
-        Text(verbatim: "Xinu Bot").font(Letters.caption).foregroundStyle(Tint.text2)
-          .frame(maxHeight: .infinity, alignment: .top)
+        if !isTight {
+          Text(verbatim: "Xinu Bot").font(Letters.caption).foregroundStyle(Tint.text2)
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
       }
       .fixedSize(horizontal: false, vertical: true)
       if let total = state.stepsTotal, total > 0 {
@@ -79,9 +84,10 @@ public struct LockedTask<Act: View>: View {
       }
       if state.goesOn, !isStale { act }
     }
-    .foregroundStyle(Tint.ink).padding(Space.l)
+    .foregroundStyle(Tint.ink)
+    .padding(.horizontal, Space.l).padding(.vertical, isTight ? Space.ten : Space.l)
     // The system cuts what is higher than its frame.
-    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    .dynamicTypeSize(...(who == nil ? DynamicTypeSize.accessibility2 : .xxxLarge))
   }
 }
 

@@ -173,6 +173,20 @@ import XinuSigning
       }.padding(16), "followed-call", size: size)
   }
 
+  /// The lock screen cuts an activity off at 160 points, and the button stands at the end of it.
+  @Test(arguments: DynamicTypeSize.allCases)
+  func aCallIsSeenWholeOnTheLockScreen(_ size: DynamicTypeSize) throws {
+    let cases: [(RunState, Bool)] = [(.running, false), (.needsOwner, false), (.running, true)]
+    for (name, isStale) in cases {
+      let state = TaskActivityAttributes.ContentState(
+        state: name.rawValue, stepsDone: 0, stepsTotal: nil, asOf: now)
+      let card = LockedTask(state, isStale: isStale, who: "Harbour Kitchen") { TakeOverFace() }
+      let renderer = ImageRenderer(content: card.frame(width: 361).dynamicTypeSize(size))
+      let height = try #require(renderer.uiImage).size.height
+      #expect(height <= 160, "\(name.rawValue), \(isStale ? "stale" : "fresh")")
+    }
+  }
+
   // MARK: The share menu
 
   @Test(arguments: sizes) func sharePage(_ size: DynamicTypeSize) throws {
