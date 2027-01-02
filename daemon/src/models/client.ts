@@ -10,6 +10,8 @@ import type { Health } from './health.ts';
 import { type Clean, inTexts, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
 import { type EndpointProfile, type Profile, runsHere } from './profiles.ts';
+import type { ProxyUsage } from './proxy-usage.ts';
+import { isClaudeProxy } from './switch-policy.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, schemaPrompt, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
@@ -79,6 +81,7 @@ const images = (content: ContentBlock[]): string[] =>
 const unfenced = (text: string): string => /^\s*```(?:json)?\s*\n([\s\S]*?)\n```\s*$/.exec(text)?.[1] ?? text;
 
 interface FallbackClientOptions {
+  proxyUsage: ProxyUsage;
   clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;
@@ -222,7 +225,9 @@ export class FallbackClient implements ModelClient {
           passed.push(target);
           break;
         }
-        const barred = first ? this.#o.chain.barred(limited, target) : null;
+        const barred = first
+          ? (this.#o.chain.barred(limited, target) ?? this.#o.chain.proxyFallback(passed, target))
+          : null;
         if (barred !== null) {
           passed.push(barred);
           break;
@@ -429,7 +434,9 @@ export class FallbackClient implements ModelClient {
           this.#o.dated?.(new URL(profile.baseUrl).hostname, h.get('date'), leftAt);
         const seen = quotaIn(h, clock.now());
         // Pictures have limits of their own, and what is shown is that of the talk.
-        if (seen !== null && req.aside !== true && !isPicture) this.quota.set(profileKey(profile), seen);
+        if (seen === null || req.aside === true || isPicture) return;
+        if (isClaudeProxy(profile)) this.#o.proxyUsage.heard(profile, seen);
+        else this.quota.set(profileKey(profile), seen);
       },
     });
 

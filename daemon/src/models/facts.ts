@@ -6,6 +6,7 @@ import { familyOf, strengthsOf } from './families.ts';
 import { modelName, vendorName } from './names.ts';
 import type { PriceBook } from './prices.ts';
 import type { Profile, Profiles } from './profiles.ts';
+import { isClaudeProxy } from './switch-policy.ts';
 import type { ModelInfo, ModelRef, Wire } from './types.ts';
 import { type Strength, type Vendor, type VendorList, vendorAt } from './vendor-list.ts';
 
@@ -20,6 +21,7 @@ export interface KnownVendor {
   id: string;
   name: string;
   hasFamilies: boolean;
+  claudeProxy?: true;
 }
 export interface KnownKind {
   ref: ModelRef;
@@ -77,6 +79,9 @@ export function modelFacts(o: {
   wires: readonly Wire[];
 }): ModelFacts {
   const vendorOf = (p: Profile): KnownVendor => {
+    // Distinct addresses remain distinct vendors for routing untrusted content and authorizing a named agent.
+    if (isClaudeProxy(p))
+      return { id: p.provider, name: 'Claude proxy', hasFamilies: false, claudeProxy: true };
     const v = vendorAt(o.list, p);
     const id = v?.id ?? p.provider;
     return { id, name: v?.name ?? vendorName(p.provider), hasFamilies: (v?.families ?? []).length > 0 };

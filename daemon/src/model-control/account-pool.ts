@@ -6,13 +6,21 @@ import { givesTo } from '../models/entry.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { vendorName } from '../models/names.ts';
 import { EXTRA_USE_OPEN, type PlanDoor, endOf, planDoors, roomNow } from '../models/plan-door.ts';
-import { type SwitchMode, canSwitch, switchPolicy } from '../models/switch-policy.ts';
+import { tightest } from '../models/proxy-usage.ts';
+import {
+  CLAUDE_PROXY,
+  type SwitchMode,
+  accountGroup,
+  canSwitch,
+  switchPolicy,
+} from '../models/switch-policy.ts';
 import type {
   ContextPolicy,
   ModelControl,
   ModelRef,
   PlanRuntime,
   ProfileState,
+  QuotaCount,
   Skipped,
 } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
@@ -49,6 +57,7 @@ export interface AccountState {
   company: string;
   /** The program of a plan. Null: a key, which is paid by use. */
   runtime: PlanRuntime | null;
+  claudeProxy?: true;
   status: AccountStatus;
   /** Of its tightest limit. */
   leftPct?: number;
@@ -138,6 +147,8 @@ export function accountWords(a: AccountState, now: number, zone: string): string
   const full = a.resetsAt === undefined ? '' : `, full again ${timeWords(a.resetsAt, now, zone)}`;
   switch (a.status) {
     case 'available':
+      if (a.claudeProxy === true)
+        return a.leftPct === undefined ? 'ready, usage unknown' : `${a.leftPct}% left${full}`;
       return `${a.leftPct === undefined ? 'ready' : `${a.leftPct}% left`}${ends}`;
     case 'near_limit':
       return `only ${a.leftPct ?? 0}% left${full}${ends}`;
@@ -158,7 +169,7 @@ export function accountWords(a: AccountState, now: number, zone: string): string
 
 /** All accounts that this model is asked at, of one company and one program. */
 const isSibling = (p: ProfileState, of: ProfileState): boolean =>
-  p.kind === 'plan_login' && p.runtime !== undefined && p.runtime === of.runtime && p.profile !== of.profile;
+  accountGroup(p) !== undefined && accountGroup(p) === accountGroup(of) && p.profile !== of.profile;
 
 /**
  * The owner's accounts as one thing to look at and to choose from (R-148). It keeps nothing itself: limits stand in the
@@ -197,6 +208,7 @@ export class AccountPool implements AccountPoolPort {
     const states = all.map((p): AccountState => ({
       ...{ id: p.profile, label: names.get(p.profile) ?? p.provider, provider: p.provider },
       ...{ company: this.#companyOf(p), runtime: p.runtime ?? null },
+      ...(p.claudeProxy === true ? { claudeProxy: true as const } : {}),
       ...this.#standing(p, now),
       // A key that was never handed over has lost nothing.
       ...(p.runtime === undefined && !p.usable && keyless.has(p.profile)
@@ -205,11 +217,11 @@ export class AccountPool implements AccountPoolPort {
       used: used.get(p.profile) ?? NOTHING,
     }));
     const groupOf = (a: AccountState): AccountState[] => states.filter((b) => isOfOne(a, b));
-    if (states.every((a) => groupOf(a).length < 2)) return states;
+    if (states.every((a) => a.claudeProxy !== true && groupOf(a).length < 2)) return states;
     const inUse = this.#o.inUse?.(r);
     return states.map((a) => {
       const group = groupOf(a);
-      if (group.length < 2) return a;
+      if (group.length < 2 && a.claudeProxy !== true) return a;
       const active = group.find((b) => b.id === inUse)?.id ?? this.#active(r, group);
       return { ...a, role: active === a.id ? 'active' : 'backup' };
     });
@@ -218,7 +230,10 @@ export class AccountPool implements AccountPoolPort {
   summary(r: Reader, o: { space?: string } = {}): string {
     const [now, zone] = [this.#o.clock.now(), ownerZone(r)];
     return this.accounts(r, o)
-      .map((a) => `${a.label}: ${accountWords(a, now, zone)}`)
+      .map((a) => {
+        const role = a.claudeProxy === true && a.role !== undefined ? ` (${a.role})` : '';
+        return `${a.label}${role}: ${accountWords(a, now, zone)}`;
+      })
       .join('; ');
   }
 
@@ -227,7 +242,7 @@ export class AccountPool implements AccountPoolPort {
     const isNews = (a: AccountState): boolean =>
       ['near_limit', 'exhausted', 'expired'].includes(a.status) ||
       (USABLE.has(a.status) && a.endsSoon === true);
-    const plans = this.accounts(r, { space }).filter((a) => a.runtime !== null);
+    const plans = this.accounts(r, { space }).filter((a) => a.runtime !== null || a.claudeProxy === true);
     if (!plans.some(isNews)) return '';
     const zone = ownerZone(r);
     return [
@@ -275,20 +290,30 @@ export class AccountPool implements AccountPoolPort {
     return unique(
       refs.flatMap((ref) => {
         const own = profiles.find((p) => p.provider === ref.provider && p.profile === ref.profile);
-        if (own?.runtime === undefined) return [ref];
+        if (own === undefined) return [ref];
+        const group = accountGroup(own);
+        if (group === undefined) return [ref];
         const may = profiles
           .filter((p) => isSibling(p, own) && this.#offers(control, p, ref.model))
           .map((p) => ({ p, ref: { ...ref, provider: p.provider, profile: p.profile } }))
           .filter(({ p, ref: at }) => this.#mayAnswer(control, p, at, policy, now));
-        const first = firstPlans[own.runtime];
+        const first = firstPlans[group];
         const lead =
           first === undefined || first.at <= chosenAt ? [] : may.filter((x) => x.p.profile === first.account);
         const others = this.#byRoom(
           may.filter((x) => !lead.includes(x)),
           now,
         );
-        const rest = this.#takingOver(switching, [...lead.map((x) => x.p), own], others);
-        return [...lead.map((x) => x.ref), ref, ...rest.map((x) => x.ref)];
+        // If a proxy was put first, the former address is a backup and must pass the switch policy too.
+        const moved = group === CLAUDE_PROXY && lead.length > 0;
+        const named = { p: own, ref };
+        const start = moved ? lead : [...lead, named];
+        const rest = this.#takingOver(
+          switching,
+          start.map((x) => x.p),
+          moved ? [named, ...others] : others,
+        );
+        return [...start, ...rest].map((x) => x.ref);
       }),
     );
   }
@@ -319,12 +344,14 @@ export class AccountPool implements AccountPoolPort {
     const now = this.#o.clock.now();
     for (const { ref, why } of skipped) {
       const own = profiles.find((p) => p.profile === ref.profile);
-      if (own?.runtime === undefined || !HELD.has(why) || !canSwitch(own.runtime)) continue;
+      if (own === undefined || !HELD.has(why)) continue;
+      if (own.claudeProxy !== true && (own.runtime === undefined || !canSwitch(own.runtime))) continue;
       const found = profiles.find((p) => {
         const at = { ...ref, provider: p.provider, profile: p.profile };
         return (
           isSibling(p, own) &&
-          switchPolicy(endOf(own), endOf(p), 'unavailable').policy !== 'not_allowed' &&
+          (own.claudeProxy === true ||
+            switchPolicy(endOf(own), endOf(p), 'unavailable').policy !== 'not_allowed') &&
           this.#offers(control, p, ref.model) &&
           control.choices([at], policy)[0]?.skipped === undefined &&
           USABLE.has(this.#standing(p, now).status)
@@ -373,7 +400,8 @@ export class AccountPool implements AccountPoolPort {
     const ids = [...new Set(asked.map((s) => s.ref.profile))];
     const all = control?.profiles().filter((p) => ids.includes(p.profile)) ?? [];
     const [one] = all;
-    if (one?.runtime === undefined || asked.some((s) => !HELD.has(s.why))) return null;
+    if (one === undefined || accountGroup(one) === undefined || asked.some((s) => !HELD.has(s.why)))
+      return null;
     if (all.length !== ids.length || all.some((p) => p !== one && !isSibling(p, one))) return null;
     // An outage of the company is no limit of anybody.
     if (all.some((p) => p.held?.cause === 'vendor')) return null;
@@ -440,7 +468,7 @@ export class AccountPool implements AccountPoolPort {
   #active(r: Reader, group: readonly AccountState[]): string | undefined {
     const { switching, firstPlans } = readBounds(r);
     const [one] = group;
-    const runtime = one?.runtime ?? null;
+    const runtime = one?.claudeProxy === true ? CLAUDE_PROXY : (one?.runtime ?? null);
     const put = runtime === null ? undefined : group.find((a) => a.id === firstPlans[runtime]?.account);
     const first = put ?? one;
     if (first === undefined || USABLE.has(first.status)) return first?.id;
@@ -507,16 +535,26 @@ export class AccountPool implements AccountPoolPort {
 
 /** Several plans of one program, or several keys at one place. A plan and a key are never one group. */
 const isOfOne = (a: AccountState, b: AccountState): boolean =>
-  a.runtime === null ? b.runtime === null && a.provider === b.provider : a.runtime === b.runtime;
+  a.claudeProxy === true || b.claudeProxy === true
+    ? a.claudeProxy === b.claudeProxy
+    : a.runtime === null
+      ? b.runtime === null && a.provider === b.provider
+      : a.runtime === b.runtime;
+
+function proxyRoom(limit: QuotaCount | undefined): number | null {
+  if (limit?.left === 0) return 0;
+  return limit?.of === undefined ? null : (100 * limit.left) / limit.of;
+}
 
 function ofKey(
   p: ProfileState,
 ): Pick<AccountState, 'status' | 'leftPct' | 'resetsAt' | 'cooldownUntil' | 'authExpiresAt' | 'endsSoon'> {
   if (p.state === 'sign_in_lost') return { status: 'expired' };
-  const room = roomOf(p);
+  const limit = tightest(p.quota);
+  // The spending page shows prepaid credit separately from the proxy's usage window.
+  const room = p.claudeProxy === true ? proxyRoom(limit) : roomOf(p);
   const leftPct = room === null ? undefined : Math.floor(room);
-  const at = [p.quota?.tokens?.resetsAt, p.quota?.requests?.resetsAt].filter((x) => x !== undefined);
-  const resets = at.length === 0 ? {} : { resetsAt: Math.max(...at) };
+  const resets = limit?.resetsAt === undefined ? {} : { resetsAt: limit.resetsAt };
   const left = leftPct === undefined ? {} : { leftPct };
   if (p.state === 'quota')
     return { status: 'exhausted', leftPct: 0, ...(p.until === undefined ? {} : { resetsAt: p.until }) };

@@ -59,24 +59,45 @@ function durationMs(text: string): number | null {
   return parts.reduce((sum, p) => sum + Number(p[1]) * unit[p[2] as keyof typeof unit], 0);
 }
 
+/** ISO time, or a Unix timestamp in seconds or milliseconds. */
+export function resetTime(value: unknown): number {
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  if (/^\d{10}$/.test(text)) return Number(text) * 1000;
+  if (/^\d{13}$/.test(text)) return Number(text);
+  return /^\d{4}-\d\d-\d\dT/.test(text) ? Date.parse(text) : NaN;
+}
+
 /** What the headers say about the limits of this key. Null when they say nothing. */
 export function quotaIn(h: Headers, now: number): QuotaSeen | null {
-  const pick = (kind: 'requests' | 'tokens'): QuotaSeen => {
-    const left = h.get(`anthropic-ratelimit-${kind}-remaining`) ?? h.get(`x-ratelimit-remaining-${kind}`);
-    if (left === null || !/^\d+$/.test(left)) return { seenAt: now };
-    const date = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) ?? '');
-    const wait = durationMs(h.get(`x-ratelimit-reset-${kind}`) ?? '');
-    const resetsAt = Number.isFinite(date) ? date : wait === null ? null : now + wait;
-    const of = h.get(`anthropic-ratelimit-${kind}-limit`) ?? h.get(`x-ratelimit-limit-${kind}`);
-    const count = {
+  const seen: QuotaSeen = { seenAt: now };
+  const pick = (field: 'requests' | 'tokens' | 'inputTokens' | 'outputTokens', kind: string): void => {
+    const forms = [
+      `anthropic-ratelimit-${kind}-`,
+      `x-ratelimit-${kind}-`,
+      ...(kind === 'requests' ? ['x-ratelimit-'] : []),
+    ];
+    const prefix = forms.find((s) => h.has(`${s}remaining`));
+    const get = (part: string): string =>
+      h.get(prefix === undefined ? `x-ratelimit-${part}-${kind}` : prefix + part) ?? '';
+    const left = get('remaining');
+    if (!/^\d+$/.test(left) || !Number.isSafeInteger(Number(left))) return;
+    const of = get('limit');
+    const total = /^[1-9]\d*$/.test(of) && Number.isSafeInteger(Number(of)) ? Number(of) : null;
+    if (total !== null && Number(left) > total) return;
+    const reset = get('reset');
+    const wait = reset.length <= 64 ? durationMs(reset) : null;
+    const at = wait !== null ? now + Math.ceil(wait) : resetTime(reset);
+    seen[field] = {
       left: Number(left),
-      ...(of !== null && /^[1-9]\d*$/.test(of) ? { of: Number(of) } : {}),
-      ...(resetsAt === null ? { snapshot: true as const } : { resetsAt }),
+      ...(total === null ? {} : { of: total }),
+      ...(Number.isSafeInteger(at) && at <= 8.64e15 ? { resetsAt: at } : { snapshot: true }),
     };
-    return { [kind]: count, seenAt: now };
   };
-  const seen = { ...pick('requests'), ...pick('tokens') };
-  return seen.requests === undefined && seen.tokens === undefined ? null : seen;
+  pick('requests', 'requests');
+  pick('tokens', 'tokens');
+  pick('inputTokens', 'input-tokens');
+  pick('outputTokens', 'output-tokens');
+  return Object.keys(seen).length === 1 ? null : seen;
 }
 
 interface TransportOptions {

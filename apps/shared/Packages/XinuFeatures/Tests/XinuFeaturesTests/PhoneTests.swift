@@ -344,6 +344,22 @@ import XinuVerify
     #expect(SpendingWords.changed(from: nil, to: 10_000_000) == "$10")
   }
 
+  @Test func proxyAccountShowsItsRoleAndWindow() throws {
+    let used = #"{"requests":0,"tokens":0,"costMicro":0}"#
+    let value = """
+      {
+        "provider":"claude-proxy-2","profile":"p","label":"Second","paidBy":"request",
+        "state":"ok","left":"unknown","today":\(used),"month":\(used),
+        "account":{"status":"available","role":"active","words":"75% left, full again tomorrow",
+          "leftPct":75,"requests":0,"inputTokens":0,"outputTokens":0,"costMicro":0}
+      }
+      """
+    let signIn = try JSONDecoder().decode(SignIns.SignIn.self, from: Data(value.utf8))
+    let words = SpendingWords.left(of: signIn, now: Date(timeIntervalSince1970: 0))
+    #expect(words.hasPrefix("Active · 75% left, full again tomorrow."))
+    #expect(!words.contains("doesn’t say"))
+  }
+
   @Test func littleCreditIsMarked() throws {
     func signIn(_ left: String) throws -> SignIns.SignIn {
       let used = #"{"requests":0,"tokens":0,"costMicro":0}"#

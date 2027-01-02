@@ -14,6 +14,7 @@ import type {
 } from '../models/types.ts';
 import { modelName } from '../models/names.ts';
 import { EXTRA_USE_OPEN } from '../models/plan-door.ts';
+import { accountGroup } from '../models/switch-policy.ts';
 import type { Clock } from '../ports.ts';
 import { isLeftToAutomatic, modelsSetUp } from '../prompt/built-in-sources.ts';
 import { firstInUse } from '../runtime/alone-chain.ts';
@@ -424,7 +425,7 @@ export class Resolver {
         const p = stateOf(ref);
         return {
           ...{ ref, usable: why === undefined, barred: why === 'limit', room: roomOf(p) },
-          plan: p?.runtime ?? null,
+          plan: p === undefined ? null : (accountGroup(p) ?? null),
         };
       }),
       headroomPct,

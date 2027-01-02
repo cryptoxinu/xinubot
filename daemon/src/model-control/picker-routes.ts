@@ -90,6 +90,7 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   mount<RouteInput, Json>('GET /models/doors', {
     async prepare(): Promise<Looked> {
       await p.plansKnown();
+      await p.control().refreshProxyUsage?.();
       return signIns.look(read(signIns.waiting));
     },
     handle: (t, _, c, looked) =>

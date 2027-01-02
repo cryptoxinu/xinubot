@@ -19,6 +19,7 @@ import { type Checks, messageAt, placeOf, policyAt, threadAt } from './check.ts'
 import { optionsFor } from './options.ts';
 import type { Places } from './places.ts';
 import type { Resolver } from './resolver.ts';
+import type { SignIns } from './sign-ins.ts';
 import { type Place, ROLES, SCOPES, type Scope, type Where } from './types.ts';
 import { useView } from './usage.ts';
 
@@ -29,6 +30,7 @@ export interface RouteParts {
   places: Places;
   resolver: Resolver;
   changes: Changes;
+  signIns: SignIns;
   prices: () => Prices | null;
 }
 
@@ -126,13 +128,20 @@ export function mountRoutes(p: RouteParts): void {
   });
 
   mount<RouteInput, Json>('GET /models/usage', {
+    async prepare() {
+      await p.control().refreshProxyUsage?.();
+    },
     handle(t, _, c) {
       const bots =
         p
           .roster()
           ?.all(t)
           .map((b) => b.slug) ?? [];
-      return ok(useView(t, { clock: p.clock, control: p.control(), bots, deviceId: c.deviceId }));
+      const control = p.control();
+      const accounts = control.profiles().some((x) => x.claudeProxy === true)
+        ? { accounts: p.signIns.uses(t, c.deviceId) }
+        : {};
+      return ok(useView(t, { clock: p.clock, control, bots, deviceId: c.deviceId, ...accounts }));
     },
   });
 }

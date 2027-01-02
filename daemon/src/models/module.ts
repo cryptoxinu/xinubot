@@ -22,6 +22,7 @@ import { pictureMakers } from './makers.ts';
 import { PolicyFilter, ownModelsOf } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
 import { Profiles } from './profiles.ts';
+import { ProxyUsage } from './proxy-usage.ts';
 import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
 import { switchMode } from './switch-policy.ts';
@@ -106,7 +107,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       );
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
-      const parts = { clock, profiles, breakers, prices, filter, health };
+      const parts = { clock, profiles, breakers, prices, filter, health, proxyUsage: new ProxyUsage(clock) };
       catalogue = new Catalogue({
         ...parts,
         store,

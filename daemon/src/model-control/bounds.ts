@@ -4,20 +4,20 @@ import { ALL, spent } from '../engine/usage.ts';
 import { XinuError } from '../errors.ts';
 import type { KnownKind } from '../models/facts.ts';
 import type { Disowned } from '../gateway/ports.ts';
-import { type SwitchMode, switchMode } from '../models/switch-policy.ts';
-import { PLAN_RUNTIMES, type PlanRuntime } from '../models/types.ts';
+import { type AccountGroup, CLAUDE_PROXY, type SwitchMode, switchMode } from '../models/switch-policy.ts';
+import { PLAN_RUNTIMES } from '../models/types.ts';
 import { ceilingOf } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 
 /** From this part of the limit of a day on Automatic is careful, unless the owner names an amount. */
 const CAREFUL_SHARE = 0.6;
 
-/** The plan that the owner has put first at its company, and when. A model that they choose after that counts more. */
+/** The plan or proxy that the owner has put first at its company, and when. A model that they choose after that counts more. */
 export interface FirstPlan {
   account: string;
   at: number;
 }
-export type FirstPlans = Partial<Record<PlanRuntime, FirstPlan>>;
+export type FirstPlans = Partial<Record<AccountGroup, FirstPlan>>;
 
 /** What the owner lets Automatic do (R-563). That it may take one of the class `top` is signed, and stands in the entry. */
 export interface Bounds {
@@ -41,7 +41,7 @@ export interface BoundsChange {
   strongToday?: boolean;
   switching?: SwitchMode;
   /** This plan is asked first at its company from now on. */
-  first?: { runtime: PlanRuntime; account: string };
+  first?: { runtime: AccountGroup; account: string };
 }
 
 /** Where the owner's switch for a model stands: one for its family, or for itself where its vendor has none. */
@@ -68,7 +68,7 @@ export function readBounds(r: Reader): Bounds {
 function firstPlansIn(v: unknown): FirstPlans {
   const all = typeof v === 'object' && v !== null ? (v as Record<string, Partial<FirstPlan> | null>) : {};
   return Object.fromEntries(
-    PLAN_RUNTIMES.flatMap((runtime) => {
+    [...PLAN_RUNTIMES, CLAUDE_PROXY].flatMap((runtime) => {
       const { account, at } = all[runtime] ?? {};
       return typeof account === 'string' && typeof at === 'number' ? [[runtime, { account, at }]] : [];
     }),

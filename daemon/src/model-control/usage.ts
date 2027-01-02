@@ -1,3 +1,4 @@
+import type { ModelAccountUse } from '@xinu/proto';
 import { periodsNow } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type Scope, countBy, shownTo } from '../engine/usage.ts';
@@ -25,6 +26,7 @@ export interface SignInUse extends Times {
   /** Of a plan nothing is paid by the request, so its cost here is no money that was spent. */
   paidBy: 'request' | 'plan';
   state: ProfileState['state'];
+  account?: ModelAccountUse;
   /** When it can be used again, if it cannot be now and that is known. */
   freeAt?: number;
   allowance?: string;
@@ -60,7 +62,13 @@ const plus = (a: Used, b: Used): Used => ({
 /** The use of each sign-in and each bot, for a device that sees no talk that is private to another. */
 export function useView(
   r: Reader,
-  o: { clock: Clock; control: ModelControl; bots: readonly string[]; deviceId: string },
+  o: {
+    clock: Clock;
+    control: ModelControl;
+    bots: readonly string[];
+    deviceId: string;
+    accounts?: ReadonlyMap<string, ModelAccountUse>;
+  },
 ): UseView {
   const { day: today, month } = periodsNow(r, o.clock.now());
   const periods = { today, month };
@@ -80,6 +88,7 @@ export function useView(
   const profiles = o.control.profiles().map((p): SignInUse => {
     const used = bySignIn.get(p.profile) ?? { today: NOTHING, month: NOTHING };
     bySignIn.delete(p.profile);
+    const account = p.claudeProxy === true ? o.accounts?.get(p.profile) : undefined;
     return {
       ...{
         provider: p.provider,
@@ -90,6 +99,7 @@ export function useView(
       ...{ paidBy: p.kind === 'plan_login' ? 'plan' : 'request', state: p.state },
       ...(p.until === undefined ? {} : { freeAt: p.until }),
       ...(p.allowance === undefined ? {} : { allowance: p.allowance }),
+      ...(account === undefined ? {} : { account }),
       ...{ left: leftOf(p), ...used },
     };
   });

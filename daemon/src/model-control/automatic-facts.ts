@@ -8,7 +8,7 @@ import { givesTo } from '../models/entry.ts';
 import type { KnownKind, ModelFacts } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
 import { endOf, planDoors, roomNow } from '../models/plan-door.ts';
-import { switchPolicy } from '../models/switch-policy.ts';
+import { CLAUDE_PROXY, accountGroup, switchPolicy } from '../models/switch-policy.ts';
 import type { ContextPolicy, ModelControl, ModelRef, ProfileState } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import { itemsInForce, runLimit } from '../policy/signed-items.ts';
@@ -104,6 +104,17 @@ export function gather(r: Reader, o: FactsParts, role: Role, w: Where, wanted: W
     wantsPictures: said.hasPicture || wanted.seesPictures === true,
   }).filter((c) => wanted.among?.(c) ?? true);
   const last = kind === 'talk' ? lastIn(r, w.threadId, known) : null;
+  // A preference for the proxy group follows a manual account change. Do not rewrite the identity of a
+  // previous answer: the boundary for text from outside is still the address that received it.
+  const proxy = bounds.firstPlans[CLAUDE_PROXY];
+  const prefers = (id: string | null): boolean =>
+    known.some((k) => k.vendor.claudeProxy === true && k.vendor.id === id);
+  const preferred = candidates.find((c) => c.ref.profile === proxy?.account && c.isBarred !== true);
+  const switched = proxy !== undefined && last !== null && proxy.at > last.at && prefers(last.vendor);
+  const askFirst =
+    preferred !== undefined && (prefers(bounds.askFirst) || (bounds.askFirst === null && switched))
+      ? preferred.vendor
+      : bounds.askFirst;
   const isEfficient = wanted.isEfficient === true;
   const fit = fitting(candidates, {
     ...{ control, known },
@@ -113,7 +124,7 @@ export function gather(r: Reader, o: FactsParts, role: Role, w: Where, wanted: W
     tokens: isEfficient ? (last?.tokens ?? 0) : 0,
   });
   return {
-    ...{ known, bounds, today, mayUsePlans },
+    ...{ known, bounds: { ...bounds, askFirst }, today, mayUsePlans },
     ...fit,
     facts: {
       ...{ kind, now, isTainted: labels.untrusted, isCareful: today.isCareful },
@@ -281,14 +292,13 @@ export function candidatesOf(
   const limitOf = ({ ref }: KnownKind): Out | null => {
     const to = endAt(ref);
     if (to === undefined) return null;
+    const group = accountGroup(to);
     const isOfOne = (p: ProfileState | undefined): boolean =>
-      to.runtime !== undefined && p?.runtime === to.runtime;
+      group !== undefined && p !== undefined && accountGroup(p) === group;
     const found = barred.find((c) => sameRef(c.ref, ref));
     const others = held.filter((x) => !isOfOne(endAt(x)));
     const no =
-      found === undefined || to.runtime === undefined
-        ? found
-        : control.choices([...others, ref], policy).at(-1);
+      found === undefined || group === undefined ? found : control.choices([...others, ref], policy).at(-1);
     if (no?.skipped?.why === 'limit') return no.skipped;
     return fullPlans.some(
       (p) =>
@@ -316,15 +326,20 @@ export function candidatesOf(
       ),
   });
   const sinceOf = (k: KnownKind): number => since.get(k.ref.provider) ?? since.size;
-  const isFirst = ({ ref, isPlan }: KnownKind): boolean =>
-    isPlan && Object.values(bounds.firstPlans).some((f) => f.account === ref.profile);
-  // The plan that the owner has put first at its company stands just before the others of it, and moves no company.
-  const of = (k: KnownKind): number =>
-    isFirst(k)
-      ? Math.min(
-          ...open.filter((x) => x.k.isPlan && x.k.vendor.id === k.vendor.id).map((x) => sinceOf(x.k)),
-        ) - 0.5
-      : sinceOf(k);
+  const isFirst = ({ ref }: KnownKind): boolean => {
+    const p = endAt(ref);
+    const group = p === undefined ? undefined : accountGroup(p);
+    return group !== undefined && bounds.firstPlans[group]?.account === ref.profile;
+  };
+  // A preferred account stands just before its siblings without moving any other company.
+  const siblings = (a: KnownKind, b: KnownKind): boolean =>
+    a.vendor.claudeProxy === true
+      ? b.vendor.claudeProxy === true
+      : a.isPlan === b.isPlan && a.vendor.id === b.vendor.id;
+  const of = (k: KnownKind): number => {
+    if (!isFirst(k)) return sinceOf(k);
+    return Math.min(...open.filter((x) => siblings(k, x.k)).map((x) => sinceOf(x.k))) - 0.5;
+  };
   const pictures = (k: KnownKind): number =>
     o.wantsPictures && !k.info.capabilities.includes('images') ? 1 : 0;
   const order = open.toSorted(
@@ -343,7 +358,7 @@ export function candidatesOf(
       order.findIndex(({ k: x }) => x.ref.profile === k.ref.profile && x.family === k.family) === i,
   );
   return newest.map(({ k, out }): Candidate => {
-    const no = k.isPlan ? whyNot(k.ref) : null;
+    const no = whyNot(k.ref);
     return {
       ...{ ref: k.ref, vendor: k.vendor.id, strength: k.strength ?? 'top', isPlan: k.isPlan, price: k.price },
       out: out ?? no ?? limitOf(k),

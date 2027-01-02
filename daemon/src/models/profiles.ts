@@ -12,7 +12,7 @@ import {
   type PlanRuntime,
   type Wire,
 } from './types.ts';
-import { canSwitch } from './switch-policy.ts';
+import { canSwitch, isClaudeProxy } from './switch-policy.ts';
 import { SHIPPED, type VendorList, modelsOfPlan } from './vendor-list.ts';
 
 /** One sign-in at a provider: a row of `accounts` of kind `provider`, with `config.provider` as its settings. */
@@ -151,8 +151,12 @@ function readProfile(row: AccountRow, list: VendorList): Profile {
   }
   const address = typeof baseUrl === 'string' ? baseUrl : OWN_ADDRESS[wire as Wire];
   if (address === undefined) return bad('a compatible endpoint needs a base address');
+  const url = checkedAddress(address);
+  const proxy = isClaudeProxy({ kind: 'endpoint', provider: slug, wire });
+  if (proxy && (auth !== 'api_key' || !url.startsWith('https://')))
+    return bad('a Claude proxy needs a private socket or HTTPS and a key');
   return {
-    ...{ ...signIn, kind: 'endpoint', wire: wire as Wire, baseUrl: checkedAddress(address), auth },
+    ...{ ...signIn, kind: 'endpoint', wire: wire as Wire, baseUrl: url, auth },
     keyName: typeof keyName === 'string' ? keyName : `provider.${slug}.${row.id}`,
   };
 }

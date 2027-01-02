@@ -98,11 +98,18 @@ enum SpendingWords {
 
   /// What is left of a sign-in. What nobody says is said too, and is never a zero.
   static func left(of signIn: SignIns.SignIn, now: Date) -> String {
-    if let until = signIn.freeAt, signIn.state != "ok" {
+    if let until = signIn.freeAt, signIn.state != "ok", signIn.account == nil {
       return "Used up. Back \(at(until, now))."
     }
     var parts: [String] = []
-    if let counted = signIn.left?.tokens ?? signIn.left?.requests {
+    if let account = signIn.account {
+      switch account.role {
+      case .active?: parts.append("Active ·")
+      case .backup?: parts.append("Backup ·")
+      default: break
+      }
+      parts.append("\(account.words).")
+    } else if let counted = signIn.left?.tokens ?? signIn.left?.requests {
       let again = counted.resetsAt.map { ", full again \(at($0, now))" } ?? ""
       if let of = counted.of, of > 0 {
         let part = Percent.words(part: Double(counted.left) / Double(of))
@@ -116,7 +123,7 @@ enum SpendingWords {
       parts.append("\(Money.words(credit.left))\(of) of your credit left.")
     }
     let hasCredit = signIn.left?.creditMicro != nil || signIn.left?.sharedCreditMicro != nil
-    if signIn.left?.tokens == nil, signIn.left?.requests == nil, !hasCredit {
+    if signIn.account == nil, signIn.left?.tokens == nil, signIn.left?.requests == nil, !hasCredit {
       parts.append("\(provider(signIn.provider)) doesn’t say how much is left.")
     }
     if signIn.paidBy == "request", !hasCredit { parts.append("No credit entered.") }

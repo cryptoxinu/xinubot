@@ -91,6 +91,7 @@ public struct SignIns: Decodable, Sendable, Equatable {
     public let profile: String
     public let label: String
     public let paidBy: String
+    public let account: ModelAccountUse?
     public let state: String
     public let freeAt: Millis?
     /// Nil when nobody says how much is left.
@@ -99,7 +100,7 @@ public struct SignIns: Decodable, Sendable, Equatable {
     public let month: Used
 
     private enum Key: String, CodingKey {
-      case provider, profile, label, paidBy, state, freeAt, left, today, month
+      case provider, profile, label, paidBy, account, state, freeAt, left, today, month
     }
     private enum LeftKey: String, CodingKey {
       case tokens, requests, creditMicro, sharedCreditMicro
@@ -111,6 +112,7 @@ public struct SignIns: Decodable, Sendable, Equatable {
       profile = try fields.decode(String.self, forKey: .profile)
       label = try fields.decode(String.self, forKey: .label)
       paidBy = try fields.decode(String.self, forKey: .paidBy)
+      account = try fields.decodeIfPresent(ModelAccountUse.self, forKey: .account)
       state = try fields.decode(String.self, forKey: .state)
       freeAt = try fields.decodeIfPresent(Millis.self, forKey: .freeAt)
       today = try fields.decode(Used.self, forKey: .today)

@@ -26,11 +26,18 @@ export async function modelOnSocket(
   path: string,
   server: WireServer,
   wire: 'openai_compatible' | 'anthropic' = 'openai_compatible',
+  usage?: () => unknown,
 ): Promise<ModelSocket> {
   const { port, pathname } = new URL(server.baseUrl(wire));
   let opened = 0;
   const http = createServer((req, res) => {
     const { method, headers } = req;
+    if (method === 'GET' && req.url === '/usage') {
+      const body = usage?.();
+      res.writeHead(body === undefined ? 404 : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+      return;
+    }
     const at = pathname.replace(/\/v1$/, '') + (req.url ?? '');
     const onward = request({ host: '127.0.0.1', port, path: at, method, headers }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.headers);
