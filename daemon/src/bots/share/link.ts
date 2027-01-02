@@ -9,11 +9,11 @@ export const LINK = 'xinu://share/bot/';
 /** The same for a browser. What stands behind the `#` is never sent to the server of the page. */
 const WEB_LINK = 'https://xinu.bot/share#bot=';
 /**
- * Whether a link for a browser is given out. On since 2027-01-01 by the owner's decision. It is only safe while the
- * owner holds that domain and its page hands the link on to the app without reading it: whoever else holds the domain
- * could read each bot that is shared. One that comes in is read in any case, as nothing is fetched for it.
+ * Whether a link for a browser is given out. It opens once the owner holds that domain and its page hands the link on to
+ * the app without reading it: until then whoever holds the domain could read each bot that is shared. One that comes in is
+ * read in any case, as nothing is fetched for it.
  */
-export const WEB_LINKS: { open: boolean } = { open: true };
+export const WEB_LINKS: { open: boolean } = { open: false };
 
 /** The second scheme is the older one of the apps. */
 const FORM = /(?:xinu(?:bot)?:\/\/share\/bot\/|https:\/\/xinu\.bot\/share\/?#bot=)([A-Za-z0-9_-]+)/gi;

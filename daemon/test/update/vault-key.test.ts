@@ -87,7 +87,7 @@ async function withLostDevice(mac: UpdateMac): Promise<void> {
   mac.change(
     `INSERT INTO vault_keys (recipient, key_id, vault_pub, wrap, proof, owner_pub, generation, state, created_at, revoked_at)
      SELECT 'dev_gone', key_id, vault_pub, '', proof, owner_pub, generation, 'revoked', created_at, created_at
-     FROM vault_keys`,
+     FROM vault_keys WHERE recipient <> 'recovery'`,
   );
   await mac.up();
 }

@@ -100,7 +100,7 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   // Under its new id nothing is sealed for it yet, and it is told so.
   const shut = await listed(phone);
   assert.deepEqual([shut.opens, shut.setUp], [false, true]);
-  await assert.rejects(vaultOwner(phone, vault, old).setUp(), { code: 'needs_device' });
+  await assert.rejects(vaultOwner(phone, vault, old).giveKey(), { code: 'needs_device' });
   // As if the paper key had let it in: a wrap is for one device and for the approval key that it has now (VR-9), and
   // pairing again makes a new one.
   const letIn = (approvalKey: string | undefined): void => {
@@ -132,7 +132,7 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   );
   assert.equal((await listed(phone)).items.find((i) => i.id === one)?.choice, 'ask');
 
-  await owner.setUp();
+  await owner.giveKey();
   assert.equal((await listed(phone)).host, 'same');
   await owner.choose(one, 'always');
   assert.deepEqual((await listed(phone)).wereAlways, [two]);

@@ -40,7 +40,7 @@ test('ask.other_device: a new Mac asks, the phone hears its key from Xinu Host a
   assert.deepEqual(heard.devices, [{ deviceId: mac.id, vaultPub: its.chip.pub }]);
   assert.deepEqual(
     holders.map((h) => h.recipient),
-    [x.phone.id],
+    [x.phone.id, 'recovery'],
   );
   const { deviceId: forDevice, ...wrap } = (await x.held()).letIn(mac.id, its.chip.pub);
   const body = { kind: 'vault_device' as const, ownerPub: x.owner.pub, forDevice, ...wrap };
@@ -83,11 +83,11 @@ test('restore.paper_only: with no device left the key that was typed from paper 
   const x = await vaultLab(t);
   const { vault } = x.mac;
   const list = async (d = x.phone): Promise<JsonObject> => d.call('GET', '/vault/items');
-  await x.setUp();
-  assert.equal((await list())['paper'], 'none');
-  const paper = new PairOfKeys();
-  vault.recoveryPub = paper.pub;
   await x.keys();
+  assert.equal((await list())['paper'], 'none');
+  await x.setUp();
+  assert.equal((await list())['paper'], 'ready');
+  const paper = await x.newPaper();
   assert.equal((await list())['paper'], 'waits');
   await x.letPaperIn();
   assert.equal((await list())['paper'], 'ready');

@@ -8,9 +8,9 @@ import XinuVaultBox
 import XinuVerify
 
 /// Whether the app sets up the vault. Before that the Mac can open every item; after it only this device's face can, and
-/// a new face or a lost phone would close them all for good, unless the recovery key opens them too (L81b). On since
-/// 2027-01-01 by the owner's decision. Still owed: the rehearsal (docs/operations/vault-rehearsal.md). No setting of the
-/// owner turns it.
+/// a new face or a lost phone would close them all for good, unless the recovery key opens them too (L81b). So no vault
+/// begins without one, here and in the daemon. On since 2027-01-01 by the owner's decision. Still owed: the rehearsal
+/// (docs/operations/vault-rehearsal.md). No setting of the owner turns it.
 public enum VaultSetUp {
   public static let isOn = true
 }
@@ -18,6 +18,8 @@ public enum VaultSetUp {
 public enum VaultProblem: Error, Equatable {
   /// Nobody has set up the vault, and this build does not do it.
   case notYet
+  /// The Mac has no recovery key yet, and without one no vault begins.
+  case noRecoveryKey
   /// This device holds no key of the vault: it cannot approve, or another device has not let it in yet.
   case cannotOpen
   /// Nothing opens it any more: no device, and no recovery key.

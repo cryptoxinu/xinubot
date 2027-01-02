@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { routes } from '../../src/routes.ts';
+import { noteHost } from '../../src/vault/asks.ts';
 import { dropDevice } from '../../src/vault/setup.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { filesIn, finds } from '../support/spellings.ts';
@@ -49,23 +50,28 @@ test("keys.setup: the first signature gives the vault the owner's key, whose pri
   assert.deepEqual(finds(x.owner.secret, places), []);
   // The app may have missed the answer.
   await x.setUp();
-  assert.equal(x.g.rows('SELECT recipient FROM vault_keys').length, 1);
+  assert.deepEqual(
+    x.g.rows('SELECT recipient FROM vault_keys ORDER BY recipient').map((r) => r['recipient']),
+    [x.phone.id, 'recovery'],
+  );
   assert.equal(told().length, 1);
 });
 
 test('keys.setup: a key that the owner did not sign, or a second one, is refused and leaves no trace', async (t) => {
   const x = await vaultLab(t);
   const wrap = x.owner.letIn(x.phone.id, x.chip.pub);
-  const body = { kind: 'vault_setup' as const, ownerPub: x.owner.pub, wraps: [wrap] };
+  x.mac.vault.recoveryPub = new PairOfKeys().pub;
+  const paper = x.owner.letIn('recovery', x.mac.vault.recoveryPub);
+  const body = { kind: 'vault_setup' as const, ownerPub: x.owner.pub, wraps: [wrap, paper] };
   const post = (authority: object): Promise<JsonObject> =>
     x.phone.change('POST', '/vault/setup', { authority: authority as JsonObject });
   await assert.rejects(post({ ...x.phone.own(body, newKey()), keyId: x.phone.approve?.keyId }), {
     code: 'bad_signature',
   });
-  await assert.rejects(post(x.phone.own({ ...body, wraps: [{ ...wrap, deviceId: 'dev_other' }] })), {
+  await assert.rejects(post(x.phone.own({ ...body, wraps: [{ ...wrap, deviceId: 'dev_other' }, paper] })), {
     code: 'invalid_argument',
   });
-  await assert.rejects(post(x.phone.own({ ...body, wraps: [{ ...wrap, vaultPub: 'AAAA' }] })), {
+  await assert.rejects(post(x.phone.own({ ...body, wraps: [{ ...wrap, vaultPub: 'AAAA' }, paper] })), {
     code: 'invalid_argument',
   });
   // Xinu Host checks the signature itself, whatever the daemon thinks of it.
@@ -95,15 +101,15 @@ for (const arrived of [true, false])
     await assert.rejects(x.setUp());
     vault.setUp = setUp;
     const states = (): unknown[] => x.g.rows('SELECT state FROM vault_keys').map((r) => r['state']);
-    assert.deepEqual(states(), ['waiting']);
+    assert.deepEqual(states(), ['waiting', 'waiting']);
     await x.g.clock.advance(3000);
     if (!arrived) {
       await x.g.host.port('vault').settle();
-      assert.deepEqual(states(), ['waiting'], 'it may still be on its way');
+      assert.deepEqual(states(), ['waiting', 'waiting'], 'it may still be on its way');
       await x.setUp();
     }
     await until(() => x.items()[0]?.state === 'in_force', 'the key of the owner');
-    assert.deepEqual(states(), ['in_force']);
+    assert.deepEqual(states(), ['in_force', 'in_force']);
     const list = await x.phone.call('GET', '/vault/items');
     assert.deepEqual([list['setUp'], list['opens']], [true, true]);
     assert.equal((await x.open(x.items()[0]?.id ?? ''))['password'], 'quillmast7');
@@ -243,12 +249,12 @@ test('keys.in_question: a device that the owner is still asked about sets no vau
   settled(null);
   assert.deepEqual(open(), [d.phone.id], 'without the phone nobody would open it');
   const named = async (): Promise<string[]> => (await own.keys()).holders.map((h) => h.recipient).sort();
-  assert.deepEqual(await named(), [d.phone.id], 'a new key is not made for it');
+  assert.deepEqual(await named(), [d.phone.id, 'recovery'], 'a new key is not made for it');
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], false);
   await assert.rejects(mac.call('GET', `/vault/items/${item}/envelope`), { code: 'needs_device' });
   settled(1);
   assert.deepEqual(open().sort(), [d.phone.id, mac.id].sort());
-  assert.deepEqual(await named(), [d.phone.id, mac.id].sort());
+  assert.deepEqual(await named(), [d.phone.id, mac.id, 'recovery'].sort());
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], true);
 
   // With the phone gone too a yes to that question opens the vault, so nobody starts it again meanwhile.
@@ -263,6 +269,8 @@ test('keys.last_device: what comes after the last device that opened the vault w
   const x = await vaultLab(t);
   const threadId = x.g.thread();
   await x.setUp();
+  // Or the paper key would still open what comes.
+  await x.newPaper();
   await x.say(threadId, WIFI);
   const [cabin] = x.items();
   assert.ok(cabin !== undefined);
@@ -322,6 +330,7 @@ const dropPhone = (x: VaultLab): void =>
 test('keys.last_device: when it goes while Xinu Host seals a new value, the value is sealed once more and stays open for this Mac', async (t) => {
   const x = await vaultLab(t);
   await x.setUp();
+  await x.newPaper();
   const mac = await x.add('mac');
   await isTheirs(x, mac);
   const { vault } = x.mac;
@@ -350,6 +359,10 @@ test('keys.last_device: when it goes while Xinu Host closes what was waiting, th
     const answer = settle(p);
     closed += answer.items.length;
     dropPhone(x);
+    // And the paper key was replaced, so that one opens nothing either.
+    const recoveryPub = new PairOfKeys().pub;
+    vault.recoveryPub = recoveryPub;
+    noteHost(x.g.host.store, { ownerPub: x.owner.pub, recoveryPub }, x.g.clock.now());
     return answer;
   };
   await x.setUp();
@@ -402,7 +415,10 @@ describe('the started daemon', { concurrency: 2 }, () => {
       const [item] = items as { id: string }[];
       assert.equal((await owner.open(item?.id ?? ''))['password'], 'quillmast7');
       await x.end(second);
-      assert.deepEqual(rowsOf(x.data, 'SELECT state FROM vault_keys'), [{ state: 'in_force' }]);
+      assert.deepEqual(rowsOf(x.data, 'SELECT recipient, state FROM vault_keys ORDER BY recipient'), [
+        { recipient: x.phone.id, state: 'in_force' },
+        { recipient: 'recovery', state: 'in_force' },
+      ]);
     });
 });
 

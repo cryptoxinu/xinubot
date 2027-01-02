@@ -175,8 +175,6 @@ test('share.journey: a bot is made, shared, looked at, added by its link and sig
 });
 
 test('share.links: the older scheme and a web link are read too, and none of them is given out while nobody holds the domain', async (t) => {
-  WEB_LINKS.open = false;
-  t.after(() => (WEB_LINKS.open = true));
   const b = await botsStart(t);
   await airfare(b);
   const { link = '', webLink, bot } = await share(b);
@@ -190,6 +188,9 @@ test('share.links: the older scheme and a web link are read too, and none of the
   ])
     assert.deepEqual((await preview(b, text)).bot, bot, text.slice(0, 30));
   WEB_LINKS.open = true;
+  t.after(() => {
+    WEB_LINKS.open = false;
+  });
   assert.equal((await share(b)).webLink, `https://xinu.bot/share#bot=${signs}`);
 });
 

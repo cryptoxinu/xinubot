@@ -192,6 +192,8 @@ public enum Words {
     switch problem {
     case .notYet:
       "You can open this here once your recovery key works for the vault too. Until then your Mac keeps it."
+    case .noRecoveryKey:
+      "Make your recovery key in Xinu Host on your Mac first. Without it nothing could open your vault again if you lost this \(Compat.deviceWord)."
     case .cannotOpen:
       "This \(Compat.deviceWord) cannot open the vault yet. Let it in on another device that can."
     case .closed:

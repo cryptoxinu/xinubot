@@ -148,9 +148,15 @@ export function addWrap(
 
 /**
  * The wraps of a new owner's key, before Xinu Host hears of it: a stop in between leaves a wrap that nobody needs, and
- * never a key in use that nobody can open. `known`: this key is in force already.
+ * never a key in use that nobody can open. `known`: this key is in force already. A vault begins only together with the
+ * paper key that Xinu Host has now, `recoveryPub`: with one device alone, a lost phone or a new face would close it for good.
  */
-export function noteSetup(t: Tx, body: Setup, clock: Clock): 'waits' | 'known' {
+export function noteSetup(
+  t: Tx,
+  body: Setup,
+  clock: Clock,
+  recoveryPub: string | undefined,
+): 'waits' | 'known' {
   const now = ownerKeyOf(t);
   if (now !== null && now.pub !== body.ownerPub)
     throw new XinuError('conflict', 'The vault is set up already.');
@@ -168,6 +174,14 @@ export function noteSetup(t: Tx, body: Setup, clock: Clock): 'waits' | 'known' {
   }
   if (metaOf(t, 'vault_rekey') !== null)
     throw new XinuError('conflict', 'The key of the vault is just changing. Try again.');
+  const paper = body.wraps.filter((w) => w.deviceId === PAPER);
+  if (recoveryPub === undefined || paper.length === 0)
+    throw new XinuError(
+      'policy_blocked',
+      'The vault is set up only together with your recovery key. Make one in Xinu Host on your Mac first.',
+    );
+  if (paper.some((w) => w.vaultPub !== recoveryPub))
+    throw new XinuError('conflict', 'Your recovery key was changed a moment ago. Try again.');
   for (const w of body.wraps) addWrap(t, w, { pub: body.ownerPub, generation: 1, state: 'waiting', clock });
   return 'waits';
 }

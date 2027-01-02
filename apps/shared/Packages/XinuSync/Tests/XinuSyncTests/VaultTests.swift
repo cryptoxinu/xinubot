@@ -40,7 +40,7 @@ let madeUpLogin = [
   /// Opens the app on a vault with one login in it.
   private func open(
     setUp: Bool = true, _ item: VaultItem = login(), clock: any Clock<Duration> = StoppedClock(),
-    setsUp: Bool = true
+    setsUp: Bool = true, hasPaper: Bool = true
   ) async throws -> (Device, Workspace) {
     let device = try await Device(daemon, id: "dev_1", clock: clock, setsUpVault: setsUp)
     let pub = try device.vault.vaultKey(device.keys)
@@ -48,6 +48,7 @@ let madeUpLogin = [
       try await daemon.setUpVault(for: "dev_1", vaultPub: pub)
     } else {
       await daemon.beginWithNewVault()
+      if hasPaper { await daemon.makePaper() }
     }
     try await daemon.keep(item, madeUpLogin)
     let workspace = try await device.open()
@@ -217,6 +218,38 @@ let madeUpLogin = [
     #expect(prompts(device).count == 1)
     #expect(await !sent().contains("vault_setup"))
     #expect(await !daemon.isVaultSetUp)
+    await workspace.close()
+  }
+
+  /// `keys.setup_paper`: with no recovery key a lost phone would close the vault for good. So the approval goes through
+  /// without a word of the vault, and the first one after the key was made sets it up, for that key too.
+  @Test func withoutARecoveryKeyAnApprovalSetsUpNoVault() async throws {
+    let (device, workspace) = try await open(setUp: false, hasPaper: false)
+    try await eventually("the list says so") { workspace.secrets.content.isRead }
+    _ = try await workspace.resumeForTest()
+    #expect(prompts(device).count == 1)
+    #expect(prompts(device).first?.contains("vault") == false)
+    let item = try #require(workspace.secrets.item("itm_1"))
+    await #expect(throws: VaultProblem.noRecoveryKey) { try await workspace.secrets.show(item) }
+
+    // One that the Mac of the pairing has not signed for is none.
+    await daemon.makePaper()
+    let real = await daemon.room.signer
+    await daemon.turn { $0.room.signer = P256.Signing.PrivateKey() }
+    _ = try await workspace.resumeForTest()
+    #expect(prompts(device).last?.contains("vault") == false)
+    await #expect(throws: VaultProblem.notTheMac) { try await workspace.secrets.show(item) }
+    // Nobody was asked for a face in vain, and nothing went out that would set it up.
+    #expect(prompts(device).count == 2)
+    #expect(await !sent().contains("vault_setup"))
+    #expect(await !daemon.isVaultSetUp)
+
+    await daemon.turn { $0.room.signer = real }
+    _ = try await workspace.resumeForTest()
+    #expect(prompts(device).last?.contains("This also sets up your vault.") == true)
+    try await eventually("set up") { await daemon.isVaultSetUp }
+    #expect(await daemon.vaultHolders == ["dev_1", "recovery"])
+    #expect(try await daemon.opensWithPaper())
     await workspace.close()
   }
 

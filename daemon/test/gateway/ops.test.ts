@@ -168,7 +168,8 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   });
   const vault: typeof cases = {
     'POST /vault/setup': () => {
-      const wraps = [x.owner.letIn(phone.id, x.chip.pub)];
+      x.mac.vault.recoveryPub = new PairOfKeys().pub;
+      const wraps = [x.owner.letIn(phone.id, x.chip.pub), x.owner.letIn('recovery', x.mac.vault.recoveryPub)];
       const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps });
       return Promise.resolve(['/vault/setup', signedBy(setup)]);
     },

@@ -154,8 +154,8 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 ```
 
 **In the daemon.** Paths are below `daemon/src/`. On since 2027-01-01 by the owner's decision, all but these, which are
-off: `HELPERS`, `LENT`, `FREE`, `TRY_OUT`, `importer`, and of `MORE` all but `chrome`. What a part that is on still owes is
-in the comment above its switch.
+off: `HELPERS`, `LENT`, `FREE`, `TRY_OUT`, `WEB_LINKS`, `importer`, and of `MORE` all but `chrome`. What a part that is on
+still owes is in the comment above its switch.
 
 - `ANSWERS`, `answering/open.ts`: conversations that a bot answers by itself
 - `ANTIGRAVITY`, `runtime/antigravity-plan/open.ts`: the owner's Google plan

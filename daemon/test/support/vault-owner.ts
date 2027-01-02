@@ -37,8 +37,15 @@ export interface VaultOwner {
   owner: PairOfKeys;
   /** What the phone opens the owner's key with. */
   chip: PairOfKeys;
-  /** The first signature after pairing: the owner's key, sealed for the phone. */
+  /**
+   * The first signature after pairing: the owner's key, sealed for the phone and for the paper key. Xinu Host gets a paper
+   * key first if it has none.
+   */
   setUp(change?: JsonObject): Promise<JsonObject>;
+  /** Gives the key of a vault that is there to a Mac that has none, as a device that opens it does: for itself alone. */
+  giveKey(): Promise<JsonObject>;
+  /** The Mac has another paper key from now on, which no device has let in: with the former one goes its way in. */
+  newPaper(): Promise<PairOfKeys>;
   /** The owner's choice, signed on the phone. */
   signChoice(item: string, choice: VaultChoice, change?: JsonObject): Promise<OwnerSigned>;
   /** The same, posted. Without a signature, for what lets a bot do less. */
@@ -77,12 +84,23 @@ export function vaultOwner(
     (await phone.call('GET', `/vault/items/${item}/envelope`)) as unknown as VaultEnvelopeAnswer;
   vault.releases.approvePub = phone.approve?.publicKey ?? null;
   vault.signPubOf = (id) => (id === phone.id ? phone.sign.publicKey : undefined);
+  const own = (): ReturnType<PairOfKeys['letIn']> => owner.letIn(phone.id, chip.pub);
+  const postSetup = (change: JsonObject): Promise<JsonObject> => {
+    const authority = phone.own({ kind: 'vault_setup', ownerPub: owner.pub, wraps: [own()], ...change });
+    return phone.change('POST', '/vault/setup', { authority: authority as unknown as JsonObject });
+  };
   const x: VaultOwner = {
     ...{ owner, chip },
     setUp(change = {}) {
-      const wraps = [owner.letIn(phone.id, chip.pub)];
-      const authority = phone.own({ kind: 'vault_setup', ownerPub: owner.pub, wraps, ...change });
-      return phone.change('POST', '/vault/setup', { authority: authority as unknown as JsonObject });
+      vault.recoveryPub ??= new PairOfKeys().pub;
+      return postSetup({ wraps: [own(), owner.letIn('recovery', vault.recoveryPub)], ...change });
+    },
+    giveKey: () => postSetup({}),
+    async newPaper() {
+      const paper = new PairOfKeys();
+      vault.recoveryPub = paper.pub;
+      await x.keys();
+      return paper;
     },
     async signChoice(item, choice, change = {}) {
       const { envelope, ownerWrap, hostPub } = await envelopeFor(item);

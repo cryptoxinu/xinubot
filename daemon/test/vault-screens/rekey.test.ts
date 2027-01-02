@@ -143,7 +143,7 @@ test('rekey: locks that were made from others, for another key or not for all ar
   await refused(again.body, 'bad_signature');
   x.mac.vault.verify = verify;
   assert.deepEqual(x.g.rows('SELECT 1 FROM vault_versions WHERE next_owner IS NOT NULL'), []);
-  assert.equal(x.g.rows('SELECT 1 FROM vault_keys').length, 1);
+  assert.equal(x.g.rows('SELECT 1 FROM vault_keys').length, 2, 'the phone and the paper key');
 
   const last = await x.rekey();
   assert.deepEqual(
@@ -308,16 +308,16 @@ test('rekey.device_gone: a device that is gone is not among those that get the n
   await letIn(x, stays.id, chip);
   await letIn(x, goes.id, new PairOfKeys());
   const named = async (): Promise<string[]> => (await x.keys()).holders.map((h) => h.recipient).sort();
-  assert.deepEqual(await named(), [x.phone.id, stays.id, goes.id].sort());
+  assert.deepEqual(await named(), [x.phone.id, stays.id, goes.id, 'recovery'].sort());
 
   await x.phone.change('POST', `/devices/${goes.id}/revoke`);
-  assert.deepEqual(await named(), [x.phone.id, stays.id].sort());
+  assert.deepEqual(await named(), [x.phone.id, stays.id, 'recovery'].sort());
   // As the app does it: a wrap for each one that the daemon names.
   const { holders } = await x.keys();
   const next = await x.prepareRekey();
   const wraps = holders.map((h) => next.owner.letIn(h.recipient, h.vaultPub));
   await post(x, x.phone.own({ ...next.body, wraps }));
-  assert.deepEqual(await named(), [x.phone.id, stays.id].sort());
+  assert.deepEqual(await named(), [x.phone.id, stays.id, 'recovery'].sort());
   const own = vaultOwner(stays, x.mac.vault, { owner: next.owner, chip });
   assert.equal((await own.open(cabin))['password'], 'quillmast-lake-77');
 });
@@ -344,16 +344,14 @@ test('rekey.nobody_added: while a new key waits no device is let in with the old
 test('rekey: when no device opens the vault any more, a new key begins it again, and what is closed stays there', async (t) => {
   const x = await vaultLab(t);
   const { cabin, office, threadId } = await twoItems(x);
+  await x.newPaper();
   const mac = await x.add('mac');
   await isTheirs(x, mac);
   await mac.change('POST', `/devices/${x.phone.id}/revoke`);
   const own = vaultOwner(mac, x.mac.vault);
   const list = await mac.call('GET', '/vault/items');
   // It is set up, and nobody opens it: neither a vault that never was nor one that another device could open.
-  assert.deepEqual(
-    [list['setUp'], list['closed'], list['opens'], list['host']],
-    [true, true, false, 'other'],
-  );
+  assert.deepEqual([list['setUp'], list['closed'], list['opens'], list['host']], [true, true, false, 'same']);
   const { heard } = await own.keys();
   assert.equal(heard.ownerPub, x.owner.pub);
   // It is no first set-up: Xinu Host would lose a key without anybody saying so.

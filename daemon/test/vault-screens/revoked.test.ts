@@ -92,6 +92,8 @@ test('revoked.twice: the vault hears of the same device again, and nothing chang
 
 test('revoked.before_work: the ledger ends devices before the vault has begun, and the owner hears once that nobody opens it', async (t) => {
   const { x, mac, other, tell, atStart } = await heard(t);
+  // The paper key of the set-up was replaced, so it opens nothing either.
+  await x.newPaper();
   await x.say(x.g.thread(), WIFI, other);
   let wasTold = 0;
   atStart.run = (h) => {
@@ -108,7 +110,7 @@ test('revoked.before_work: the ledger ends devices before the vault has begun, a
   await until(() => said(x).length > 0, 'the word to the owner');
   await x.g.host.port('vault').settle();
   assert.deepEqual(said(x), ['degraded']);
-  const rows = x.g.rows('SELECT DISTINCT state, wrap FROM vault_keys');
+  const rows = x.g.rows("SELECT DISTINCT state, wrap FROM vault_keys WHERE recipient <> 'recovery'");
   assert.deepEqual(rows, [{ state: 'revoked', wrap: '' }]);
   await isOut(x.phone);
   // Nothing is closed for a key that nobody has.
@@ -137,7 +139,7 @@ test('revoked.no_throw: a fault in the vault keeps no device and stops no start,
   assert.deepEqual(row, [{ state: 'in_force' }]);
   assert.deepEqual(
     (await x.keys()).holders.map((h) => h.recipient),
-    [x.phone.id],
+    [x.phone.id, 'recovery'],
   );
   assert.equal((await x.open(item?.id ?? ''))['password'], 'quillmast7');
 

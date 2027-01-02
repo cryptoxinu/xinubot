@@ -1189,11 +1189,12 @@ public final class Workspace {
     return await engine.daemon.epoch ?? 0
   }
 
-  /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
+  /// The first signature after the pairing also sets up the vault, so that the owner is asked once. Without a recovery key
+  /// that the Mac has signed for there is none to set up: the approval goes through alone, and a later one brings it along.
   private func rider(_ epoch: Int) async throws -> ApprovalGate.Rider? {
     guard setsUpVault, link.isLive, secrets.content.isRead, !secrets.content.isSetUp
     else { return nil }
-    let body = try fill(await setUp(beginKey()), epoch: epoch)
+    guard let body = try? fill(await setUp(beginKey()), epoch: epoch) else { return nil }
     return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
       [weak self] signed in
       Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
@@ -1245,15 +1246,16 @@ public final class Workspace {
     return OwnerKey()
   }
 
-  /// The private half goes with the wraps alone: for this device, and for the recovery key when the Mac has one. It is in
-  /// memory for as long as the caller holds the key.
+  /// The private half goes with the wraps alone: for this device, and for the recovery key that the Mac names in its own
+  /// word. Without that one no vault begins, or a lost device would close it for good. It is in memory for as long as the
+  /// caller holds the key.
   private func setUp(_ owner: OwnerKey) async throws -> OwnerBody {
-    let heard = try? await secrets.heard()
-    guard heard?.answer.afterUpdate != true else { throw VaultProblem.updateFirst }
-    var wraps = [try owner.letIn(deviceId, try vaultPub())]
-    if let paper = heard?.said.recoveryPub {
-      wraps.append(try owner.letIn(VaultDesk.paperName, paper))
-    }
+    let heard = try await secrets.heard()
+    guard heard.answer.afterUpdate != true else { throw VaultProblem.updateFirst }
+    guard let paper = heard.said.recoveryPub else { throw VaultProblem.noRecoveryKey }
+    let wraps = [
+      try owner.letIn(deviceId, try vaultPub()), try owner.letIn(VaultDesk.paperName, paper),
+    ]
     return .vaultSetup(
       OwnerVaultSetup(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: owner.pub, wraps: wraps))

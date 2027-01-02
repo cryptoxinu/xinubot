@@ -277,8 +277,11 @@ export function vaultModule({ isCopy = false, reader }: VaultOptions = {}): Daem
     if (helper === null) throw away();
     // The one before may only have lost its answer, and then the vault is set up.
     await tryFinish();
+    // The word of Xinu Host and not of the device: which paper key there is now.
+    const isNew = host.store.readTx(ownerKeyOf) === null;
+    const recoveryPub = isNew ? (await askKeys())?.recoveryPub : undefined;
     host.store.tx((t) => {
-      if (noteSetup(t, body, host.clock) === 'waits') keyChanges(t);
+      if (noteSetup(t, body, host.clock, recoveryPub) === 'waits') keyChanges(t);
     });
     FAULT: fault('vault.setup_noted');
     let keys: VaultKeysResult;

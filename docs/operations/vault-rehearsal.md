@@ -34,8 +34,8 @@ sign again before you go on.
 | Q7: the copy goes by itself and stays on this device | `pasteboardEndsByItself` |
 
 `isOn` of `VaultSetUp`, in `apps/shared/Packages/XinuSync/Sources/XinuSync/VaultDesk.swift`, is `true` in every build since
-2027-01-01, by the owner's decision and before this page has passed. Set up the recovery key first: without it the first
-approval closes the vault for all but that one device. After the sitting the owner removes the item.
+2027-01-01, by the owner's decision and before this page has passed. Make the recovery key first: without it neither the app
+nor the daemon sets up the vault, and "Show" says so. After the sitting the owner removes the item.
 
 ## Then: the vault
 
