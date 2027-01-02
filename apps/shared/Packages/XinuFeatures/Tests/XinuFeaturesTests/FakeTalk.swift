@@ -94,8 +94,9 @@ import CoreGraphics
   func show(_ id: String) { for _ in 0..<4 { (y, _) = (at(id), draw()) } }
 
   /// The reader goes down by so much, and the list lays itself out until nothing changes.
-  func frame(by way: CGFloat = 0) {
-    inView.line.isMoved = way != 0 || late != 0
+  /// `isFinger`: false for the key Home and the like, which go there without one.
+  func frame(by way: CGFloat = 0, isFinger: Bool = true) {
+    inView.line.isMoved = isFinger && (way != 0 || late != 0)
     y = min(max(0, y + way), max(0, tall - Self.room))
     // The page is given to the list where the talk lies then, and no step of the reader falls into its layout.
     if laid != pages {

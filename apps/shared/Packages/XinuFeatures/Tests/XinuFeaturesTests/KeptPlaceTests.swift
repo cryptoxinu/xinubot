@@ -230,13 +230,14 @@ import Testing
     #expect(line.missing() == nil)
   }
 
-  /// The key Home, or a tap at the top of the phone, in the frame after a page came in.
+  /// The key Home, or a tap at the top of the phone, in the frame after a page came in. A finger led to where the page was
+  /// asked for, and its swing was over before the page came.
   @Test func whoeverGoesToTheTopStaysThere() {
     for seed in 1...12 {
       let talk = talk(seed)
       talk.add(FakeTalk.page(1, Self.heights(seed + 3)))
       talk.frame()
-      talk.frame(by: -100_000)
+      talk.frame(by: -100_000, isFinger: false)
       if let row = talk.inView.line.missing() { talk.show(row) }
       talk.frame()
       // The list measures the rows up there and shifts a little by itself.

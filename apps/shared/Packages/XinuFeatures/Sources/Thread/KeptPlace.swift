@@ -58,7 +58,8 @@ import CoreGraphics
   /// The talk is under a finger that goes, or runs on from that. Once the page is in its place this is a scroll like any
   /// other, and whoever set the talk right then would take the reader's steps back.
   var isMoved = false { didSet { if isMoved { wasSwung = true } } }
-  /// A finger has moved the talk since it was last let go. Without one there is no swing that could undo a move.
+  /// A finger has moved the talk since the page came, or its swing ran on into it. One that had ended by then can undo no
+  /// move for this page.
   private var wasSwung = false
 
   init(_ scroller: any TalkScroller) { self.scroller = scroller }
@@ -86,7 +87,7 @@ import CoreGraphics
   /// From here on the rows that were in view are held where they stood.
   private func begin() {
     (isDue, isTold, hasLanded, repairs) = (false, false, false, 0)
-    (taken, again) = (0, 0)
+    (taken, again, wasSwung) = (0, 0, isMoved)
     // One that is still held goes on from where it began: both places are of the same moment.
     if !isHolding {
       (isHolding, start) = (true, coming?.y ?? scroller.y)
