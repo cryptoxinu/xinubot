@@ -16,7 +16,10 @@ final class ComputerUITests: DemoCase {
     element("computer.picture").tap()
     tap("computer.keyboard")
     see("computer.key.Tab")
-    element("computer.type").typeText("Sam")
+    // On a slow Mac the keyboard can still be away when the field is there, and typing needs it.
+    let field = see("computer.type")
+    field.tap()
+    field.typeText("Sam")
     picture("computer-typing")
     tap("computer.keyboard")
     tap("computer.hand_back")

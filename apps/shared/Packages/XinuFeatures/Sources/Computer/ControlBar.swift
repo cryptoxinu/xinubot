@@ -68,6 +68,8 @@ struct ControlBar: View {
       }
     }
     .font(Letters.message).entryLook()
+    // Not by the button that opens it: a field that is not there yet cannot take the keyboard.
+    .onAppear { focus = isSecret ? .secret : .page }
     .onSubmit {
       model.act(InputMapper.press("Enter"))
       typed.begin()
@@ -85,7 +87,7 @@ struct ControlBar: View {
         ) {
           isTyping.toggle()
           typed.begin()
-          focus = isTyping ? (isSecret ? .secret : .page) : nil
+          if !isTyping { focus = nil }
         }
       }
       if model.isWhole {
