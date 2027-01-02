@@ -179,7 +179,7 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 - `WORKBOOKS_CHECKED`, `documents/module.ts`: changing a workbook in its place; until then the change goes into a copy
 - `importer`, an option in `modules.ts` that only tests and evals give: bringing in another assistant
 
-**In the apps and Xinu Host, all off**
+**In the apps and Xinu Host, all off but `RealCarrier.isBuilt`**
 
 - `RealCarrier.isBuilt`, `apps/shared/Packages/XinuLink/Sources/LinkReal/RealCarrier.swift`: the link of a release
 - `VaultSetUp.isOn`, `apps/shared/Packages/XinuSync/Sources/XinuSync/VaultDesk.swift`: setting up the vault
