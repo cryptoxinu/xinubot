@@ -210,6 +210,11 @@ extension RowsInView.Span {
 /// Goes where it is told and does nothing by itself.
 @MainActor final class StillTalk: TalkScroller {
   var y: CGFloat
+  /// The system can lay out the rows where the talk goes before the move is over.
+  var laysOut: ((CGFloat) -> Void)?
   init(y: CGFloat = 0) { self.y = y }
-  func move(by way: CGFloat) { y += way }
+  func move(by way: CGFloat) {
+    y += way
+    laysOut?(y)
+  }
 }

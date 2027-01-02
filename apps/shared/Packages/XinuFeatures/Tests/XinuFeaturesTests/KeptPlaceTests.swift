@@ -194,6 +194,38 @@ import Testing
     #expect(line.missing() == nil)
   }
 
+  /// The row lies 500 lower than the length of the talk let one think, and says so in the middle of the move. At the next
+  /// look nothing is new, and the place where the talk is then counts as the reader's.
+  @Test func whatARowSaysInTheMiddleOfAMoveIsMadeGood() {
+    let still = StillTalk()
+    let line = KeptPlace(still)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 100, page: 0)
+    _ = line.looked(page: 0, grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    still.laysOut = { y in
+      line.heard("read", .init(top: 4600 - y, bottom: 4800 - y, at: 4600, page: 1))
+    }
+    #expect(!line.looked(page: 1, grew: 4000, room: 700, inset: 0, isHeld: true) { [:] })
+    #expect(still.y == 4500)
+    #expect(!line.looked(page: 1, grew: 0, room: 700, inset: 0, isHeld: true) { [:] })
+    #expect(still.y == 4500)
+    #expect(line.missing() == nil)
+  }
+
+  @Test func aListThatSaysSomethingElseAfterEachMoveIsNotFollowedForEver() {
+    let still = StillTalk()
+    let line = KeptPlace(still)
+    let read = RowsInView.Span(top: 100, bottom: 300, at: 100, page: 0)
+    _ = line.looked(page: 0, grew: 0, room: 700, inset: 0, isHeld: true) { ["read": read] }
+    var moves = 0
+    still.laysOut = { y in
+      moves += 1
+      let at = 4100 + 10 * CGFloat(moves)
+      line.heard("read", .init(top: at - y, bottom: at + 200 - y, at: at, page: 1))
+    }
+    _ = line.looked(page: 1, grew: 4000, room: 700, inset: 0, isHeld: true) { [:] }
+    #expect(moves == 4)
+  }
+
   @Test func whoeverWentElsewhereIsNotFetchedBack() {
     let still = StillTalk(y: 500)
     let line = KeptPlace(still)

@@ -43,6 +43,8 @@ import CoreGraphics
   /// Where the talk lay before the last move from here.
   private var left: CGFloat = 0
   private var isMoving = false
+  /// How many moves follow from what the rows said in the middle of the one before.
+  private var chain = 0
   /// What the scroll did not take of the last move.
   private var rest: CGFloat = 0
   /// What the scroll took of the move for the page, and how often that was made again.
@@ -219,14 +221,14 @@ import CoreGraphics
   }
 
   private func catchUp() {
-    // In the middle of a move the talk is already there, and the move is not counted yet.
-    if isHolding, !isMoving, hasLeft {
+    // In the middle of a move the talk is already there, and the move is not counted yet. What is new waits until it is.
+    guard !isMoving else { return }
+    if isHolding, hasLeft {
       if !movesAgain() { letGo() }
       return
     }
     hasNews = false
     let owed = owed
-    guard !isMoving else { return }
     guard abs(owed) >= 0.5 else {
       if !since.isEmpty { hasLanded = true }
       return
@@ -240,7 +242,7 @@ import CoreGraphics
 
   private func move(by way: CGFloat, from: CGFloat? = nil) {
     let y = scroller.y
-    // The move can bring the next word of a row with it, before it is counted.
+    // The list lays out the rows where the talk goes, and they can say so before the move is counted.
     isMoving = true
     left = from ?? y
     scroller.move(by: way)
@@ -249,5 +251,11 @@ import CoreGraphics
     if abs(scroller.y - y) >= room { taken = scroller.y - y }
     // Where the talk ends, it takes nothing more.
     rest = abs(scroller.y - y) < 0.5 ? 0 : way - (scroller.y - y)
+    // At once, for the next look could take the place where the talk is now for the reader's. A list that says something
+    // else after each move is asked again at the next look.
+    guard hasNews, chain < Self.most else { return }
+    chain += 1
+    defer { chain -= 1 }
+    catchUp()
   }
 }
