@@ -203,18 +203,19 @@ test('proxy: distinct private accounts share picker controls, never a permission
   const first = await link('First', provider);
   const next = await link('Second', provider + '-2');
   const allow = async (profile: string) => {
-    await d.phone.change('POST', '/models/allow', {
+    const asked = await d.phone.change('POST', '/models/allow', {
       profile,
       spaces: ['personal'],
       models: [model],
       every: false,
       trainsNot: true,
     });
-    await sign(d);
+    assert.equal(await sign(d), asked['pendingId']);
   };
   await allow(first.profile);
-  const choice = fixed(first);
-  await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'space', id: 'personal', choice });
+  const space = { role: 'talk', scope: 'space', id: 'personal' };
+  const chosen = await d.phone.change('POST', '/models/choice', { ...space, choice: fixed(first) });
+  assert.equal(await sign(d), chosen['pendingId']);
   assert.equal(reads, 0);
   const [page, usage] = await Promise.all([doors(d), d.phone.call('GET', '/models/usage')]);
   const group = page.accounts?.groups.find((g) => g.door === provider) ?? assert.fail();
