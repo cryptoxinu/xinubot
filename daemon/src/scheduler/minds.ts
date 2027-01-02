@@ -13,8 +13,9 @@ import { findAutomation } from './rows.ts';
 function isCloud(r: Reader, { profile }: ModelRef): boolean {
   const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([profile ?? '']);
   const { provider } = JSON.parse(String(row?.['config'] ?? '{}')) as {
-    provider?: { baseUrl?: unknown; socket?: unknown };
+    provider?: { baseUrl?: unknown; socket?: unknown; wire?: unknown };
   };
+  if (provider?.wire === 'anthropic') return true;
   if (typeof provider?.socket === 'string') return false;
   return typeof provider?.baseUrl !== 'string' || !onThisMachine(provider.baseUrl);
 }

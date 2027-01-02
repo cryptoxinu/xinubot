@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Mode } from '@xinu/proto';
+import type { Json, JsonObject, Mode, ModelEffort } from '@xinu/proto';
 import { stringify } from 'yaml';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
@@ -53,6 +53,7 @@ export interface BotModels extends Routing {
   then?: Partial<Record<Exclude<ModelRole, 'primary'>, ModelRef[]>>;
   /** The roles whose models take turns by the room they have, and how much of a limit is kept free, in percent. */
   balanced?: Partial<Record<ModelRole, number>>;
+  effort?: Partial<Record<ModelRole, ModelEffort>>;
   /** The roles for which the daemon chooses by the task (R-563). The file says `automatic` in the place of a model. */
   automatic?: ModelRole[];
 }
@@ -61,6 +62,7 @@ export interface OwnChoice {
   refs: ModelRef[];
   /** Null: in the order in which they stand. */
   balanced: number | null;
+  effort?: ModelEffort;
   /** Then it names no model. */
   automatic?: true;
 }
@@ -205,6 +207,11 @@ function modelsIn(f: Fields): BotModels {
   const longer = lists.filter(([, refs]) => refs.length > 1);
   const balanced = f.below('balanced', MODEL_ROLES);
   const shares = MODEL_ROLES.filter((role) => balanced.has(role));
+  const effort = f.below('effort', MODEL_ROLES);
+  const levels = MODEL_ROLES.filter((role) => effort.has(role)).map((role) => [
+    role,
+    effort.text(role, /^(low|medium|high|xhigh|max)$/) as ModelEffort,
+  ]);
   return {
     ...(named.includes('primary') ? { primary: modelAt(f.text('primary', /^/), f.name('primary')) } : {}),
     ...Object.fromEntries(lists.map(([role, [first]]) => [role, first])),
@@ -215,6 +222,7 @@ function modelsIn(f: Fields): BotModels {
     ...(shares.length === 0
       ? {}
       : { balanced: Object.fromEntries(shares.map((role) => [role, balanced.percent(role)])) }),
+    ...(levels.length === 0 ? {} : { effort: Object.fromEntries(levels) }),
     ...(automatic.length === 0 ? {} : { automatic }),
     ...routingIn(f),
   };
@@ -225,7 +233,12 @@ export function ownModels(m: BotModels, role: ModelRole): OwnChoice | null {
   const first = m[role];
   if (first === undefined) return null;
   const rest = role === 'primary' ? m.fallback : (m.then?.[role] ?? []);
-  return { refs: [first, ...rest], balanced: m.balanced?.[role] ?? null };
+  const effort = m.effort?.[role];
+  return {
+    refs: [first, ...rest],
+    balanced: m.balanced?.[role] ?? null,
+    ...(effort === undefined ? {} : { effort }),
+  };
 }
 const TOOL = /^(?:[a-z][a-z0-9_]{0,63}(?:\.[a-z][a-z0-9_]{0,63})?|mcp:[a-z0-9][a-z0-9-]{0,63})$/;
 export const isToolName = (v: unknown): v is string => typeof v === 'string' && TOOL.test(v);
@@ -251,7 +264,7 @@ const KEYS = [
 /** Throws `invalid_argument` with the name of the field. */
 export function readBot(text: string): ReadBot {
   const f = new Fields(plainIn(text), '', KEYS);
-  const model = f.below('model', [...MODEL_ROLES, 'fallback', 'balanced', ...ROUTING]);
+  const model = f.below('model', [...MODEL_ROLES, 'fallback', 'balanced', 'effort', ...ROUTING]);
   const tools = f.below('tools', ['allow', 'pinned']);
   const attention = f.below('attention', ['most']);
   const mode = f.text('mode', /^/, 'ask');
@@ -315,6 +328,7 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
   if (models.primary === undefined && models.fallback.length > 0)
     roles.push(['fallback', models.fallback.map(modelText)]);
   if (models.balanced !== undefined) roles.push(['balanced', { ...models.balanced }]);
+  if (models.effort !== undefined) roles.push(['effort', { ...models.effort }]);
   roles.push(...Object.entries(routingFields(models)).filter(([, v]) => v !== null));
   return withRights(
     stringify({

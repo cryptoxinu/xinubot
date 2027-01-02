@@ -226,6 +226,16 @@ import XinuSync
 
   // MARK: An address
 
+  @Test func switchingFromASocketToHTTPSRequiresTheProxyKeyAgain() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "claude-proxy")
+    flow.address = "/private/own/claude.sock"
+    #expect(flow.mayHaveNoKey)
+    flow.hasKey = false
+    flow.address = "https://models.example.com/v1"
+    #expect(flow.hasKey && !flow.mayHaveNoKey)
+  }
+
   @Test func anotherAddressNeedsNoKeyAndSaysWhatIsWrong() async throws {
     let scene = try await PickerScene("models_none")
     let flow = await scene.signIn(through: "address")

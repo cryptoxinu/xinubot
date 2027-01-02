@@ -1144,6 +1144,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ModelChoiceQuery": ModelChoiceQuery.self,
   "ModelChoiceRequest": ModelChoiceRequest.self,
   "ModelPickerQuery": ModelPickerQuery.self,
+  "ModelEffort": ModelEffort.self,
   "PickerModel": PickerModel.self,
   "PickerModelNot": PickerModelNot.self,
   "PickerGroup": PickerGroup.self,

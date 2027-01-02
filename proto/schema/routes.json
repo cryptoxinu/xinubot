@@ -6476,6 +6476,7 @@
       "properties": {
         "refs": { "type": "array", "items": { "$ref": "cards.json#/$defs/ModelRef" }, "maxItems": 20 },
         "mode": { "type": "string", "enum": ["fixed", "balanced", "automatic"] },
+        "effort": { "$ref": "#/$defs/ModelEffort" },
         "headroomPct": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
     },
@@ -6514,6 +6515,7 @@
         "space": { "type": "string", "maxLength": 128 }
       }
     },
+    "ModelEffort": { "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"] },
     "PickerModel": {
       "description": "One model of one sign-in. answerMicro: about what a usual answer costs, in micro-dollars. isNewest: false for an older version of its family.",
       "type": "object",
@@ -6531,6 +6533,8 @@
         "isChosen": { "type": "boolean" },
         "answersNow": { "type": "boolean" },
         "seesPictures": { "type": "boolean" },
+        "efforts": { "type": "array", "items": { "$ref": "#/$defs/ModelEffort" } },
+        "effort": { "$ref": "#/$defs/ModelEffort" },
         "not": { "$ref": "#/$defs/PickerModelNot" }
       }
     },

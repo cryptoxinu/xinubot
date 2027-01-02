@@ -46,11 +46,14 @@ const MOST_BYTES = 16 * 1024 * 1024;
 const MOST_PAGES = 20;
 
 function anthropic(m: Obj): FoundModel {
+  const id = m['id'];
+  if (typeof id !== 'string' || !/^[A-Za-z0-9._:/@+-]{1,128}$/.test(id))
+    throw new XinuError('provider_error', 'its catalogue holds an invalid model id');
   const c = obj(m['capabilities']);
   const effort = obj(c['effort']);
   const efforts = supported(effort) ? EFFORTS.filter((e) => supported(effort[e])) : [];
   return {
-    id: String(m['id']),
+    id,
     ...count('contextTokens', m['max_input_tokens']),
     ...count('maxOutputTokens', m['max_tokens']),
     capabilities: [
@@ -108,7 +111,7 @@ function compatible(m: Obj): FoundModel {
 }
 
 const HEADERS: Record<Wire, (key: string) => Record<string, string>> = {
-  anthropic: (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' }),
+  anthropic: (key) => ({ 'x-api-key': key }),
   openai: (key) => ({ authorization: `Bearer ${key}` }),
   google: (key) => ({ 'x-goog-api-key': key }),
   openai_compatible: (key) => ({ authorization: `Bearer ${key}` }),
@@ -128,7 +131,11 @@ export async function fetchCatalogue(
     let res: Response;
     let body: string;
     try {
-      const headers = { ...(key === null ? {} : HEADERS[p.wire](key)), 'user-agent': 'xinud' };
+      const headers = {
+        ...(p.wire === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
+        ...(key === null ? {} : HEADERS[p.wire](key)),
+        'user-agent': 'xinud',
+      };
       const line = await lineTo(p, signal);
       res = await (line === null
         ? fetch(url, { headers, redirect: 'manual', signal })

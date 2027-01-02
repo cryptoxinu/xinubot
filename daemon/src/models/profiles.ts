@@ -34,7 +34,7 @@ export interface EndpointProfile extends SignIn {
   kind: 'endpoint';
   wire: Wire;
   baseUrl: string;
-  /** The model of this installation's own that answers there (R-273), and at no address. */
+  /** A private transport. An Anthropic proxy still sends the request off this machine. */
   socket?: string;
   auth: 'api_key' | 'none';
   keyName: string;
@@ -44,6 +44,10 @@ export interface PlanProfile extends SignIn {
   kind: 'plan_login';
   runtime: PlanRuntime;
 }
+
+/** A private connection to a proxy says nothing about where it runs the model. */
+export const runsHere = (p: Profile | null): p is EndpointProfile & { socket: string } =>
+  p?.kind === 'endpoint' && p.wire === 'openai_compatible' && p.socket !== undefined;
 
 /** Where each vendor itself answers. */
 export const OWN_ADDRESS: Partial<Record<Wire, string>> = {
@@ -137,7 +141,8 @@ function readProfile(row: AccountRow, list: VendorList): Profile {
   if (typeof wire !== 'string' || !WIRES.includes(wire)) return bad('there is no such wire format');
   if (auth !== 'api_key' && auth !== 'none') return bad('auth is api_key or none');
   if (socket !== undefined) {
-    if (wire !== 'openai_compatible') return bad('a model on a socket speaks the compatible format');
+    if (wire !== 'openai_compatible' && wire !== 'anthropic')
+      return bad('a socket speaks the compatible or Anthropic format');
     if (baseUrl !== undefined) return bad('a model has a socket or an address, not both');
     return {
       ...{ ...signIn, kind: 'endpoint', wire, baseUrl: ON_A_SOCKET, socket: socketPath(socket), auth },
@@ -191,8 +196,15 @@ export class Profiles {
   readonly #store: () => Store;
   readonly #released: readonly Wire[];
   readonly #list: VendorList;
+  readonly #canReach: (p: EndpointProfile) => boolean;
 
-  constructor(store: () => Store, released: readonly Wire[], list: VendorList = SHIPPED) {
+  constructor(
+    store: () => Store,
+    released: readonly Wire[],
+    list: VendorList = SHIPPED,
+    canReach: (p: EndpointProfile) => boolean = () => true,
+  ) {
+    this.#canReach = canReach;
     this.#store = store;
     this.#released = released;
     this.#list = list;
@@ -222,6 +234,9 @@ export class Profiles {
         );
         if (p.kind === 'endpoint' && !this.#released.includes(p.wire))
           bad(`the adapter for ${p.wire} is not released`);
+        // Restored rows also go through here, before even the first catalogue lookup or key check.
+        if (p.kind === 'endpoint' && !this.#canReach(p))
+          bad('a model on this computer is another person’s, so your bots cannot use it');
         // One slug is one bill: prices, credit and use are kept by it.
         const first = profiles.find((x) => x.provider === p.provider);
         if (first !== undefined && reachOf(first) !== reachOf(p))

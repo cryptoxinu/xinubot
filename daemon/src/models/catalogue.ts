@@ -41,7 +41,7 @@ export interface Denial {
   at: number;
 }
 
-/** What a model of a plan is taken to hold when neither its program nor our list says it. Its entry says so. */
+/** A cautious limit when a plan or proxy lists the model without its limits. Its entry says so. */
 const ASSUMED_CONTEXT = 128_000;
 /** The same for the longest answer, by the class of the model: low, as an answer that is cut costs more than a short one. */
 const ASSUMED_OUTPUT: Readonly<Record<Strength, number>> = {
@@ -431,9 +431,17 @@ export class Catalogue {
           (m) => m.id === id || id.replace(/-\d{8}$/, '') === m.id,
         );
     if (set === undefined && known === undefined && found?.usable !== true) return null;
-    const contextTokens = set?.contextTokens ?? found?.contextTokens ?? known?.contextTokens;
-    const maxOutputTokens = set?.maxOutputTokens ?? found?.maxOutputTokens ?? known?.maxOutputTokens;
-    if (contextTokens === undefined || maxOutputTokens === undefined) return null;
+    const context = set?.contextTokens ?? found?.contextTokens ?? known?.contextTokens;
+    const output = set?.maxOutputTokens ?? found?.maxOutputTokens ?? known?.maxOutputTokens;
+    // Some proxies return only an id. Never import a vendor's prices or capabilities at another address.
+    const proxy = !plan && p.wire === 'anthropic' && vendorAt(this.#o.list, p) === undefined;
+    if ((context === undefined || output === undefined) && !(proxy && verified)) return null;
+    const contextTokens = context ?? ASSUMED_CONTEXT;
+    const maxOutputTokens = output ?? ASSUMED_OUTPUT.small;
+    const assumed = set?.assumed ?? [
+      ...(context === undefined ? (['contextTokens'] as const) : []),
+      ...(output === undefined ? (['maxOutputTokens'] as const) : []),
+    ];
     const capabilities = set?.capabilities ?? found?.capabilities ?? known?.capabilities ?? [];
     const efforts = capabilities.includes('reasoning')
       ? (set?.efforts ?? found?.efforts ?? known?.efforts ?? ['low', 'medium', 'high'])
@@ -447,7 +455,7 @@ export class Catalogue {
     const explicit = !plan && p.wire === 'anthropic';
     return {
       ...{ provider: p.provider, model: id, contextTokens, maxOutputTokens, capabilities, efforts, verified },
-      ...(set?.assumed === undefined ? {} : { assumed: set.assumed }),
+      ...(assumed.length === 0 ? {} : { assumed }),
       ...(isRefused ? { notInPlan: true as const } : {}),
       // A plan is paid already: its turns are counted and cost nothing more.
       priced: plan || this.#o.prices.priced({ provider: p.provider, model: id }),

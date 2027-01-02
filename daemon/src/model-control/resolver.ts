@@ -594,10 +594,11 @@ export class Resolver {
     const choices: Choice[] = control?.choices(chain, policy) ?? chain.map((ref) => ({ ref }));
     const skipped = choices.flatMap((c) => c.skipped ?? []);
     const now = choices.find((c) => c.skipped === undefined)?.ref;
-    const { mode, headroomPct } = first.choice;
+    const { mode, headroomPct, effort } = first.choice;
     const said = {
       ...{ chain, chosen, from: first.from, role: first.role, mode, skipped },
       ...(headroomPct === undefined ? {} : { headroomPct }),
+      ...(effort === undefined ? {} : { effort }),
       ...(by === undefined ? {} : { automatic: by }),
       ...(isKept ? { isKept: true as const } : {}),
       ...(isNamed ? { isNamed: true as const } : {}),

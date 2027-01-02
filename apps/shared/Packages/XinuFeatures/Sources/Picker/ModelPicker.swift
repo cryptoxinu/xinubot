@@ -172,7 +172,9 @@ final class ModelPicker {
     guard let ref = model?.ref else {
       return .object(["refs": .array([]), "mode": .string("automatic")])
     }
-    return .object(["refs": .array([ref.json]), "mode": .string("fixed")])
+    var choice: JSONObject = ["refs": .array([ref.json]), "mode": .string("fixed")]
+    if let effort = model?.effort { choice["effort"] = .string(effort.rawValue) }
+    return .object(choice)
   }
 
   /// Changing the default can also clear bot choices, but never space or chat choices.

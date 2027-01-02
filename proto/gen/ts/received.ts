@@ -7351,6 +7351,7 @@ export type ModelScope = "message" | "thread" | "automation" | "bot" | "space" |
 export interface Selection {
   refs: ModelRef[];
   mode: "fixed" | "balanced" | "automatic" | "unknown";
+  effort?: ModelEffort;
   headroomPct?: number;
 }
 
@@ -7377,6 +7378,8 @@ export interface ModelPickerQuery {
   space?: string;
 }
 
+export type ModelEffort = "low" | "medium" | "high" | "xhigh" | "max" | "unknown";
+
 /** One model of one sign-in. answerMicro: about what a usual answer costs, in micro-dollars. isNewest: false for an older version of its family. */
 export interface PickerModel {
   ref: ModelRef;
@@ -7390,6 +7393,8 @@ export interface PickerModel {
   isChosen: boolean;
   answersNow: boolean;
   seesPictures: boolean;
+  efforts?: ModelEffort[];
+  effort?: ModelEffort;
   not?: PickerModelNot;
 }
 
@@ -12081,6 +12086,7 @@ export interface ReceivedTypes {
   "ModelChoiceQuery": ModelChoiceQuery;
   "ModelChoiceRequest": ModelChoiceRequest;
   "ModelPickerQuery": ModelPickerQuery;
+  "ModelEffort": ModelEffort;
   "PickerModel": PickerModel;
   "PickerModelNot": PickerModelNot;
   "PickerGroup": PickerGroup;

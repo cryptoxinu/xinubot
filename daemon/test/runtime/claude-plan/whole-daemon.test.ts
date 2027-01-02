@@ -44,6 +44,32 @@ import {
 const handoverOf = (s: ProbeSession): string =>
   (s.pushed[0]?.message.content ?? []).flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('\n');
 
+test('picker: a bot effort reaches the SDK, and a chat can override it', async (t) => {
+  const d = await planDaemon(t, [answers('First.'), answers('Second.')], { force: false });
+  const profile = planSignIn(d);
+  d.store.tx((tx) => {
+    tx.prepare(
+      `UPDATE accounts SET config = json_set(config,
+        '$.provider.models[0].capabilities', json_array('cache', 'reasoning'),
+        '$.provider.models[0].efforts', json_array('low', 'xhigh')) WHERE id = ?`,
+    ).run([profile]);
+  });
+  const id = await d.thread();
+  const choose = (scope: string, at: string, effort: string) =>
+    d.phone.change('POST', '/models/choice', {
+      scope,
+      id: at,
+      role: 'talk',
+      choice: { ...fixed({ ...main, profile }), effort },
+    });
+  await choose('bot', 'primary', 'low');
+  assert.equal(await d.ask(id, 'Hello'), 'succeeded');
+  assert.equal(d.probe.sessions.at(-1)?.opts.effort, 'low');
+  await choose('thread', id, 'xhigh');
+  assert.equal(await d.ask(id, 'Another question'), 'succeeded');
+  assert.equal(d.probe.sessions.at(-1)?.opts.effort, 'xhigh');
+});
+
 test('harness: a plain turn runs on the forced lane and is answered', async (t) => {
   const d = await planDaemon(t, [answers('Hello there.')]);
   const runId = (await d.phone.send(await d.thread(), 'Hi'))['runId'] as string;

@@ -200,6 +200,7 @@ test('doors.ways: one for each company, and what is asked wrongly makes nothing'
       ['openai-key', 'OpenAI key', ['key']],
       ['google-key', 'Google key', ['key']],
       ['ambient-key', 'Ambient key', ['key', 'address']],
+      ['claude-proxy', 'Claude proxy', ['address', 'name', 'key']],
       ['address', 'Another address', ['address', 'name', 'key']],
     ],
   );
@@ -210,6 +211,10 @@ test('doors.ways: one for each company, and what is asked wrongly makes nothing'
   for (const [door, body] of [
     ['claude-key', { address: 'https://models.example/v1' }],
     ['claude-key', { withoutKey: true }],
+    ['claude-proxy', { ...GATEWAY, address: 'http://127.0.0.1:8080/v1' }],
+    ['claude-proxy', { ...GATEWAY, address: 'https://localhost/v1', withoutKey: true }],
+    ['claude-proxy', { ...GATEWAY, address: '/private/../proxy.sock' }],
+    ['claude-proxy', { ...GATEWAY, address: 'https://localhost/v1?key=bad' }],
     ['address', { label: 'No address' }],
     ['address', { address: 'https://models.example/v1' }],
     ['address', { ...GATEWAY, address: 'http://models.example/v1' }],

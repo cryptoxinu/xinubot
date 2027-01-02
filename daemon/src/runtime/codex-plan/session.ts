@@ -7,7 +7,7 @@
  * ours, all before `init` is told; and the owner's words leave only when the runtime asks for what comes after `init`,
  * which it does when its own check of that frame has passed.
  */
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, ModelEffort } from '@xinu/proto';
 import { LegEnded } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type {
@@ -39,6 +39,7 @@ export interface SessionOptions {
   /** The id of the sign-in, whose folder the program works with. */
   account: string;
   model: string;
+  effort?: ModelEffort;
   systemPrompt: string;
   tools: readonly SdkTool[];
   canUseTool: CanUseTool;
@@ -262,7 +263,12 @@ class CodexSession implements SubscriptionSession {
       yield result({ subtype: 'error_during_execution' });
       return;
     }
-    const started = await program.line.ask('turn/start', { threadId: this.#thread, input });
+    const { effort } = this.#o;
+    const started = await program.line.ask('turn/start', {
+      threadId: this.#thread,
+      input,
+      ...(effort === undefined ? {} : { effort }),
+    });
     const id = objectOf(started['turn'])?.['id'];
     if (typeof id === 'string' && this.#turn !== null) this.#turn.id ??= id;
     for (;;) {

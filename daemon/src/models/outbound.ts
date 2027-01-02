@@ -120,7 +120,7 @@ function openState(b: State): { to: string; state: JsonObject } | null {
 /** Names the one target that may see a state again: endpoint, profile, model and key. */
 export const targetOf = (p: EndpointProfile, model: string, key: string | null): string =>
   createHash('sha256')
-    .update(JSON.stringify([p.provider, p.profile, p.baseUrl, model, key]))
+    .update(JSON.stringify([p.provider, p.profile, p.socket ?? p.baseUrl, model, key]))
     .digest('hex')
     .slice(0, 32);
 

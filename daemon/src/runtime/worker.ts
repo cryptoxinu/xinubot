@@ -12,7 +12,7 @@ import { putNotice } from '../engine/health.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
-import { listed } from '../model-control/labels.ts';
+import { listed, speaksFor } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { AllowedChain, ModelRef } from '../models/types.ts';
@@ -454,6 +454,9 @@ export class Worker implements RunWorker {
     const { run } = ctx;
     const { executor } = this.#p;
     const chain = chainFrom(o.way, o.talk.chain);
+    const [first] = chain;
+    const effort =
+      first !== undefined && o.talk.wanted.some((ref) => speaksFor(ref, first)) ? o.talk.effort : undefined;
     const make = o.way?.make ?? runtimes.get(lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     const runtime = make(chain[0]);
@@ -472,6 +475,7 @@ export class Worker implements RunWorker {
       await runtime.start({
         ...{ threadId: run.threadId, sessionId: o.session.id, bot: run.bot, space: run.space },
         ...{ prefix: o.session.prefix, history: o.history, chain, tools },
+        ...(effort === undefined ? {} : { effort }),
         ...(o.vision.chain.length === 0 ? {} : { vision: o.vision.chain }),
         ...(o.talk.isNamed === true ? { isAlone: true as const } : {}),
         ...(o.isNext ? { isNext: true as const } : {}),

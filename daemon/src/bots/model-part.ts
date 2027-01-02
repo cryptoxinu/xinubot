@@ -75,6 +75,7 @@ export function withModels(text: string, role: ModelRole, choice: OwnChoice | nu
     };
     for (const [field, value] of Object.entries(modelFields(role, choice))) set(['model', field], value);
     set(['model', 'balanced', role], choice?.balanced ?? null);
+    set(['model', 'effort', role], choice?.effort ?? null);
   });
 }
 
@@ -93,6 +94,7 @@ export function withRouting(text: string, routing: Routing): string {
 const pathsOf = (role: ModelRole): string[][] => [
   ...(role === 'primary' ? ['primary', 'fallback'] : [role]).map((f) => ['model', f]),
   ['model', 'balanced', role],
+  ['model', 'effort', role],
 ];
 /** Whether two of these parts say the same of a role. */
 export function sameOf(role: ModelRole, a: ModelPart | null, b: ModelPart | null): boolean {
@@ -128,7 +130,7 @@ function edited(text: string, change: (doc: Document) => void): string {
   // A field without a value takes none below it.
   if (doc.getIn(['model']) === null) doc.deleteIn(['model']);
   change(doc);
-  for (const path of [['model', 'balanced'], ['model']]) {
+  for (const path of [['model', 'balanced'], ['model', 'effort'], ['model']]) {
     const left = doc.getIn(path);
     if (isMap(left) && left.items.length === 0) doc.deleteIn(path);
   }

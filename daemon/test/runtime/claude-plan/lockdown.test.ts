@@ -17,6 +17,13 @@ const server: SdkMcpServerConfig = { name: 'xinu', version: '1', tools: [], alwa
 const gate: CanUseTool = () => Promise.resolve({ behavior: 'allow' });
 const base = { server, canUseTool: gate, maxTurns: 10, baseEnv: { PATH: '/usr/bin', HOME: '/home/x' } };
 
+test('claude-plan.lockdown: only the chosen effort differs from the locked defaults', () => {
+  const defaults = lockdown(spec(), base);
+  assert.ok(!('effort' in defaults));
+  for (const effort of ['low', 'medium', 'high', 'xhigh', 'max'] as const)
+    assert.deepEqual(lockdown(spec({ effort }), base), { ...defaults, effort });
+});
+
 test('claude-plan.lockdown: everything of Claude Code’s own is switched off', () => {
   const o = lockdown(spec(), base);
   assert.equal(o.model, 'claude-sonnet-5-6', 'the bot’s chosen model is carried to the SDK options');

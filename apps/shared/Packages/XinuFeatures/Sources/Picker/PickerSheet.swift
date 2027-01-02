@@ -189,6 +189,28 @@ private struct ModelRow: View {
         Task { await picker.choose(model) }
       }
       .disabled(!picker.isLive || !canChoose)
+      if let levels = model.efforts, !levels.isEmpty, canChoose, help == nil {
+        Menu {
+          Button("Model default") { choose(nil) }
+          ForEach(levels, id: \.rawValue) { level in
+            Button {
+              choose(level)
+            } label: {
+              Text(verbatim: level.rawValue.capitalized)
+            }
+          }
+        } label: {
+          if let level = model.effort {
+            Text("Effort · \(level.rawValue.capitalized)")
+          } else {
+            Text("Effort")
+          }
+        }
+        .font(Letters.small)
+        .disabled(!picker.isLive)
+        .accessibilityIdentifier("picker.effort.\(model.ref.key)")
+        .accessibilityHint(Text("Choose \(model.name) with this effort"))
+      }
       if let help {
         Pill(.pale, size: .small, id: "picker.help.\(model.ref.key)") {
           Task { await picker.help(model) }
@@ -202,6 +224,12 @@ private struct ModelRow: View {
       }
     }
     .padding(.horizontal, Space.page)
+  }
+
+  private func choose(_ effort: ModelEffort?) {
+    var choice = model
+    choice.effort = effort
+    Task { await picker.choose(choice) }
   }
 
   private var title: Text {

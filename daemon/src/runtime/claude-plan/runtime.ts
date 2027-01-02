@@ -591,6 +591,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const profile = first.profile ?? first.provider;
     this.#plan = {
       model: first.model,
+      ...(spec.effort === undefined ? {} : { effort: spec.effort }),
       profile,
       // The system prompt leaves for the provider, so it passes the same outbound filter as native (N6, rule 11).
       systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider', {
@@ -1167,6 +1168,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       lastStepTold: this.#identity?.lastStepTold ?? null,
       prefixDigest: spec.prefix.sha256,
       model: plan.model,
+      ...(plan.effort === undefined ? {} : { effort: plan.effort }),
       profile: plan.profile,
       tools: [...this.#expected],
     };

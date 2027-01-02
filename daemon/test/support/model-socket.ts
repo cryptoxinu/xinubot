@@ -21,8 +21,13 @@ export interface ModelSocket {
   opened(): number;
 }
 /** A model server on a socket, as a program of the owner's own is: the scripted provider answers behind it. */
-export async function modelOnSocket(t: TestContext, path: string, server: WireServer): Promise<ModelSocket> {
-  const { port, pathname } = new URL(server.baseUrl('openai_compatible'));
+export async function modelOnSocket(
+  t: TestContext,
+  path: string,
+  server: WireServer,
+  wire: 'openai_compatible' | 'anthropic' = 'openai_compatible',
+): Promise<ModelSocket> {
+  const { port, pathname } = new URL(server.baseUrl(wire));
   let opened = 0;
   const http = createServer((req, res) => {
     const { method, headers } = req;

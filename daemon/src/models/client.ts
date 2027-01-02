@@ -9,7 +9,7 @@ import { type Failure, type Lost, classify, movesOn, retryable } from './errors.
 import type { Health } from './health.ts';
 import { type Clean, inTexts, placeMarks, redactRequest, sealState, targetOf, toWire } from './outbound.ts';
 import { IMAGE_TOKENS, PLAIN_RATIO, type PriceBook } from './prices.ts';
-import type { EndpointProfile, Profile } from './profiles.ts';
+import { type EndpointProfile, type Profile, runsHere } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { type ShapeCheck, isPlain, schemaPrompt, shapeCheck } from './schema.ts';
 import { Changed, type Made, Passed, type Ticket, TicketDesk, Unsettled } from './ticket.ts';
@@ -320,7 +320,7 @@ export class FallbackClient implements ModelClient {
     }
     const { profile, entry, key } = t;
     const to = targetOf(profile, entry.model, key);
-    const by = { thread: req.threadId, provider: profile.provider, isLocal: profile.socket !== undefined };
+    const by = { thread: req.threadId, provider: profile.provider, isLocal: runsHere(profile) };
     const { fill } = this.#o;
     const sent = toWire(clean.messages, to, pictures);
     const messages = fill === undefined ? sent : inTexts(sent, (text) => fill(text, by));

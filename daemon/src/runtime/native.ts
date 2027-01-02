@@ -661,7 +661,12 @@ export class NativeRuntime implements AgentRuntime {
         const { done } = doneSince(this.#history, (c) => spec.tools.reads(c));
         return turnsDown(output, reason, { order: wishIn(this.#history), done });
       },
-      request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
+      request: {
+        tools: prefix.tools,
+        system: prefix.system,
+        maxOutputTokens: o.limits.output,
+        ...(spec.effort === undefined ? {} : { effort: spec.effort }),
+      },
       keep: (t, stepId) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
         input.take(t);
