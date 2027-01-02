@@ -160,10 +160,6 @@ export function modelControlModule(): DaemonModule {
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 
-      mountRoutes({
-        ...{ clock, control, roster, places, resolver, changes },
-        prices: () => h.optional('prices'),
-      });
       const need = (): ModelFacts => h.port('modelFacts');
       const signIns = new SignIns({
         ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
@@ -172,6 +168,10 @@ export function modelControlModule(): DaemonModule {
         isPlanOnly,
         isHosted: () => isHosted(h),
         pool,
+      });
+      mountRoutes({
+        ...{ clock, control, roster, places, resolver, changes, signIns },
+        prices: () => h.optional('prices'),
       });
       h.provide('keyDoor', signIns.openFor);
       mountPickerRoutes({

@@ -3,6 +3,7 @@ import { isLocalOnly } from '../policy/settings.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import { type Covering, type Uncovered, everyModelIn } from './every-model.ts';
+import { isClaudeProxy } from './switch-policy.ts';
 import { type Profile, type Profiles, onThisMachine, runsHere } from './profiles.ts';
 import { ONE_PLAN_ALONE } from './switch-policy.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
@@ -192,7 +193,8 @@ export class PolicyFilter {
 
   /** The same host boundary applies before catalogue discovery and before a model request. */
   canReach(p: Profile | null): boolean {
-    const here = (p?.kind === 'endpoint' && p.socket !== undefined) || this.#isOpenPort(p);
+    const here =
+      (p?.kind === 'endpoint' && (p.socket !== undefined || isClaudeProxy(p))) || this.#isOpenPort(p);
     return !here || this.#isLocalOffered();
   }
 

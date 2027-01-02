@@ -1,4 +1,5 @@
-import type { ModelRef, PlanRuntime, ProfileState, QuotaCount } from '../models/types.ts';
+import type { AccountGroup } from '../models/switch-policy.ts';
+import type { ModelRef, ProfileState, QuotaCount } from '../models/types.ts';
 
 /** Kept free of each limit, in percent, when the owner says no share of their own. */
 export const HEADROOM_PCT = 10;
@@ -12,6 +13,9 @@ export function roomOf(p: ProfileState | undefined): number | null {
     left === undefined || of === undefined || of <= 0 ? [] : [Math.min(100, Math.max(0, (100 * left) / of))];
   const count = (c: QuotaCount | undefined): number[] => share(c?.left, c?.of);
   const known = [
+    ...count(p.quota?.window),
+    ...count(p.quota?.inputTokens),
+    ...count(p.quota?.outputTokens),
     ...count(p.quota?.tokens),
     ...count(p.quota?.requests),
     ...share(p.creditLeftMicro, p.creditMicro),
@@ -27,8 +31,8 @@ export interface Candidate {
   /** Nothing is wrong with it but that it draws on a limit that another one has reached. */
   barred?: boolean;
   room: number | null;
-  /** The program of its plan, if it is one. */
-  plan: PlanRuntime | null;
+  /** The group whose accounts follow the owner's switching preference. */
+  plan: AccountGroup | null;
 }
 /**
  * The one with the most room first; then those of which nobody knows; then those that have less than the share to keep

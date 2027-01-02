@@ -13,11 +13,23 @@ export interface SwitchDecision {
   /** A line for the owner, unless it is automatic. */
   reason?: string;
 }
-export type SwitchEnd = Pick<ProfileState, 'provider' | 'kind' | 'runtime'> & {
+export type SwitchEnd = Pick<ProfileState, 'provider' | 'kind' | 'runtime' | 'claudeProxy'> & {
+  wire?: string;
   allowance?: string | null;
   /** Of a plan: a digest of who is signed in, where its program says so. Two with the same one are one account. */
   account?: string | null;
 };
+
+export const CLAUDE_PROXY = 'claude-proxy';
+export type AccountGroup = PlanRuntime | typeof CLAUDE_PROXY;
+
+/** The door reserves this series of slugs on the Anthropic wire. A compatible server can have the same label. */
+export const isClaudeProxy = (p: SwitchEnd): boolean =>
+  p.kind === 'endpoint' &&
+  (p.claudeProxy === true || (p.wire === 'anthropic' && /^claude-proxy(?:-\d+)?$/.test(p.provider)));
+
+export const accountGroup = (p: SwitchEnd): AccountGroup | undefined =>
+  isClaudeProxy(p) ? CLAUDE_PROXY : p.runtime;
 
 /** The plans between which Xinu Bot may move by itself. Google's terms allow one plan and no move between two (R-714). */
 const MAY_SWITCH: ReadonlySet<PlanRuntime> = new Set(['claude', 'codex']);
@@ -85,6 +97,8 @@ export function switchPolicy(
         }
       : { policy: 'one_tap', reason: 'going from one plan of a vendor to another needs your word' };
   }
+  if (isClaudeProxy(from) && isClaudeProxy(to) && mode === 'manual')
+    return { policy: 'not_allowed', reason: 'switching Claude proxy accounts needs your word' };
   if (why === 'limit' && sharesAllowance(from, to))
     return { policy: 'not_allowed', reason: 'it draws on the same limit, which is reached' };
   return { policy: 'automatic' };

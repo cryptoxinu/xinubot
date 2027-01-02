@@ -48,15 +48,24 @@ struct AccountsPart: View {
       ) { Task { await model.choose(.manual) } }
       AnswerRow(
         Text("Automatic"),
-        line: Text(
-          "Another account of yours at the same company goes on, and the first comes back when its limit is full again. Never a key that is paid by use."
-        ),
+        line: automaticLine,
         isPicked: accounts.switching == .automatic, prominentCheck: true, id: "accounts.automatic"
       ) { Task { await model.choose(.automatic) } }
     }
     .disabled(model.isBusy || !model.isLive)
     .padding(.horizontal, Space.page)
     note(accounts.terms).accessibilityIdentifier("accounts.terms")
+  }
+
+  private var automaticLine: Text {
+    if accounts.groups.contains(where: { $0.door == "claude-proxy" }) {
+      return Text(
+        "Plans can switch to another plan at the same company. Claude proxies can switch to another proxy and may charge by use. The first account returns when its limit resets."
+      )
+    }
+    return Text(
+      "Another account of yours at the same company goes on, and the first comes back when its limit is full again. Never a key that is paid by use."
+    )
   }
 
   private func note(_ words: String) -> some View {

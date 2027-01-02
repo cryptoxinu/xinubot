@@ -13,7 +13,7 @@ import { XinuError } from '../errors.ts';
 import type { KnownKind, ModelFacts, PerMillion, Standing } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
 import { EXTRA_USE_OPEN, NOT_IN_PLAN } from '../models/plan-door.ts';
-import { canSwitch } from '../models/switch-policy.ts';
+import { CLAUDE_PROXY, canSwitch } from '../models/switch-policy.ts';
 import type { ContextPolicy, ModelControl, Skipped } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import type { Clock } from '../ports.ts';
@@ -82,7 +82,8 @@ function groupsOf(
     const efforts = k.info.efforts.filter((e) => e !== 'minimal');
     const isChosen = meant(resolved).some((c) => speaksFor(c, k.ref));
     const isOneOfSeveral = group.some((b) => b !== k && b.ref.model === k.ref.model);
-    const signIn = isOneOfSeveral && k.ref.profile !== undefined ? names.get(k.ref.profile) : undefined;
+    const showName = isOneOfSeveral || k.vendor.claudeProxy === true;
+    const signIn = showName && k.ref.profile !== undefined ? names.get(k.ref.profile) : undefined;
     const skippedAs = (as: ContextPolicy) => o.control().choices([k.ref], as)[0]?.skipped;
     const skipped = skippedAs(policy);
     const not = notNow({
@@ -112,9 +113,13 @@ function groupsOf(
     };
   };
   const place = (v: string): number => (FIRST.includes(v) ? FIRST.indexOf(v) : FIRST.length);
-  return [...new Set(known.map((k) => k.vendor.id))]
-    .map((vendor) => {
-      const own = known.filter((k) => k.vendor.id === vendor).toSorted(inOrder);
+  const proxy = known.find((k) => k.vendor.claudeProxy === true)?.vendor.id;
+  const groups = Map.groupBy(known, (k) =>
+    k.vendor.claudeProxy === true ? (proxy ?? k.vendor.id) : k.vendor.id,
+  );
+  return [...groups]
+    .map(([vendor, kinds]) => {
+      const own = kinds.toSorted(inOrder);
       const isPaid = (is: boolean): boolean => own.some((k) => k.isPlan === is);
       return {
         ...{ vendor, name: own[0]?.vendor.name ?? capital(vendor) },
@@ -272,13 +277,18 @@ export function setBounds(t: Tx, o: PickerParts, { firstAccount, ...c }: AskedBo
   const first = firstAccount === undefined ? {} : { first: firstOf(o, firstAccount) };
   changeBounds(t, { ...c, ...first }, by, o.clock.now());
 }
-/** Only a plan of a company at which there may be several, and one that somebody is signed in to. */
+/** Only a switchable sign-in. Each space still decides which models it allows there. */
 function firstOf(o: PickerParts, account: string): NonNullable<BoundsChange['first']> {
   const field = { field: 'firstAccount' };
   const p = o
     .control()
     .profiles()
     .find((x) => x.profile === account);
+  if (p?.claudeProxy === true) {
+    if (p.state !== 'ok' || !p.usable)
+      throw new XinuError('conflict', 'this proxy account is unavailable', field);
+    return { runtime: CLAUDE_PROXY, account };
+  }
   if (p?.runtime === undefined) throw new XinuError('invalid_argument', 'there is no such plan', field);
   if (!canSwitch(p.runtime))
     throw new XinuError('unsupported', 'this company allows one plan, and no change between two', field);

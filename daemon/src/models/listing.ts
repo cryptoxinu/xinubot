@@ -117,6 +117,26 @@ const HEADERS: Record<Wire, (key: string) => Record<string, string>> = {
   openai_compatible: (key) => ({ authorization: `Bearer ${key}` }),
 };
 
+/** An authenticated read at the configured endpoint. Never follow a redirect with the key. */
+export async function readProvider(
+  p: EndpointProfile,
+  key: string | null,
+  query: Record<string, string> | 'usage',
+  signal: AbortSignal,
+): Promise<Response> {
+  const url = new URL(query === 'usage' ? `${p.baseUrl.replace(/\/v1$/, '')}/usage` : `${p.baseUrl}/models`);
+  if (query !== 'usage') for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  const headers = {
+    ...(p.wire === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
+    ...(key === null ? {} : HEADERS[p.wire](key)),
+    'user-agent': 'xinud',
+  };
+  const line = await lineTo(p, signal);
+  return line === null
+    ? fetch(url, { headers, redirect: 'manual', signal })
+    : askOn(line, url.href, { method: 'GET', headers: new Headers(headers), signal });
+}
+
 /** Reads a provider's catalogue. It carries nothing but the key, and needs no adapter. */
 export async function fetchCatalogue(
   p: EndpointProfile,
@@ -126,22 +146,10 @@ export async function fetchCatalogue(
 ): Promise<FoundModel[]> {
   const found: FoundModel[] = [];
   const page = async (query: Record<string, string>): Promise<unknown> => {
-    const url = new URL(`${p.baseUrl}/models`);
-    for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
     let res: Response;
     let body: string;
     try {
-      const headers = {
-        ...(p.wire === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
-        ...(key === null ? {} : HEADERS[p.wire](key)),
-        'user-agent': 'xinud',
-      };
-      const line = await lineTo(p, signal);
-      res = await (line === null
-        ? fetch(url, { headers, redirect: 'manual', signal })
-        : askOn(line, url.href, {
-            ...{ method: 'GET', headers: new Headers(headers), signal },
-          }));
+      res = await readProvider(p, key, query, signal);
       body = await readText(res, MOST_BYTES);
     } catch (e) {
       signal.throwIfAborted();

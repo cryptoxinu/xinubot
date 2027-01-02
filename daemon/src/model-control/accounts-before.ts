@@ -1,7 +1,7 @@
 import type { Asked } from '../engine/plans-asked.ts';
 import { EXTRA_USE_OPEN, endOf, planDoors, roomNow } from '../models/plan-door.ts';
-import { type SwitchReason, switchPolicy } from '../models/switch-policy.ts';
-import type { ContextPolicy, ModelControl, ModelRef, PlanRuntime, ProfileState } from '../models/types.ts';
+import { type AccountGroup, type SwitchReason, accountGroup, switchPolicy } from '../models/switch-policy.ts';
+import type { ContextPolicy, ModelControl, ModelRef, ProfileState } from '../models/types.ts';
 import type { Out } from './automatic.ts';
 import type { Bounds } from './bounds.ts';
 
@@ -19,7 +19,7 @@ interface Parts {
 }
 
 /**
- * Why a plan may not stand in for another one of its company that is out, when Automatic looks for a model (R-148). It looks
+ * Why a plan or proxy may not stand in for another one of its company that is out, when Automatic looks for a model (R-148). It looks
  * at every plan of the space, also at one that is paused, that nobody is signed in to, or that offers Automatic nothing
  * now: who would take over is compared with who was there before, and not with who is left.
  *
@@ -29,17 +29,21 @@ interface Parts {
  * first account that would take over.
  */
 export function accountsBefore(o: Parts): (ref: ModelRef) => Out | null {
-  const plans = o.control.profiles().filter((p) => p.runtime !== undefined && o.isOfSpace(p));
+  const plans = o.control.profiles().filter((p) => accountGroup(p) !== undefined && o.isOfSpace(p));
   const turnOf = (p: ProfileState): number =>
     o.asked.findIndex((x) => x.provider === p.provider && x.profile === p.profile);
   /** When the run last asked a plan of this company. */
-  const lastAt = (runtime: PlanRuntime | undefined): number =>
-    Math.max(-1, ...plans.flatMap((p) => (p.runtime === runtime ? (o.asked[turnOf(p)]?.at ?? []) : [])));
+  const lastAt = (runtime: AccountGroup | undefined): number =>
+    Math.max(
+      -1,
+      ...plans.flatMap((p) => (accountGroup(p) === runtime ? (o.asked[turnOf(p)]?.at ?? []) : [])),
+    );
   /** What the owner has put first since the run last asked, what it has asked, what was put first before that, the others. */
   const rank = (p: ProfileState): [number, number] => {
-    const first = p.runtime === undefined ? undefined : o.bounds.firstPlans[p.runtime];
+    const group = accountGroup(p);
+    const first = group === undefined ? undefined : o.bounds.firstPlans[group];
     const isFirst = first !== undefined && first.account === p.profile;
-    if (isFirst && first.at > lastAt(p.runtime)) return [0, 0];
+    if (isFirst && first.at > lastAt(group)) return [0, 0];
     const turn = turnOf(p);
     return turn >= 0 ? [1, turn] : [isFirst ? 2 : 3, 0];
   };
@@ -61,7 +65,7 @@ export function accountsBefore(o: Parts): (ref: ModelRef) => Out | null {
     const at = line.findIndex((p) => p.provider === ref.provider && p.profile === ref.profile);
     const to = line[at];
     if (to === undefined) return null;
-    for (const from of line.slice(0, at).filter((p) => p.runtime === to.runtime)) {
+    for (const from of line.slice(0, at).filter((p) => accountGroup(p) === accountGroup(to))) {
       const why = whyOut(from, ref.model);
       if (why === null) continue;
       const { policy, reason = '' } = switchPolicy(endOf(from), endOf(to), why, o.bounds.switching);

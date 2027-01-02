@@ -31,7 +31,7 @@ import {
   type ProfileState,
   type Wire,
 } from '../models/types.ts';
-import { canSwitch } from '../models/switch-policy.ts';
+import { CLAUDE_PROXY, canSwitch } from '../models/switch-policy.ts';
 import { type Vendor, vendorAt } from '../models/vendor-list.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -74,7 +74,6 @@ const ONE_PLAN = 'Google allows one plan here, so Xinu Bot never moves between t
 /** A sign-in belongs to the installation, and each space says whether it may use it. The row has to stand somewhere. */
 const HOME_SPACE = 'personal';
 const ADDRESS_DOOR = 'address';
-const CLAUDE_PROXY = 'claude-proxy';
 
 export interface Row {
   id: string;
@@ -144,11 +143,11 @@ export class SignIns {
     rowsOf(r).flatMap((x) => (!x.isPaused && (x.waitsForKey || this.#o.facts().isNew(x.id)) ? [x.id] : []));
 
   list(r: Reader, deviceId: string, looked: Looked): ModelSignIn[] {
-    const uses = this.#uses(r, deviceId);
+    const uses = this.uses(r, deviceId);
     return rowsOf(r).map((x) => this.#view(r, x, { deviceId, looked, use: uses.get(x.id) }));
   }
   view(r: Reader, id: string, deviceId: string, looked: Looked = new Map()): ModelSignIn {
-    const use = this.#uses(r, deviceId).get(id);
+    const use = this.uses(r, deviceId).get(id);
     return this.#view(r, rowAt(r, id), { deviceId, looked, use });
   }
 
@@ -156,7 +155,9 @@ export class SignIns {
   accounts(r: Reader): ModelAccounts {
     const { pool } = this.#o;
     const ways = this.#ways();
-    const groups = Map.groupBy(pool.accounts(r), (a) => a.runtime ?? a.provider);
+    const groups = Map.groupBy(pool.accounts(r), (a) =>
+      a.claudeProxy === true ? CLAUDE_PROXY : (a.runtime ?? `key:${a.provider}`),
+    );
     return {
       ...{ switching: readBounds(r).switching, terms: SWITCH_TERMS, summary: pool.summary(r) },
       groups: [...groups.values()].flatMap((all) => {
@@ -164,13 +165,15 @@ export class SignIns {
         if (one === undefined) return [];
         const { runtime } = one;
         const vendor = this.#o.facts().vendorOf(one.id)?.id;
-        const maySwitch = runtime !== null && canSwitch(runtime);
+        const maySwitch = one.claudeProxy === true || (runtime !== null && canSwitch(runtime));
         // Where one plan is all that there may be, there is no way to another.
         const isOnly = runtime !== null && !maySwitch;
         const door = ways.find((w) =>
-          runtime === null
-            ? w.runtime === undefined && w.vendor?.id !== undefined && w.vendor.id === vendor
-            : w.runtime === runtime,
+          one.claudeProxy === true
+            ? w.id === CLAUDE_PROXY
+            : runtime === null
+              ? w.runtime === undefined && w.vendor?.id !== undefined && w.vendor.id === vendor
+              : w.runtime === runtime,
         )?.id;
         return [
           {
@@ -182,7 +185,7 @@ export class SignIns {
       }),
     };
   }
-  #uses(r: Reader, deviceId: string): Map<string, ModelAccountUse> {
+  uses(r: Reader, deviceId: string): Map<string, ModelAccountUse> {
     const [now, zone] = [this.#o.clock.now(), ownerZone(r)];
     const useOf = (a: AccountState): ModelAccountUse => ({
       ...{ status: a.status, words: accountWords(a, now, zone), ...a.used },

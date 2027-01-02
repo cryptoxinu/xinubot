@@ -319,6 +319,10 @@ export type AllowedChain = (chain: ModelRef[], p: ContextPolicy) => ModelRef[];
 
 /** What the provider last said about its limits, where it says anything. */
 export interface QuotaSeen {
+  /** Percentage reported by a proxy, separate from metered token and request counts. */
+  window?: QuotaCount;
+  inputTokens?: QuotaCount;
+  outputTokens?: QuotaCount;
   requests?: QuotaCount;
   tokens?: QuotaCount;
   seenAt: number;
@@ -335,6 +339,8 @@ export interface ProfileState {
   provider: string;
   profile: string;
   kind: 'endpoint' | 'plan_login';
+  /** One of the operator's Anthropic proxy sign-ins. Still billed by use. */
+  claudeProxy?: true;
   /** The program that uses a plan sign-in. */
   runtime?: PlanRuntime;
   /** The name that the owner gave to the limit it draws on. */
@@ -380,6 +386,8 @@ export interface Choice {
 /** For the part above this one that chooses between profiles (`daemon/src/model-control/`). */
 export interface ModelControl {
   profiles(): ProfileState[];
+  /** Only on the accounts and usage pages. Never part of choosing or asking a model. */
+  refreshProxyUsage?(): Promise<void>;
   /** What one profile offers. Two of one provider can differ. */
   models(profile: string): ModelInfo[];
   /** The program that has to run a turn on this entry, or null for a request of the daemon's own. */

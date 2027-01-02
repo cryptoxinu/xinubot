@@ -9,8 +9,9 @@ import { EXTRA_USE_OPEN, NOT_IN_PLAN, endOf, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
 import type { EndpointProfile, PlanProfile, Profile, Profiles } from './profiles.ts';
+import type { ProxyUsage } from './proxy-usage.ts';
 import { isSubscriptionToken } from './secrets.ts';
-import { type SwitchMode, switchPolicy } from './switch-policy.ts';
+import { type SwitchMode, isClaudeProxy, switchPolicy } from './switch-policy.ts';
 import {
   type Choice,
   type ContentBlock,
@@ -74,6 +75,7 @@ export function isSignedOut(p: Profile): boolean {
 }
 
 interface ChainOptions {
+  proxyUsage: ProxyUsage;
   clock: Pick<Clock, 'now'>;
   profiles: Profiles;
   breakers: Breakers;
@@ -142,6 +144,8 @@ export class Chain {
     if (lacks !== null) return skip('unsupported', lacks);
     const hold = breakers.hold(p);
     if (hold !== null) return skip(...HELD[hold.cause], hold.until);
+    const reset = this.#o.proxyUsage.until(p);
+    if (reset !== undefined) return skip('quota', 'its limit is used up', reset);
     if (p.kind === 'endpoint' && !prices.priced(ref))
       return skip('price', `there is no price for ${ref.model}`);
     return { ref, profile: p, entry };
@@ -183,10 +187,21 @@ export class Chain {
   limited(refs: readonly ModelRef[]): Limited[] {
     return refs.flatMap((ref) => {
       const profile = this.#o.profiles.find(ref);
-      const until = profile === null ? null : this.#o.breakers.limited(profile);
-      return profile === null || until === null ? [] : [{ profile, until }];
+      if (profile === null) return [];
+      const until = this.#o.breakers.limited(profile) ?? this.#o.proxyUsage.until(profile);
+      return until === undefined ? [] : [{ profile, until }];
     });
   }
+  /** A connection can fail after the chain was chosen. Manual still holds for the next address. */
+  proxyFallback(passed: readonly Skipped[], next: Target): Skipped | null {
+    if (!isClaudeProxy(next.profile) || passed.length === 0) return null;
+    const away = passed.flatMap(({ ref }) => {
+      const p = this.#o.profiles.find(ref);
+      return p !== null && p.profile !== next.profile.profile && isClaudeProxy(p) ? [p] : [];
+    });
+    return this.#isNoOther(away, next);
+  }
+
   /** Why this entry may not take over from those that have reached their limit (R-148). */
   barred(limited: readonly Limited[], { ref, profile }: Open<Profile>): Skipped | null {
     if (limited.length === 0) return null;
@@ -248,7 +263,10 @@ export class Chain {
       if (!['cooling', 'quota', 'failed'].includes(s.why)) return s;
       const p = profiles.find(s.ref);
       const hold = p === null ? null : breakers.hold(p);
-      if (hold === null) return { ref: s.ref, why: s.why, detail: s.detail };
+      if (hold === null) {
+        const until = p === null ? undefined : this.#o.proxyUsage.until(p);
+        return { ref: s.ref, why: s.why, detail: s.detail, ...(until === undefined ? {} : { until }) };
+      }
       const [why, own] = HELD[hold.cause];
       // The time is that of the hold, so its own reason goes with it, whatever this request ended with.
       return {
