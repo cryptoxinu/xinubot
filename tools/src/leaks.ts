@@ -171,17 +171,21 @@ export function scanTree(repo: string, clean?: Clean): Finding[] {
 export function scanCommits(repo: string, revs: readonly string[], clean?: Clean): Finding[] {
   const list = versions(repo, revs);
   const unread = list.filter((v) => clean?.has(contentKey(v.blob, v.path)) !== true);
-  const blobs = readBlobs(
-    repo,
-    unread.map((v) => v.blob),
-  );
   const held: string[] = [];
-  const found = unread.flatMap((v) => {
-    const content = blobs.get(v.blob) ?? Buffer.alloc(0);
-    const here = scanFile(v.path, content, v.commit);
-    if (here.length === 0 && blobId(content) === v.blob) held.push(contentKey(v.blob, v.path));
-    return here;
-  });
+  const found: Finding[] = [];
+  for (let i = 0; i < unread.length; i += 400) {
+    const chunk = unread.slice(i, i + 400);
+    const blobs = readBlobs(
+      repo,
+      chunk.map((v) => v.blob),
+    );
+    for (const v of chunk) {
+      const content = blobs.get(v.blob) ?? Buffer.alloc(0);
+      const here = scanFile(v.path, content, v.commit);
+      if (here.length === 0 && blobId(content) === v.blob) held.push(contentKey(v.blob, v.path));
+      found.push(...here);
+    }
+  }
   clean?.add(held);
   return [...ignored(repo, list), ...found, ...commits(repo, revs).flatMap(scanAnnotation)];
 }
