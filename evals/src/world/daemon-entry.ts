@@ -4,6 +4,7 @@
  * channel that Node gives a child, for what no owner can do: move the time.
  */
 import '../../../daemon/test/support/not-the-owners.ts';
+import '../../../daemon/test/support/no-lock.ts';
 import { strays } from '../../../daemon/test/support/no-network.ts';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';

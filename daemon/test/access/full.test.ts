@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { Manifests } from '../../src/access/covers.ts';
 import { type OnRow, digestOf } from '../../src/access/manifest.ts';
 import { FORM_MANIFEST, PRESENT } from '../../src/access/rows.ts';
+import { MAC_HANDS } from '../../src/desk/hands-open.ts';
 import { FORMS } from '../../src/errands/open.ts';
 import { accessRow } from '../../src/access/setup.ts';
 import type { Labels } from '@xinu/proto';
@@ -208,6 +209,19 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.equal(isOn('slack', 'delete_own'), false),
       answer(other({ operation: 'delete_own', target: { path: '/slack' } }))
     ),
+    // Nor are the steps in the bot's own Mac, whose rows are there with their switch.
+    ...(MAC_HANDS.open
+      ? {
+          'computer.open': ({ answer }: Full) => (
+            assert.equal(isOn('computer', 'open'), false),
+            answer(other({ operation: 'open', target: { path: '/mac' } }))
+          ),
+          'computer.act': ({ answer }: Full) => (
+            assert.equal(isOn('computer', 'act'), false),
+            answer(other({ operation: 'act', target: { path: '/mac' } }))
+          ),
+        }
+      : {}),
     // The owner's own hand signs in, and what is stored for it goes out only on a yes.
     async 'sign_in.sign_in'({ answer, call }) {
       assert.equal(isOn('sign_in', 'sign_in'), false);

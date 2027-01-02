@@ -15,7 +15,7 @@ import { HOUSE, houseHost } from '../../src/helper/house-host.ts';
 import { nearDoor, nearHost } from '../../src/helper/near-host.ts';
 import { houseCard } from '../../src/house/cards.ts';
 import { keepOwn, ownDescription } from '../../src/house/describe/own.ts';
-import { houseModule } from '../../src/house/module.ts';
+import { PROVEN, houseModule } from '../../src/house/module.ts';
 import { askOnce, noteGoes } from '../../src/house/near-places.ts';
 import { type Aim, type Asked, Nears } from '../../src/house/nears.ts';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -257,10 +257,12 @@ test('house.handed: a stop gives up a start at every point of its way, for the h
   }
 });
 
-test('daemon.house_near: in a release a connector for one thing at home is not open yet, and nobody is asked to sign one', async (t) => {
+test('daemon.house_near: with the switch off a connector for one thing at home is not open yet, and nobody is asked to sign one', async (t) => {
+  PROVEN.near = false;
+  t.after(() => (PROVEN.near = true));
   const origin = 'near:wled:aabbccddeeff';
   const d = await wholeDaemon(t, [describe(but({ origin })), says('It is not open yet.')], {
-    // As a release has it: Xinu Host is there, and no simulated house.
+    // Xinu Host is there, as in a release, and no simulated house.
     swap: (m, root) => (m.name === 'house' ? houseModule({ dir: dataDir(root), host: AWAY }) : m),
   });
   const thread = await d.thread();

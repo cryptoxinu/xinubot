@@ -9,6 +9,7 @@ import { freePort } from './program.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
 const VENDOR_HERE = new URL('./vendor-here.ts', import.meta.url).href;
+const NO_LOCK = new URL('./no-lock.ts', import.meta.url).href;
 
 export interface DaemonProcess {
   child: ChildProcess;
@@ -42,7 +43,10 @@ export async function startDaemon(
   },
 ): Promise<DaemonProcess> {
   const port = o.port === undefined ? await freePort() : o.port;
-  const runtime = o.release === true ? RUNTIME_OPTIONS : ['--import', VENDOR_HERE, ...(o.runtime ?? [])];
+  const runtime =
+    o.release === true
+      ? RUNTIME_OPTIONS
+      : ['--import', VENDOR_HERE, '--import', NO_LOCK, ...(o.runtime ?? [])];
   const address = port === null ? [] : ['--port', String(port)];
   const args = [...runtime, o.main ?? MAIN, ...address, '--data', o.data, ...(o.args ?? [])];
   const child = spawn(o.program ?? process.execPath, args, {

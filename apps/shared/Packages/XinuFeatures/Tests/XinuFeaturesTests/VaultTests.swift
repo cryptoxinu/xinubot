@@ -188,7 +188,7 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(ReadAloud.words("password", "aB-4") == "a, capital B, dash, 4")
     #expect(ReadAloud.words("number", "L8 9") == "capital L, 8, space, 9")
     #expect(ReadAloud.words("text", "Alarm 4711") == "Alarm 4711")
-    #expect(!ReadAloud.isOn)
+    #expect(ReadAloud.isOn)
   }
 
   /// What is kept here can be older than what the Mac has, and nobody may take it for the present one.

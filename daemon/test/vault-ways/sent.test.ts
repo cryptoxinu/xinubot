@@ -148,8 +148,9 @@ test('received.slack: the same for a message in Slack, from a talk with one pers
   assert.deepEqual(finds(SECRET, await everywhere(d)), []);
 });
 
-test('received.off: in what ships nothing is offered and nothing is kept', async (t) => {
-  assert.equal(VAULT_SENT.open, false);
+test('received.off: with the switch off nothing is offered and nothing is kept', async (t) => {
+  VAULT_SENT.open = false;
+  t.after(() => (VAULT_SENT.open = true));
   const { d, next, account } = await withMail(t);
   next.push(mail('read', { ref: refOf(account, 'm-1') }), says('Read.'));
   assert.equal(await d.ask(await d.thread(), 'Read it'), 'succeeded');

@@ -8,9 +8,9 @@ import XinuSync
 /// taken out of it; this sheet shows who sent it and what it is called now, and never the secret.
 public enum VaultSent: Surface {
   public static let id = "vault.sent"
-  /// It opens together with `VAULT_SENT` of the Mac, once a made-up password was kept from a real mailbox and from a real
-  /// Slack of a test, and the pictures of this sheet were looked at.
-  public static let isOn = false
+  /// It goes with `VAULT_SENT` of the Mac. On since 2027-01-01 by the owner's decision. Still owed: a made-up password was
+  /// kept from a real mailbox and from a real Slack of a test, and the pictures of this sheet were looked at.
+  public static let isOn = true
 
   static func route(_ sent: VaultGivenSent, from: String) -> SurfaceRoute {
     SurfaceRoute(

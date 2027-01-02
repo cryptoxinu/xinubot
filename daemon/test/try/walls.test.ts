@@ -193,8 +193,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['telegram', 'apple-messages', 'apple-notes', 'slack', 'github-notices', 'meetings', 'x'],
       // They read the owner's mail and pages at night, and ask for the next way to reach an account.
       ...['wiki', 'ways'],
-      // Whose app is open, and who has tried to get in, only the real daemon knows.
-      ...['unlock', 'tries'],
+      // Whose app is open, and who has tried to get in or claims to be the owner, only the real daemon knows.
+      ...['unlock', 'tries', 'protection'],
       // They read the code of a sign-in, give out what the owner keeps, and pay with it.
       ...['credentials_codes', 'vault_use', 'checkout'],
       // They start programs, or are brought by somebody else.

@@ -103,20 +103,20 @@ extension Trait where Self == ConditionTrait {
     #expect(text == "BANK\n4111  1111\n12/31")
   }
 
-  /// Off, a notice that names the sheet has no button, and nothing else leads there.
-  @Test func nothingLeadsThereYet() throws {
-    #expect(!VaultScan.isOn)
+  /// On, a notice that names the sheet has its button.
+  @Test func aNoticeLeadsThere() throws {
+    #expect(VaultScan.isOn)
     let notice = NoticeCard(
       code: "picture_secret", text: "A picture you sent shows the number of a card.",
       actions: [.open, .ack],
       opens: NoticePlace(
         place: .vaultPhoto, values: ["blob": .string("ab"), "message": .string("msg_1")]))
-    #expect(!NoticeModule.opensPage(notice))
+    #expect(NoticeModule.opensPage(notice))
   }
 
   /// A photo from a message has a name of its own kind, and one that is no picture is still a file.
   @Test func aPhotoOfAMessageGetsItsName() throws {
-    #expect(!VaultFiles.isOn)
+    #expect(VaultFiles.isOn)
     let its = PhotoReader.original(try photo(["CARD"], font: "Helvetica"))
     #expect(its.name == "Photo.png" && its.type == "image/png")
     #expect(PhotoReader.original(Data("%PDF-1.7".utf8)).name == "Scan.pdf")

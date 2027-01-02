@@ -14,7 +14,7 @@ import XinuProtocol
     try LoginsFile.read(Data(text.utf8))
   }
 
-  @Test func itIsOffUntilItsTrial() { #expect(!LoginsFile.isOn) }
+  @Test func itShipsSwitchedOn() { #expect(LoginsFile.isOn) }
 
   /// The first line of each manager, with one login in it.
   @Test(arguments: [

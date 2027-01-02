@@ -7,10 +7,11 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// Whether the app offers to read a photo into the vault (L84a). It opens together with `VAULT_SCAN` of the Mac, once
-/// printed specimens were read on a real iPhone and the pictures of these screens were looked at.
+/// Whether the app offers to read a photo into the vault (L84a). It goes with `VAULT_SCAN` of the Mac. On since
+/// 2027-01-01 by the owner's decision. Still owed: printed specimens were read on a real iPhone, and the pictures of these
+/// screens were looked at.
 public enum VaultScan {
-  public static let isOn = false
+  public static let isOn = true
 }
 
 /// A photo that lies in a message of the owner: read here, kept in the vault, and out of the talk if they want that.

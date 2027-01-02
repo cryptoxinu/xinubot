@@ -40,10 +40,9 @@ const plays = async (d: WholeDaemon) => {
 };
 
 test('errand.off: while the switch is off no bot is offered a form, and Permissions says nothing of one', async (t) => {
-  assert.equal(SWITCH.open, false);
   const now: { d?: WholeDaemon } = {};
   const [opens] = goesThrough(ONE);
-  const d = await wholeDaemon(t, [
+  const turns = [
     {
       get events() {
         const seen = now.d?.script.seen.at(-1) ?? assert.fail('nobody has asked');
@@ -51,7 +50,8 @@ test('errand.off: while the switch is off no bot is offered a form, and Permissi
       },
     },
     says('That is not possible yet.'),
-  ]);
+  ];
+  const d = await wholeDaemon(t, turns, { forms: false });
   now.d = d;
   const forms = await plays(d);
   await d.ask(await d.thread(), asksFor(ONE));
@@ -63,8 +63,9 @@ test('errand.off: while the switch is off no bot is offered a form, and Permissi
   assert.deepEqual(d.rows('SELECT id FROM errands'), []);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'errand'"), []);
   assert.deepEqual([forms.sent, await listed(d)], [[], []]);
+  // The sheet is that of the build, which follows the switch itself and not what this test gives the daemon.
   const { on, off } = d.host.port('accessManifest').sheet();
-  assert.doesNotMatch([...on, ...off].join('\n'), /web form/i);
+  assert.equal(/web form/i.test([...on, ...off].join('\n')), SWITCH.open);
 });
 
 test('errand.switch: the switch turns on the tool and its rows, and nothing else does', async (t) => {
@@ -107,6 +108,7 @@ test('errand.off_kept: forms of before are listed, closed and purged with it off
 
   const { memory, secrets, vault } = old.mac;
   const d = await wholeDaemon(t, [], {
+    forms: false,
     again: {
       ...{ root: old.root, secrets: Object.fromEntries(secrets) },
       mac: { memory: HostMemory.from(memory.kept()), vault },

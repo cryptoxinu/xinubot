@@ -11,11 +11,11 @@ import { noteWay, wayOf } from './use/rows.ts';
 import { vaultChanged } from './visibility.ts';
 
 /**
- * Whether a login that the owner typed or picked on the sheet of a site can be kept for the next time (L52a). Closed in
- * what ships. What opens it: a made-up login picked from Apple Passwords on a real iPhone and a real Mac, kept, found
- * nowhere but in the vault, and used once more there after one yes.
+ * Whether a login that the owner typed or picked on the sheet of a site can be kept for the next time (L52a). On since
+ * 2027-01-01 by the owner's decision. Still owed: a made-up login picked from Apple Passwords on a real iPhone and a
+ * real Mac, kept, found nowhere but in the vault, and used once more there after one yes.
  */
-export const VAULT_KEEP = { open: false };
+export const VAULT_KEEP = { open: true };
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;

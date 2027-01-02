@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { MAC_HANDS } from '../../../daemon/src/desk/hands-open.ts';
 import { buildBundles } from '../../src/build.ts';
 import { pinnedTools } from '../../src/fetch-tools.ts';
 import {
@@ -290,6 +291,8 @@ test('host-app: release.json says which schema the app brings', mac, (t) => {
 });
 
 test('host-app: a kit with the hands off never installs the desktop agent or asks for Accessibility', (t) => {
+  MAC_HANDS.open = false;
+  t.after(() => (MAC_HANDS.open = true));
   const { app } = lab(t);
   const shell = readFileSync(join(app, 'Contents/Resources/GuestKit/install.sh'), 'utf8');
   assert.match(shell, /^hands=off$/m);
@@ -303,6 +306,13 @@ test('host-app: a kit with the hands off never installs the desktop agent or ask
   ]) {
     assert.ok(shell.indexOf(line) > guard && shell.indexOf(line) < shell.indexOf('\nfi', guard), line);
   }
+});
+
+test('host-app: a kit follows the switch of the hands, and only that one line changes', (t) => {
+  const { app } = lab(t);
+  const ours = readFileSync(join(ROOT, 'apps/mac/GuestKit/install.sh'), 'utf8');
+  const shell = readFileSync(join(app, 'Contents/Resources/GuestKit/install.sh'), 'utf8');
+  assert.equal(shell, ours.replace(/^hands=off$/m, MAC_HANDS.open ? 'hands=on' : 'hands=off'));
 });
 
 test('E4: the virtual guest check precedes any use of the desktop', () => {

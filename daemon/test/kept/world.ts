@@ -111,7 +111,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
     swap(m, folder) {
       switch (m.name) {
         case 'calls':
-          // Answering is off in the build that ships, and a kept installation has what it writes all the same.
+          // Whatever the switch of the build says, a kept installation has what answering writes.
           return callsModule({ phone: line.phone, answering: true });
         case 'computers':
           return playedComputer().swap(m);

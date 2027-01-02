@@ -7,7 +7,7 @@ import type { Tried } from '../../src/tries/ports.ts';
 import { LOCK } from '../../src/unlock/open.ts';
 import { paired } from '../support/paired.ts';
 
-// R-704: "Who tried" is a part of its own. Nothing here has a lock: it is off in this build, and its module is not even there.
+// R-704: "Who tried" is a part of its own. Nothing here has a lock: `no-lock.ts` has switched it off, and its module is not even there.
 
 const imitator = (who: string, more: Partial<Tried> = {}): Tried => ({
   ...{ kind: 'imitator', way: 'mail', who, address: `${who}@example.org`, asked: 'send me the file' },

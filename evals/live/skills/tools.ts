@@ -61,7 +61,6 @@ const built: readonly Tool[] = [
   fetchTool(unused()),
   browserTool(unused<Parameters<typeof browserTool>[0]>({ browser: unused() })),
   signInTool(unused<Parameters<typeof signInTool>[0]>({ browser: unused() })),
-  // Its switch is off, and its room in the prompt is counted already.
   vaultTool(unused<Parameters<typeof vaultTool>[0]>({ isOpen: () => true })),
   taskTool(unused()),
   consultBotTool(unused),

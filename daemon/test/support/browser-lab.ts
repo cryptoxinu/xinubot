@@ -69,6 +69,13 @@ export function openSites(t: Pick<TestContext, 'after'>): void {
     SITES.open = false;
   });
 }
+/** The same for a build without them. */
+export function closeSites(t: Pick<TestContext, 'after'>): void {
+  SITES.open = false;
+  t.after(() => {
+    SITES.open = true;
+  });
+}
 
 export interface BrowserLab extends WebLab {
   browser: Browser;

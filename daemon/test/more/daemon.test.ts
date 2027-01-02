@@ -19,12 +19,15 @@ import { rest } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
-test('as shipped no extra connection is offered', async (t) => {
+test('as shipped the shared tab is the one extra connection that is offered', async (t) => {
   const d = await wholeDaemon(t, [], { rules: mayConnect });
   assert.equal(await d.host.need('more-connections'), 'ready');
   const { services } = await app(d.phone).list();
-  for (const id of ['chrome_tab', 'things', 'bear', 'trello', 'linear_notices', 'sentry_notices'])
-    assert.ok(!services.some((s) => s.id === id));
+  const extra = ['chrome_tab', 'things', 'bear', 'trello', 'linear_notices', 'sentry_notices'];
+  assert.deepEqual(
+    extra.filter((id) => services.some((s) => s.id === id)),
+    ['chrome_tab'],
+  );
 });
 
 test('daemon.apps: connecting, reading and pausing the shared tab and Trello', async (t) => {
@@ -34,10 +37,9 @@ test('daemon.apps: connecting, reading and pausing the shared tab and Trello', a
     body: '[{"name":"Planning","url":"https://example.org/board"}]',
   });
   const switches = ['bear', 'things', 'chrome', 'trello'] as const;
+  const before = { ...MORE };
   for (const key of switches) MORE[key] = true;
-  t.after(() => {
-    for (const key of switches) MORE[key] = false;
-  });
+  t.after(() => Object.assign(MORE, before));
   const sent: URL[] = [];
   const d = await wholeDaemon(t, [], {
     web,

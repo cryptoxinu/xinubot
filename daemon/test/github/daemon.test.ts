@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels, SignInAnswer } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
-import { GITHUB } from '../../src/connectors/github/open.ts';
 import { RESET_HIDDEN } from '../../src/connectors/shared/mask.ts';
 import { openExport } from '../../src/export/open.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -130,7 +129,7 @@ async function start(t: TestContext, turns: Turn[], isOn: boolean, more: Options
   const from = async (turns: Turn[], isOn: boolean, o: Options) => {
     const d: WholeDaemon = await wholeDaemon(t, turns, {
       ...{ web, rules: mayConnect },
-      ...(isOn ? { github: true } : {}),
+      github: isOn,
       ...o,
     });
     for (const part of ['connections', 'scheduler', 'triggers'])
@@ -225,8 +224,7 @@ test('daemon.github: a failed check is found, read with its log and its change, 
   d.script.check();
 });
 
-test('daemon.github_off: as it ships nobody is offered the connection, no automation can name it, and nothing is asked', async (t) => {
-  assert.equal(GITHUB.open, false);
+test('daemon.github_off: with the switch off nobody is offered the connection, no automation can name it, and nothing is asked', async (t) => {
   const { d, toGitHub, accounts, app } = await start(t, [], false);
   const { services } = await accounts.list();
   assert.ok(services.length > 0);

@@ -7,7 +7,7 @@ import { XinuError } from '../errors.ts';
 import { requiresProof } from './closed-app.ts';
 
 // R-734. The app and Host have their own build switches. There is no setting or environment override.
-export const TEXT_WORK: { open: boolean } = { open: false };
+export const TEXT_WORK: { open: boolean } = { open: true };
 
 export interface Installed {
   signed: SignedTextWork;

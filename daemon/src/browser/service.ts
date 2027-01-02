@@ -70,10 +70,10 @@ import type {
 } from './types.ts';
 
 /**
- * Whether the browser may work while another account of the Mac is at the screen. Nobody has measured yet that it draws
- * there (question Q11 of spike E3), so until then it answers `host_locked`.
+ * Whether the browser may work while another account of the Mac is at the screen; off, it answers `host_locked`. On
+ * since 2027-01-01 by the owner's decision. Nobody has measured yet that it draws there (question Q11 of spike E3).
  */
-const BROWSER_BEHIND_OTHER_SESSION: boolean = false;
+const BROWSER_BEHIND_OTHER_SESSION: boolean = true;
 const MOST_TABS = 3;
 /** Without a good list of advertising hosts three tabs need more memory than there is for them. */
 const WITHOUT_LIST = 1;

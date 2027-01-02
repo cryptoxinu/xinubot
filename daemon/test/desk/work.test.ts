@@ -450,7 +450,6 @@ test('shell.agent_claude_not_now: when the owner does not sign in, the program a
 });
 
 test('shell.guest_off: while the switch is off no bot is offered it, and Permissions says nothing of it', async (t) => {
-  assert.equal(WORK.open, false);
   const x = await workLab(
     t,
     { [BUILD]: [does('open', { project: 'clock' }), says('That is not possible yet.')] },
@@ -460,14 +459,18 @@ test('shell.guest_off: while the switch is off no bot is offered it, and Permiss
   assert.deepEqual([x.work.calls, x.vm.orders, x.jobs()], [[], [], []]);
   assert.deepEqual(x.d.rows('SELECT 1 FROM desk_projects'), []);
   const { on, off } = x.d.host.port('accessManifest').sheet();
-  assert.doesNotMatch([...on, ...off].join('\n'), /Work in its own Mac/);
+  // The sheet is that of the build, which follows the switch itself and not what this test gives the daemon.
+  assert.equal(/Work in its own Mac/.test([...on, ...off].join('\n')), WORK.open);
   assert.ok(
     x.d.host
       .port('toolRegistry')
       .all()
       .every((tool) => tool.name !== 'own_mac'),
   );
-  assert.ok(PRESENT.on.every((r) => r.kind !== 'operation' || r.tool !== 'own_mac'));
+  assert.equal(
+    PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'own_mac'),
+    WORK.open,
+  );
 });
 
 test('shell.guest_rows: on the day of the switch each operation has its row in Permissions, with its words', () => {

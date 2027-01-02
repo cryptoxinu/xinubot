@@ -59,11 +59,13 @@ export function protectionModule(): DaemonModule {
   return {
     name: 'protection',
     core: false,
-    requires: ['ownerAttempts', 'correspondents'],
+    requires: ['correspondents'],
+    // Without the page "Who tried" it still marks what is odd, and tells nobody.
+    wants: ['ownerAttempts'],
     wire(h) {
       const tries = new Tries({
         clock: h.clock,
-        attempts: () => h.port('ownerAttempts'),
+        attempts: () => h.optional('ownerAttempts'),
         people: () => h.port('correspondents'),
       });
       const orElse = <T>(what: string, other: T, fn: () => T): T => {

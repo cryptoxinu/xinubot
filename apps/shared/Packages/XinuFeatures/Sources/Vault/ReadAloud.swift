@@ -5,9 +5,9 @@ import XinuSpeech
 
 /// Says a value of the vault with a voice of this device (R-728). No model has a part in it, and nothing is sent.
 enum ReadAloud {
-  /// It opens when a made-up door code was read aloud on a real iPhone and a real Mac with their network off, and the sound
-  /// ended with the sheet, with "Hide" and with the lock of the device.
-  static let isOn = false
+  /// On since 2027-01-01 by the owner's decision. Still owed: a made-up door code was read aloud on a real iPhone and a real
+  /// Mac with their network off, and the sound ended with the sheet, with "Hide" and with the lock of the device.
+  static let isOn = true
 
   /// Longer ones are sentences, and are read as such.
   private static let long = 60

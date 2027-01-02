@@ -150,8 +150,9 @@ test('scan.one_way: a scan without a chat goes to its space, and nothing of it i
     await assert.rejects(scan(d, bad), { code: 'invalid_argument' });
 });
 
-test('scan.off: in what ships the vault takes no photo, and the line about one says what it always said', async (t) => {
-  assert.equal(VAULT_SCAN.open, false);
+test('scan.off: with the switch off the vault takes no photo, and the line about one says what it always said', async (t) => {
+  VAULT_SCAN.open = false;
+  t.after(() => (VAULT_SCAN.open = true));
   const d = await pictureDaemon(t, [answers('No.')], { joined: true });
   await withVault(d);
   const { bytes, blob } = d.eyes.picture({ text: CARD });

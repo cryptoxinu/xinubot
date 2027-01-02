@@ -7,13 +7,13 @@ import XinuProtocol
 
 /// L84b in the app: what somebody else sent is kept by the Mac, and the sheet names only who sent it.
 @MainActor @Suite struct SentTests {
-  @Test func nothingLeadsThereYet() {
-    #expect(!VaultSent.isOn)
+  @Test func aNoticeLeadsThere() {
+    #expect(VaultSent.isOn)
     let notice = NoticeCard(
       code: "sent_secret", text: "A mail has a password in it.", actions: [.open, .ack],
       opens: NoticePlace(
         place: .vaultSent, values: ["account": .string("acc_1"), "message": .string("m-1")]))
-    #expect(!NoticeModule.opensPage(notice))
+    #expect(NoticeModule.opensPage(notice))
   }
 
   /// A bot that works for only one device keeps its things there: this one says where they are and shows no name.

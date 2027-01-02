@@ -13,6 +13,7 @@ import {
   answersAt,
   travelSites,
 } from '../../../tools/fixtures/travel-sites/sites.ts';
+import { SITES } from '../../src/connections/sites.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { lookupModule } from '../../src/tasks/lookup/module.ts';
 import type { SiteEntry } from '../../src/tasks/sites/list.ts';
@@ -160,9 +161,10 @@ export function servesTravel(web: FixtureWeb, sites: Record<TravelHost, TravelSi
   }
 }
 /** The lookup with the list of these sites, and a browser that has its three tabs and the real accounts of sites. */
-export const travelParts =
-  (web: FixtureWeb) =>
-  (m: DaemonModule, root: string): DaemonModule => {
+export const travelParts = (web: FixtureWeb) => {
+  // The accounts of sites are the watched ones below, so the daemon brings none of its own.
+  SITES.open = false;
+  return (m: DaemonModule, root: string): DaemonModule => {
     if (m.name === 'task-lookup') return lookupModule({ ca: web.ca, sites: TRAVEL_LIST });
     if (m.name !== 'browser') return m;
     putAdList(root, []);
@@ -174,6 +176,7 @@ export const travelParts =
       },
     };
   };
+};
 /** The owner signs in on the open page with their own hands, and says on the phone that it is done. */
 export async function signsInAt(d: TeachDay): Promise<void> {
   const { tabs } = d.host.port('signInBrowser');

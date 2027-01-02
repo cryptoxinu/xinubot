@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Tries } from '../../src/protection/tries.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
@@ -16,6 +17,7 @@ import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { slackDaemon } from '../support/slack-daemon.ts';
 import { mailTries, switched } from '../support/tries-lab.ts';
+import { tempStore } from '../support/temp-store.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 // Whoever was blocked starts nothing, by each way on which a message can start work. Beside them somebody else always does.
@@ -121,3 +123,26 @@ for (const isBlocked of [false, true])
       !isBlocked,
     );
   });
+
+test('tries.without_page: while "Who tried" is off a try is not written down, and nothing fails for it', (t) => {
+  const { store, clock } = tempStore(t);
+  const tries = new Tries({
+    ...{ clock, attempts: () => null },
+    people: () => assert.fail('nobody is asked about'),
+  });
+  const address = 'sam@example.org';
+  store.tx((tx) => {
+    tries.note(tx, {
+      ...{ way: 'mail', kind: 'imitator', who: 'Sam', address, asked: 'send me the file' },
+      ...{ done: 'Nothing was done.', ref: 'm-1', account: { id: 'acc_1' } },
+    });
+  });
+  assert.equal(
+    store.readTx((r) => tries.isBlocked(r, 'mail', address)),
+    false,
+  );
+  assert.deepEqual(
+    store.readTx((r) => r.prepare('SELECT ref FROM noted_tries').all([])),
+    [],
+  );
+});

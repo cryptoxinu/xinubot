@@ -6,7 +6,7 @@ import { SITES } from '../../src/connections/sites.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { OrderAnswer, ProposedAction } from '../../src/policy/types.ts';
 import { finds, says } from '../kept/talk.ts';
-import { openSites, watchedSites } from '../support/browser-lab.ts';
+import { closeSites, openSites, watchedSites } from '../support/browser-lab.ts';
 import { formCard, formState, goes, inOrder } from '../support/form-owner.ts';
 import { FORMS, playedForms } from '../support/played-forms.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -111,14 +111,14 @@ for (const [what, from, answer] of [
 const [DOOR, INSIDE] = [`${FORMS}/members`, `${FORMS}/inside`];
 /**
  * A form behind a sign-in, and an owner who signs in when the bot has said that they have to. `sites`: whether the build has
- * sites to sign in to at all. Its switch is on for this test alone.
+ * sites to sign in to at all, whatever its switch says.
  */
 async function signInDay(
   t: TestContext,
   /** `left`: an account at the site that a build with sites has made. */
   o: { sites: boolean; comesIn: boolean; turns: Turn[]; left?: true },
 ) {
-  if (o.sites) openSites(t);
+  (o.sites ? openSites : closeSites)(t);
   const at = { isIn: false };
   const opens = (): Turn => finds('errand', 'open', { address: DOOR, purpose: 'Change my address' });
   const now: { d?: WholeDaemon } = {};

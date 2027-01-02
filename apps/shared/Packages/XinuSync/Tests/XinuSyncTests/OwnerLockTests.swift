@@ -907,7 +907,7 @@ private let route = "/threads/\(thread)/messages"
   func aTextOrderNeedsTheSameProvedMessageAndWork(_ test: String) async throws {
     let device = try await phone()
     let workspace = try await device.open()
-    #expect(workspace.textSigning == nil, "off pending audit")
+    #expect(workspace.textSigning != nil, "it ships switched on")
     let orders = workspace.textOrders
     orders.signingEnabled = true
     let words = "Text the time to the studio"

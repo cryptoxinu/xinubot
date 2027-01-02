@@ -4,10 +4,11 @@ import type { Section } from '../scheduler/brief.ts';
 import { vaultTalk } from './visibility.ts';
 
 /**
- * Whether the vault tells of a paper or a card that runs out (L84, rule 27). It opens when a made-up card and a made-up
- * passport with near dates each stood once in the morning card on a real iPhone, and not on the day after.
+ * Whether the vault tells of a paper or a card that runs out (L84, rule 27). On since 2027-01-01 by the owner's
+ * decision. Still owed: a made-up card and a made-up passport with near dates each stand once in the morning card on a
+ * real iPhone, and not on the day after.
  */
-export const VAULT_EXPIRY = { open: false };
+export const VAULT_EXPIRY = { open: true };
 
 const DAY_MS = 86_400_000;
 /** So long before its day the owner hears of it (R-432): a paper takes months to replace. */

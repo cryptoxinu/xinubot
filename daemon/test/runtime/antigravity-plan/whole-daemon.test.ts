@@ -19,6 +19,7 @@ import { idMaker } from '../../../src/ids.ts';
 import { NOT_HERE } from '../../../src/installation/payer.ts';
 import { planDoors } from '../../../src/models/plan-door.ts';
 import { ANTIGRAVITY_PINS, antigravityPlanModule } from '../../../src/runtime/antigravity-plan/index.ts';
+import { ANTIGRAVITY } from '../../../src/runtime/antigravity-plan/open.ts';
 import { LEFT } from '../../../src/runtime/antigravity-plan/settings.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
 import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
@@ -169,7 +170,14 @@ test('antigravity.one_plan: no second plan of Google is made, and one that is th
   await until('the first one is gone', () => seen(other)[0] === 'open');
 });
 
+/** A build in which the switch is off, for the module and for what Health shows of it. */
+const isOff = (t: TestContext): void => {
+  ANTIGRAVITY.open = false;
+  t.after(() => (ANTIGRAVITY.open = true));
+};
+
 test('antigravity.whole: while the switch is off there is no such door, and nothing is fetched or started', async (t) => {
+  isOff(t);
   let fetched = 0;
   const d = await wholeDaemon(t, [NEXT], {
     signIns: [SECOND],
@@ -192,6 +200,7 @@ test('antigravity.whole: while the switch is off there is no such door, and noth
 });
 
 test('antigravity.whole: Forget with the switch off removes the login, its models and its leaves', async (t) => {
+  isOff(t);
   const d = await wholeDaemon(t, [NEXT], { signIns: [SECOND] });
   assert.equal(planDoors.get('antigravity'), undefined);
   const [row] = d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.slug') = 'fake'");

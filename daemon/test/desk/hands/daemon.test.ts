@@ -91,7 +91,7 @@ async function lab(
         m.name === 'mac'
           ? macModule({
               ...{ folder, proxy: new FakeProxy() },
-              ...(o.isOpen === false ? {} : { areHandsOpen: true }),
+              areHandsOpen: o.isOpen !== false,
             })
           : m,
     },
@@ -400,8 +400,7 @@ test('hands.shutdown: a run begun before Shut Down cannot bring back the Mac', a
   assert.equal(vm.starts.length, before);
 });
 
-test('hands.off: a build that ships offers no bot the tool, and Permissions says nothing of it', async (t) => {
-  assert.equal(MAC_HANDS.open, false);
+test('hands.off: with the switch off no bot is offered the tool, and Permissions names it only with the switch', async (t) => {
   const x = await lab(t, [() => mac('see'), () => says('That is not possible yet.')], { isOpen: false });
   const { d, guest, vm } = x;
   await d.ask(await d.thread(), 'Look at your Mac.');
@@ -413,7 +412,7 @@ test('hands.off: a build that ships offers no bot the tool, and Permissions says
   );
   assert.deepEqual([guest.steps, vm.starts], [[], []]);
   const present = JSON.stringify(PRESENT);
-  for (const r of HANDS_MANIFEST.on) assert.ok(!present.includes(`"${r.rowId}"`), r.rowId);
+  for (const r of HANDS_MANIFEST.on) assert.equal(present.includes(`"${r.rowId}"`), MAC_HANDS.open, r.rowId);
 });
 
 test('hands.live: a changed draft cannot use the earlier approval', async (t) => {

@@ -20,11 +20,11 @@ import type {
 } from './types.ts';
 
 /**
- * The one switch of the sites where the owner signs in (L36a, L18a). While it is off nobody provides `siteConnections`, so
- * no site can be claimed, `sign_in` says that this is not there yet, and Connections offers no site. It goes on once the
- * apps have the sheet of L18a.
+ * The one switch of the sites where the owner signs in (L36a, L18a). While it is off nobody provides `siteConnections`,
+ * so no site can be claimed, `sign_in` says that this is not there yet, and Connections offers no site. The apps have
+ * the sheet of L18a, and it is on since 2027-01-01 by the owner's decision.
  */
-export const SITES: { open: boolean } = { open: false };
+export const SITES: { open: boolean } = { open: true };
 
 const KIND = 'site';
 /** The id of the service in every such row. The site itself stands in `origin_url`. */

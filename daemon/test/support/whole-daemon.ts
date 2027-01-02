@@ -1,4 +1,5 @@
 import './not-the-owners.ts';
+import './no-lock.ts';
 import assert from 'node:assert/strict';
 import type { Phone } from '../../src/calls/line.ts';
 import type { BrowserOptions } from '../../src/browser/module.ts';
@@ -215,24 +216,24 @@ export async function wholeDaemon(
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
-    /** Bots fill in forms on the web, whatever the switch of the build says. */
-    forms?: true;
+    /** Whether bots fill in forms on the web, whatever the switch of the build says. */
+    forms?: boolean;
     /** A further Mac may help, whatever the switch of the build says. */
     helpers?: true;
     /** A bot may work in one of them. */
     lent?: true;
-    /** Bots go on answering a conversation by themselves, whatever the switch of the build says. */
-    answersAlone?: true;
-    /** Bots use what the owner keeps in the vault, whatever the switch of the build says. */
-    vaultUse?: true;
+    /** Whether bots go on answering a conversation by themselves, whatever the switch of the build says. */
+    answersAlone?: boolean;
+    /** Whether bots use what the owner keeps in the vault, whatever the switch of the build says. */
+    vaultUse?: boolean;
     /** A bot pays at a shop that the test plays, whatever the switch of the build says. */
     checkout?: CheckoutOptions;
     /** A phone line that is not real. Without one no bot can call. */
     phone?: Phone;
     /** Calls through the adapters of the build, whatever its switch says, and the port at which they are reached. */
     calls?: { port: number };
-    /** GitHub may start work, whatever the switch of the build says. */
-    github?: true;
+    /** Whether GitHub may start work, whatever the switch of the build says. */
+    github?: boolean;
     importer?: true;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;

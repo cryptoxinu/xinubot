@@ -9,6 +9,8 @@ import { type ModelsOptions, modelsModule } from '../../../src/models/module.ts'
 import { documentsModule } from '../../../src/documents/module.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { picturesModule } from '../../../src/pictures/module.ts';
+import { VAULT_FILES } from '../../../src/vault/files-switch.ts';
+import { VAULT_SCAN } from '../../../src/vault/scan-switch.ts';
 import { coreToolsModule } from '../../../src/tools/core-tools.ts';
 import type { Quarantined } from '../../../src/tools/files/outside.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
@@ -26,6 +28,13 @@ import { IndexDouble } from '../../documents/support/index-double.ts';
 import { watch } from '../../documents/support/talk.ts';
 import { Eyes } from './eyes.ts';
 import { onPlain } from '../../support/plain-runner.ts';
+
+/**
+ * What is tested with this is how a bot comes to see a picture that lies in the talk. With these two switches, which ship
+ * on, a file with a secret goes into the vault before that, and each file is read once more for it. The tests of the vault
+ * (`test/vault-ways`) switch them on.
+ */
+[VAULT_FILES.open, VAULT_SCAN.open] = [false, false];
 
 export type Own = Omit<SignIn, 'baseUrl' | 'keyName'>;
 /** Another provider, whose model can see. */

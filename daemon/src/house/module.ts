@@ -87,10 +87,11 @@ function xinuNear(h: Pick<Host, 'extend'>): NearSide {
   return { start: (slot, port, mark) => host.start(slot, port, mark), stop: (slot) => host.stop(slot) };
 }
 /**
- * What the owner's Mac has not shown yet stays off (R-631): that macOS asks nothing a second time, that the profile holds,
- * and that the program sees the addresses of its Mac in it. The sitting also checks the handover by Xinu Host.
+ * On since 2027-01-01 by the owner's decision. What their Mac has not shown yet (R-631): that macOS asks nothing a
+ * second time, that the profile holds, and that the program sees the addresses of its Mac in it. Xinu Host starts none
+ * of these programs until it has a plan for them (`Assembly.swift`), so until then the daemon hears that it cannot.
  */
-const PROVEN: { near: boolean } = { near: false };
+export const PROVEN: { near: boolean } = { near: true };
 
 /** The things of the home: found, added, switched and shown (R-460 to R-476). */
 export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOptions): DaemonModule {

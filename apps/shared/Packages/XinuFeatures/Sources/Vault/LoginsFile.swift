@@ -5,9 +5,10 @@ import XinuSync
 /// The export file of another password manager (L84a, rules 8 to 15). It is read once and in memory only: nothing of it is
 /// written, sent or logged here. What the owner leaves ticked goes into the vault, row by row.
 enum LoginsFile {
-  /// What opens it: on a real iPhone and a real Mac an export of made-up entries comes in whole, 1,000 rows of it in less
-  /// than a minute, "Delete the file" leaves none behind, and no store of the app holds one of the values.
-  static let isOn = false
+  /// On since 2027-01-01 by the owner's decision. Still owed: on a real iPhone and a real Mac an export of made-up entries
+  /// comes in whole, 1,000 rows of it in less than a minute, "Delete the file" leaves none behind, and no store of the app
+  /// holds one of the values.
+  static let isOn = true
 
   enum Refusal: Error, Equatable {
     /// An export of the app Passwords, which nobody reads here (R-194).

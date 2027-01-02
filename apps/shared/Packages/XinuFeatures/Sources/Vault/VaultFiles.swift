@@ -6,9 +6,10 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// Whether a scan or a paper can go into the vault as it is (R-728). It opens together with `VAULT_FILES` of the Mac.
+/// Whether a scan or a paper can go into the vault as it is (R-728). It goes with `VAULT_FILES` of the Mac. On
+/// since 2027-01-01 by the owner's decision.
 public enum VaultFiles {
-  public static let isOn = false
+  public static let isOn = true
 }
 
 /// The file of an open item. It is drawn from memory and written nowhere, unless the owner saves a copy of it.

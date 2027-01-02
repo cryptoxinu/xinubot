@@ -9,7 +9,7 @@ import XinuVerify
 /// Losing these receipts (including a restart) leaves the order for explicit review.
 @MainActor @Observable
 public final class TextOrders {
-  static let enabled = false
+  static let enabled = true
   public internal(set) var signingEnabled = TextOrders.enabled
   private let device: DeviceId
 

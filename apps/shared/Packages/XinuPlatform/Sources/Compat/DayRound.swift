@@ -3,9 +3,9 @@ import Foundation
 import OSLog
 import XinuProtocol
 
-/// The switch stays shut until the device trial. An app never touches Apple data for a try-out.
+/// On since 2027-01-01 by the owner's decision; the device trial is still owed. An app never touches Apple data for a try-out.
 public enum DayServices {
-  public static let enabled = false
+  public static let enabled = true
   static let log = Logger(subsystem: "xinu-bot", category: "today")
 }
 

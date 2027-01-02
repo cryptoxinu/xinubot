@@ -379,7 +379,7 @@ export const modules = (o: {
           { module: notesModule() },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
-          // Failed checks and requested reviews at GitHub, which start work of the owner's. Its switch is off.
+          // Failed checks and requested reviews at GitHub, which start work of the owner's.
           {
             module: githubNoticesModule({
               ...(o.github === undefined ? {} : { isOpen: o.github }),

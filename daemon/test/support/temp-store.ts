@@ -1,4 +1,5 @@
 import './not-the-owners.ts';
+import './no-lock.ts';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

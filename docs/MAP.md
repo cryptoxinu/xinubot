@@ -153,7 +153,9 @@ git grep -nE '^(export )?const [A-Z_]+(: boolean)? = (true|false);' -- daemon/sr
 git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/*.swift'
 ```
 
-**In the daemon, all off.** Paths are below `daemon/src/`.
+**In the daemon.** Paths are below `daemon/src/`. On since 2027-01-01 by the owner's decision, all but these, which are
+off: `HELPERS`, `LENT`, `FREE`, `TRY_OUT`, `importer`, and of `MORE` all but `chrome`. What a part that is on still owes is
+in the comment above its switch.
 
 - `ANSWERS`, `answering/open.ts`: conversations that a bot answers by itself
 - `ANTIGRAVITY`, `runtime/antigravity-plan/open.ts`: the owner's Google plan
@@ -165,9 +167,10 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 - `LENT`, `lent/open.ts`: a lent Mac; needs `HELPERS`, and `LentWork` in Xinu Host
 - `MAKING_IS_OPEN`, `desk/module.ts`: making the bot's own Mac at all
 - `MAC_HANDS`, `desk/hands-open.ts`: a bot's hands in that Mac; `WORK`, `desk/work-open.ts`: programs in it
-- `MORE`, `connectors/more/open.ts`: `drafts`, `chrome`, `things`, `bear`, `trello`, `linear`, `sentry`, each by itself
+- `MORE`, `connectors/more/open.ts`: `chrome`, which is on, and `drafts`, `things`, `bear`, `trello`, `linear`, `sentry`
 - `LOCK`, `unlock/open.ts`: the lock of the apps; `PROTECTION`, `protection/open.ts`: imitators and harmful files
-- `PROVEN`, `house/module.ts`: things at home of other makers; `housePlan` and `NearKeeper` in `apps/mac/App/Assembly.swift`
+- `PROVEN`, `house/module.ts`: things at home of other makers. They start once `housePlan` and the plan of `NearKeeper` in
+  `apps/mac/App/Assembly.swift` are there, which are no switches and are empty today
 - `SITES`, `connections/sites.ts`: sites where the owner signs in; `TRY_OUT`, `try/open.ts`: the try-out
 - `TEXT_WORK`, `policy/text-work.ts`: signed orders for texts; `TextOrders` in the apps
 - `WEB_LINKS`, `bots/share/link.ts`: a link to a shared bot that a browser opens; one that comes in is read already
@@ -176,15 +179,15 @@ git grep -nE 'static let (isOn|isOpen|isBuilt|enabled) = (true|false)' -- 'apps/
 - `VAULT_SCAN`, `vault/scan-switch.ts`: a photo of a card or paper; `VAULT_FILES`, `vault/files-switch.ts`: sealed files
 - `VAULT_EXPIRY`, `vault/expiry.ts`: papers and cards that run out
 - `BROWSER_BEHIND_OTHER_SESSION`, `browser/service.ts`: the browser while another account is at the screen
-- `WORKBOOKS_CHECKED`, `documents/module.ts`: changing a workbook in its place; until then the change goes into a copy
+- `WORKBOOKS_CHECKED`, `documents/module.ts`: changing a workbook in its place; while it is off the change goes into a copy
 - `importer`, an option in `modules.ts` that only tests and evals give: bringing in another assistant
 
-**In the apps and Xinu Host, all off but `RealCarrier.isBuilt`**
+**In the apps and Xinu Host.** All on but `FreeRelease.enabled`, `HelperDesk.isOpen` and `LentWork.isOpen`
 
 - `RealCarrier.isBuilt`, `apps/shared/Packages/XinuLink/Sources/LinkReal/RealCarrier.swift`: the link of a release
 - `VaultSetUp.isOn`, `apps/shared/Packages/XinuSync/Sources/XinuSync/VaultDesk.swift`: setting up the vault
 - `VaultScan`, `VaultSent`, `VaultFiles`, `LoginsFile` and `ReadAloud`, each with `isOn`, in
-  `apps/shared/Packages/XinuFeatures/Sources/Vault/`; the first three open together with theirs in the daemon
+  `apps/shared/Packages/XinuFeatures/Sources/Vault/`; the first three go together with theirs in the daemon
 - `SharesToVault.isOn`, `apps/ios/Packages/XinuShared/Sources/XinuShared/ShareEnvelope.swift`: sharing into the vault
 - `TextOrders.enabled`, `apps/shared/Packages/XinuSync/Sources/XinuSync/TextOrders.swift`: signing orders for texts
 - `DayServices.enabled`, `apps/shared/Packages/XinuPlatform/Sources/Compat/DayRound.swift`: Apple data for the day

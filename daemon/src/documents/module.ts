@@ -87,10 +87,11 @@ export interface DocumentsOptions {
 }
 
 /**
- * Whether edited workbooks were opened by hand in Excel and in Numbers, with nothing to repair and nothing lost (E20).
- * Until then a change of an existing workbook goes into a copy beside it. This is the one line to turn after the check.
+ * Whether an existing workbook is changed in its place; off, the change goes into a copy beside it. On since 2027-01-01
+ * by the owner's decision. Still owed: edited workbooks opened by hand in Excel and in Numbers, with nothing to repair
+ * and nothing lost (E20).
  */
-const WORKBOOKS_CHECKED = false;
+const WORKBOOKS_CHECKED = true;
 
 /** The sandbox, once the first look of its module has shown that it holds. */
 async function proven(h: Host): Promise<SandboxRunner> {

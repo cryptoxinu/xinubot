@@ -1,3 +1,4 @@
+import './no-lock.ts';
 import { parseArgs } from 'node:util';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';

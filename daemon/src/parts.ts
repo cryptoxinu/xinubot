@@ -1,3 +1,5 @@
+import { PROTECTION } from './protection/open.ts';
+
 /**
  * The parts that the daemon starts without (R-101, R-664), and what each is for the owner. All others are core: the start
  * ends where one of them fails. One that is missing or fails has one line in Health; whatever needs it answers "Not
@@ -14,6 +16,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   house: 'Your home',
   'health-days': 'Your numbers from Apple Health',
   tries: 'Who tried to reach your bots',
+  protection: 'Warnings about imitators and harmful files',
   unlock: 'The lock on your apps',
   skills: 'What your bots learned',
   documents: 'Reading and writing documents',
@@ -85,7 +88,9 @@ export const PARTS: Readonly<Record<string, string>> = {
 
 /** Those that this start ought to have. One that is switched off is not missing. */
 export const partsOf = (o: { importer?: boolean }): string[] =>
-  Object.keys(PARTS).filter((part) => part !== 'importer' || o.importer === true);
+  Object.keys(PARTS).filter(
+    (part) => (part !== 'importer' || o.importer === true) && (part !== 'protection' || PROTECTION.open),
+  );
 
 /**
  * Those of them that take back what a device did that was never the owner's. While one is missing nothing of its own is

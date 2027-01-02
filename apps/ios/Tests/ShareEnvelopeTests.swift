@@ -576,7 +576,7 @@ private let pairingCode = ProcessInfo.processInfo.environment["XINU_PAIRING"]
   /// nothing of it is left.
   @Test func whatIsForTheVaultGoesThereAndToNobodyElse() async throws {
     defer { clean() }
-    #expect(!SharesToVault.isOn)
+    #expect(SharesToVault.isOn)
     let phone = try await opened()
     let own = try #require(try phone.demo.identities.identity())
     let push = phone.demo.vault.pushKey(own.keys) ?? phone.demo.vault.makePushKey(own.keys)

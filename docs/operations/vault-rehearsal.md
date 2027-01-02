@@ -33,10 +33,9 @@ sign again before you go on.
 | Q6: which pictures show the value all the same | `picturesThatShow`, for each system |
 | Q7: the copy goes by itself and stays on this device | `pasteboardEndsByItself` |
 
-For this build alone the builder also sets `isOn` of `VaultSetUp` to `true`, in
-`apps/shared/Packages/XinuSync/Sources/XinuSync/VaultDesk.swift`. It is off in every other build until lane L81b is
-merged, so that no ordinary approval closes the vault for all but one phone. This change is never committed. After the
-sitting the owner removes the item, and installs the usual build again.
+`isOn` of `VaultSetUp`, in `apps/shared/Packages/XinuSync/Sources/XinuSync/VaultDesk.swift`, is `true` in every build since
+2027-01-01, by the owner's decision and before this page has passed. Set up the recovery key first: without it the first
+approval closes the vault for all but that one device. After the sitting the owner removes the item.
 
 ## Then: the vault
 

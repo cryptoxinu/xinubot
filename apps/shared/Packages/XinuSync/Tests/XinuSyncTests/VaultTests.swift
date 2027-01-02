@@ -201,8 +201,7 @@ let madeUpLogin = [
 
   /// Until the recovery key opens the vault too, no ordinary approval may close it for all but this device (VK-1).
   @Test func anOrdinaryApprovalLeavesNoVaultBehindWhileTheSwitchIsOff() async throws {
-    #expect(!VaultSetUp.isOn)
-    let (device, workspace) = try await open(setUp: false, setsUp: VaultSetUp.isOn)
+    let (device, workspace) = try await open(setUp: false, setsUp: false)
     try await eventually("the list says so") { workspace.secrets.content.isRead }
     _ = try await workspace.resumeForTest()
     #expect(prompts(device).count == 1)

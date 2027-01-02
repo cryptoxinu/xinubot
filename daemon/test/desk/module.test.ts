@@ -39,7 +39,7 @@ interface Lab {
 interface LabOptions {
   /** A way to the web that the test sees into. Without it, the one that ships, to an internet of the test. */
   hasWay: boolean;
-  /** As the build after the second audit makes one. The module that ships makes none. */
+  /** Whether this version makes a guest. Without it, as the module that ships has it. */
   makes?: boolean;
   about?: VmHost['about'];
   root?: string;
@@ -56,7 +56,7 @@ async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<La
       ? {
           swap: (m, folder) =>
             m.name === 'mac'
-              ? macModule({ folder, proxy, ...(o.makes === true ? { isMakingOpen: true } : {}) })
+              ? macModule({ folder, proxy, ...(o.makes === undefined ? {} : { isMakingOpen: o.makes }) })
               : m,
         }
       : { web: await startFixtureWeb(t) }),
@@ -226,8 +226,8 @@ test('page.one_signature: what is chosen at the Mac is one card, and nothing of 
   assert.equal((await look()).ready, 4096);
 });
 
-test('page.closed: this version makes no guest, whatever was signed before', async (t) => {
-  const { d, vm } = await lab(t);
+test('page.closed: a version that is switched off makes no guest, whatever was signed before', async (t) => {
+  const { d, vm } = await lab(t, { hasWay: true, makes: false });
   await allowed(d);
   vm.about = EMPTY;
   const { ok, checks } = await d.mac.call('daemon.mac_look', { space: 'work', op: 'create' });
@@ -417,7 +417,7 @@ test('home.discovery: polling alone starts, cancels and restarts one timer', asy
 
 test('home.discovery: closed and empty volumes stay quiet, and only an existing guest renews discovery', async (t) => {
   const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
-  const { d, vm } = await lab(t, { hasWay: true, about: { ...EMPTY, place: 'closed' } });
+  const { d, vm } = await lab(t, { hasWay: true, makes: false, about: { ...EMPTY, place: 'closed' } });
   await until('the volume is closed', () => d.host.port('ownMac').facts?.place === 'closed');
   const changed = async (about: VmHost['about']): Promise<void> => {
     vm.about = about;

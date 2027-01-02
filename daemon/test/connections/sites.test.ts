@@ -6,13 +6,13 @@ import type { ConnectionView, JsonObject, SignInAnswer, SignInCard } from '@xinu
 import { Sites } from '../../src/browser/sites.ts';
 import { computerOf } from '../../src/browser/tabs.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
-import { SITE, SITES, SiteAccounts } from '../../src/connections/sites.ts';
+import { SITE, SiteAccounts } from '../../src/connections/sites.ts';
 import type { ConnectionReason } from '../../src/connections/types.ts';
 import type { EngineSignals } from '../../src/engine/types.ts';
 import type { Grants } from '../../src/policy/types.ts';
 import { emptyRegistries, registeringAs } from '../../src/registry.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
-import { openSites, testChrome } from '../support/browser-lab.ts';
+import { closeSites, openSites, testChrome } from '../support/browser-lab.ts';
 import { browser, cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { sign } from '../support/choice.ts';
@@ -424,8 +424,8 @@ const addSite = async (d: WholeDaemon, address: string, more: JsonObject = {}): 
   return view ?? assert.fail('nothing was made');
 };
 
-test('sites.off: the build as it ships offers no site, takes none, and says that nobody can sign in yet', async (t) => {
-  assert.equal(SITES.open, false);
+test('sites.off: with the switch off a build offers no site, takes none, and says that nobody can sign in yet', async (t) => {
+  closeSites(t);
   const web = await startFixtureWeb(t);
   const d = await wholeDaemon(t, [signsIn({ site: SHOP }), says('I cannot sign in there yet.')], {
     ...{ web, browser: testChrome(web) },

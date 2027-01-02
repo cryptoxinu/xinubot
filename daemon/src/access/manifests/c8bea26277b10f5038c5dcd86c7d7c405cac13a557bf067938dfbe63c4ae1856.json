@@ -1469,6 +1469,222 @@
       "lane": "L24"
     },
     {
+      "rowId": "errands.open",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "open",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.plan",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "plan",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.ask",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "ask",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.status",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.close",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "close",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L46a"
+    },
+    {
+      "rowId": "errands.listen",
+      "kind": "operation",
+      "tool": "errand",
+      "operation": "listen",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L46b"
+    },
+    {
+      "rowId": "calls.propose",
+      "kind": "operation",
+      "tool": "call",
+      "operation": "propose",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L97"
+    },
+    {
+      "rowId": "calls.status",
+      "kind": "operation",
+      "tool": "call",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L97"
+    },
+    {
+      "rowId": "computer.see",
+      "kind": "operation",
+      "tool": "computer",
+      "operation": "see",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L60b"
+    },
+    {
+      "rowId": "computer.programs",
+      "kind": "operation",
+      "tool": "computer",
+      "operation": "programs",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L60b"
+    },
+    {
+      "rowId": "computer.files",
+      "kind": "operation",
+      "tool": "computer",
+      "operation": "files",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L60b"
+    },
+    {
+      "rowId": "computer.stop",
+      "kind": "operation",
+      "tool": "computer",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L60b"
+    },
+    {
+      "rowId": "ownmac.open",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "open",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "ownmac.run",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "run",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "ownmac.look",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "look",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "ownmac.stop",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "ownmac.give",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "give",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "ownmac.take",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "take",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "ownmac.skill",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "skill",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L28b"
+    },
+    {
+      "rowId": "ownmac.agent",
+      "kind": "operation",
+      "tool": "own_mac",
+      "operation": "agent",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L60c"
+    },
+    {
+      "rowId": "answers.start",
+      "kind": "operation",
+      "tool": "keep_answering",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L42d"
+    },
+    {
+      "rowId": "answers.status",
+      "kind": "operation",
+      "tool": "keep_answering",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L42d"
+    },
+    {
+      "rowId": "answers.stop",
+      "kind": "operation",
+      "tool": "keep_answering",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L42d"
+    },
+    {
+      "rowId": "answers.done",
+      "kind": "operation",
+      "tool": "keep_answering",
+      "operation": "done",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L42d"
+    },
+    {
       "rowId": "trackers.link",
       "kind": "operation",
       "tool": "tracker",
@@ -1924,6 +2140,34 @@
     {
       "what": "sign_in.sign_out",
       "rule": "R-713"
+    },
+    {
+      "what": "errand.fill",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.operate",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.step",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.submit",
+      "rule": "R-616"
+    },
+    {
+      "what": "errand.say",
+      "rule": "R-616"
+    },
+    {
+      "what": "computer.open",
+      "rule": "R-681"
+    },
+    {
+      "what": "computer.act",
+      "rule": "R-681"
     },
     {
       "what": "outside_text",

@@ -16,7 +16,9 @@ const OFF: Readonly<Record<string, RegExp>> = {};
 /** An extension of a port that a later lane provides, and the lane. Its row goes when the port is there. */
 const WAITS: Readonly<Record<string, string>> = {};
 /** A journey whose tools are there and whose lane still works on it. Its row goes when the journey is whole. */
-const OWED: Readonly<Record<string, string>> = {};
+const OWED: Readonly<Record<string, string>> = {
+  S12: 'L46b: its tool is there since the switch of the forms is on, and the journey has no test yet',
+};
 
 test('modules.real: the list that ships starts with no stand-in, every extension ran, and nothing is off that need not be', async (t) => {
   const wanted: { module: string; port: string; ran: boolean }[] = [];
@@ -57,8 +59,9 @@ test('modules.real: the list that ships starts with no stand-in, every extension
     {
       ...{ bot_admin: 'your bots', buy: 'your order at the shop', calendar: 'your calendar' },
       doc: 'a document of yours',
-      document: 'your files',
+      ...{ document: 'your files', errand: 'a form on the web' },
       ...{ file_job: 'your files', files_write: 'your files', house: 'the description of your home' },
+      own_mac: "the bot's own Mac",
       ...{ mail: 'your mail', schedule: 'your reminders and planned work', sheet: 'a table of yours' },
       ...{ slack: 'your Slack', system: 'the systems that your bots have built', task: 'your tasks' },
       x: 'your posts on X',

@@ -35,11 +35,11 @@ public struct ShareEnvelope: Codable, Sendable, Equatable, Identifiable {
   public func isTooOld(at now: Date) -> Bool { now.timeIntervalSince(createdAt) >= Self.age }
 }
 
-/// "Put into the vault" in the share sheet. It opens together with `VAULT_SCAN` and `VAULT_FILES` of the Mac, once on a real
-/// iPhone a made-up card, a text and a PDF came from Photos, Notes and Files into the vault, and the shared container held
-/// one sealed envelope before the unlock and nothing after it.
+/// "Put into the vault" in the share sheet. It goes with `VAULT_SCAN` and `VAULT_FILES` of the Mac. On since
+/// 2027-01-01 by the owner's decision. Still owed: on a real iPhone a made-up card, a text and a PDF came from Photos, Notes
+/// and Files into the vault, and the shared container held one sealed envelope before the unlock and nothing after it.
 public enum SharesToVault {
-  public static let isOn = false
+  public static let isOn = true
   /// The two spaces that every installation has (R-1).
   public static let spaces: [(slug: Slug, name: String)] = [
     ("personal", "Personal"), ("work", "Work"),

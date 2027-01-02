@@ -258,6 +258,7 @@ export class Installation {
       ...['--import', new URL('./watch.ts', import.meta.url).href],
       ...['--import', way.href],
       ...['--import', new URL('../../support/vendor-here.ts', import.meta.url).href],
+      ...['--import', new URL('../../support/no-lock.ts', import.meta.url).href],
       ...(o.plant === undefined ? [] : ['--import', plant.href]),
       ...(o.flags ?? []),
       ...[this.main, '--data', o.data ?? this.dir.root, '--port', String(o.port ?? this.port)],

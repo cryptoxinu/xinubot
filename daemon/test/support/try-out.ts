@@ -16,7 +16,10 @@ const GB = 1024 ** 3;
 const PROGRAM: TryProgram = {
   main: join(REPO, 'daemon', 'src', 'main.ts'),
   folder: REPO,
-  runtime: ['--import', new URL('./vendor-here.ts', import.meta.url).href],
+  runtime: ['./vendor-here.ts', './no-lock.ts'].flatMap((x) => [
+    '--import',
+    new URL(x, import.meta.url).href,
+  ]),
   ...(process.platform === 'darwin' ? {} : { bare: true }),
 };
 /** `laid`: a build that Xinu Host has laid is this checkout too. `reserve`: no test writes a gigabyte. */

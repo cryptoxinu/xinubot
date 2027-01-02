@@ -46,12 +46,13 @@ function mayVouch({ kind }: Pick<CallContext, 'kind'>): void {
 /** Feeds "Who tried" with what was found in messages and files (R-702). The page, its notice and the list of blocked are one. */
 export class Tries {
   readonly #clock: Clock;
-  readonly #attempts: () => OwnerAttempts;
+  /** Null: that part is off, so nothing is written down and nobody is blocked. */
+  readonly #attempts: () => OwnerAttempts | null;
   readonly #people: () => Pick<Correspondents, 'confirm' | 'unconfirm'>;
 
   constructor(o: {
     clock: Clock;
-    attempts: () => OwnerAttempts;
+    attempts: () => OwnerAttempts | null;
     people: () => Pick<Correspondents, 'confirm' | 'unconfirm'>;
   }) {
     this.#clock = o.clock;
@@ -60,16 +61,18 @@ export class Tries {
   }
 
   isBlocked(r: Reader, way: Way, address: string): boolean {
-    return this.#attempts().isBlocked(r, way, address);
+    return this.#attempts()?.isBlocked(r, way, address) ?? false;
   }
 
   note(t: Tx, x: Tried): void {
+    const attempts = this.#attempts();
+    if (attempts === null) return;
     const { way, who, address, asked, line } = x;
     const ref = `${way}:${x.account.id}:${x.ref}`;
     if (t.prepare('SELECT 1 AS n FROM noted_tries WHERE ref = ?').get([ref]) !== undefined) return;
     const isBlocked = address !== undefined && this.isBlocked(t, way, address);
     if (line !== undefined && !isBlocked) this.#makesWay(t);
-    const id = this.#attempts().note(t, {
+    const id = attempts.note(t, {
       ...{ way, who, asked, account: x.account.id },
       ...(address === undefined || x.isForged === true ? {} : { address }),
       ...(isBlocked ? { kind: 'blocked', done: BLOCKED } : { kind: x.kind, done: x.done }),

@@ -151,7 +151,7 @@ test('scan.sealed_file: a scan is kept with what stood on it, and a later value 
   await assert.rejects(other.call('GET', `/blobs/${its.blob}`), { code: 'not_found' });
 });
 
-test('files.closed: with the switch as it ships nothing is taken and no scan brings a file', async (t) => {
+test('files.closed: with the switch off nothing is taken and no scan brings a file', async (t) => {
   const { d } = await started(t, ['Fine.']);
   VAULT_FILES.open = false;
   const bytes = Buffer.from('AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n');

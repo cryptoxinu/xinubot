@@ -47,7 +47,8 @@ export const answersIn = (seen: Seen): string =>
 
 /** The present list of what full access turns on, with this work in it. */
 function listsWithWork(folder: string): string {
-  const list: Manifest = { ...PRESENT, on: [...PRESENT.on, ...WORK_MANIFEST.on] };
+  const others = PRESENT.on.filter((r) => !WORK_MANIFEST.on.some((w) => w.rowId === r.rowId));
+  const list: Manifest = { ...PRESENT, on: [...others, ...WORK_MANIFEST.on] };
   const at = join(folder, 'tmp', 'lists');
   // The first thing in the data folder, which nobody else may open.
   mkdirSync(at, { recursive: true, mode: 0o700 });

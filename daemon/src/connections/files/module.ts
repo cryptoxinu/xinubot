@@ -9,8 +9,8 @@ import { microsoftDrive } from './microsoft.ts';
 import { pickedDrive } from './picked.ts';
 import type { CloudFiles } from './types.ts';
 
-/** A separate registration, held back until the live account trial. */
-export const GOOGLE_PICKED: { open: boolean } = { open: false };
+/** A separate registration. On since 2027-01-01 by the owner's decision; the live account trial is still owed. */
+export const GOOGLE_PICKED: { open: boolean } = { open: true };
 
 declare module '../../host.ts' {
   interface PortMap {
