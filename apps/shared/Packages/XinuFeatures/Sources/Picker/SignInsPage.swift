@@ -176,6 +176,7 @@ struct DoorRow: View {
 
   private var line: LocalizedStringResource {
     if door.asks.contains(.plan) { return "With the plan that you pay already" }
+    if door.id == "claude-proxy" { return "Connect to Claude through a private socket or HTTPS" }
     if door.asks.contains(.name) { return "A model on a computer of yours, or another company" }
     return "Paid by use"
   }

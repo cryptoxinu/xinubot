@@ -2247,6 +2247,8 @@ test('§5.10: an old session is not kept after a model change — the identity d
     tools: ['mcp__xinu__files'],
   };
   assert.equal(sameSession(base, { ...base }), true, 'the same identity is reused');
+  assert.equal(sameSession({ ...base, effort: 'low' }, { ...base, effort: 'max' }), false);
+  assert.equal(sameSession({ ...base, effort: 'high' }, base), false);
   assert.equal(
     sameSession(base, { ...base, model: 'claude-opus-5-6' }),
     false,

@@ -96,6 +96,7 @@ export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
   env['CLAUDE_CODE_DISABLE_ATTACHMENTS'] = '1';
   return {
     model: spec.model,
+    ...(spec.effort === undefined ? {} : { effort: spec.effort }),
     systemPrompt: spec.systemPrompt,
     settingSources: [],
     strictMcpConfig: true,

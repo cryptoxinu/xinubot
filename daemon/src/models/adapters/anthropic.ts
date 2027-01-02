@@ -4,10 +4,16 @@ import { type Dialect, play } from './library.ts';
 import { objOf } from './usage.ts';
 
 const dialect: Dialect = {
-  model: (c) =>
-    createAnthropic({ apiKey: c.key ?? 'none', baseURL: c.baseUrl, fetch: c.transport.fetch }).languageModel(
-      c.model,
-    ),
+  model: (c) => {
+    // A keyless socket must neither inherit the SDK's environment key nor send a placeholder.
+    const fetch: typeof c.transport.fetch = (input, init) => {
+      if (c.key !== null) return c.transport.fetch(input, init);
+      const headers = new Headers(init?.headers);
+      headers.delete('x-api-key');
+      return c.transport.fetch(input, { ...init, headers });
+    };
+    return createAnthropic({ apiKey: c.key ?? 'none', baseURL: c.baseUrl, fetch }).languageModel(c.model);
+  },
   options: (c) => ({
     anthropic: {
       // Newer models think in any case and refuse a budget or an "off"; the level is the only control (rule 27).

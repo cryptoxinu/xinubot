@@ -426,6 +426,7 @@ const modelsOf = (
   if (c?.mode === 'automatic') return 'Automatic';
   const names = [...new Set(c?.refs.map((ref) => nameOf(ref)))];
   if (c === undefined || names.length === 0) return null;
+  if (c.effort !== undefined) return `${names[0]} (${c.effort} effort)`;
   return c.mode === 'balanced' && names.length > 1 ? `${names.join(' and ')} by turns` : (names[0] ?? null);
 };
 

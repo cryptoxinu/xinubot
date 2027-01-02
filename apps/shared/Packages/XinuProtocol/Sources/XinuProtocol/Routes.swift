@@ -12158,11 +12158,13 @@ public enum ModelScope: OpenEnum {
 public struct Selection: Codable, Sendable, Equatable {
   public var refs: [ModelRef]
   public var mode: Mode
+  public var effort: ModelEffort?
   public var headroomPct: Int?
 
-  public init(refs: [ModelRef], mode: Mode, headroomPct: Int? = nil) {
+  public init(refs: [ModelRef], mode: Mode, effort: ModelEffort? = nil, headroomPct: Int? = nil) {
     self.refs = refs
     self.mode = mode
+    self.effort = effort
     self.headroomPct = headroomPct
   }
 
@@ -12268,6 +12270,39 @@ public struct ModelPickerQuery: Codable, Sendable, Equatable {
   }
 }
 
+public enum ModelEffort: OpenEnum {
+  case low
+  case medium
+  case high
+  case xhigh
+  case max
+  case unknown(String)
+
+  public static let known: [Self] = [.low, .medium, .high, .xhigh, .max]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "low": self = .low
+    case "medium": self = .medium
+    case "high": self = .high
+    case "xhigh": self = .xhigh
+    case "max": self = .max
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .low: "low"
+    case .medium: "medium"
+    case .high: "high"
+    case .xhigh: "xhigh"
+    case .max: "max"
+    case .unknown(let value): value
+    }
+  }
+}
+
 /// One model of one sign-in. answerMicro: about what a usual answer costs, in micro-dollars. isNewest: false for an older version of its family.
 public struct PickerModel: Codable, Sendable, Equatable {
   public var ref: ModelRef
@@ -12281,9 +12316,11 @@ public struct PickerModel: Codable, Sendable, Equatable {
   public var isChosen: Bool
   public var answersNow: Bool
   public var seesPictures: Bool
+  public var efforts: [ModelEffort]?
+  public var effort: ModelEffort?
   public var not: PickerModelNot?
 
-  public init(ref: ModelRef, name: String, goodFor: String? = nil, strength: Strength? = nil, paid: Paid, signIn: String? = nil, answerMicro: Int? = nil, isNewest: Bool, isChosen: Bool, answersNow: Bool, seesPictures: Bool, not: PickerModelNot? = nil) {
+  public init(ref: ModelRef, name: String, goodFor: String? = nil, strength: Strength? = nil, paid: Paid, signIn: String? = nil, answerMicro: Int? = nil, isNewest: Bool, isChosen: Bool, answersNow: Bool, seesPictures: Bool, efforts: [ModelEffort]? = nil, effort: ModelEffort? = nil, not: PickerModelNot? = nil) {
     self.ref = ref
     self.name = name
     self.goodFor = goodFor
@@ -12295,6 +12332,8 @@ public struct PickerModel: Codable, Sendable, Equatable {
     self.isChosen = isChosen
     self.answersNow = answersNow
     self.seesPictures = seesPictures
+    self.efforts = efforts
+    self.effort = effort
     self.not = not
   }
 

@@ -53,7 +53,7 @@ export interface Question {
    * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
    */
   keep(t: Tx, stepId: string): { step: StoredStep; entries: Entry[] };
-  request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
+  request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens' | 'effort'>;
   /** How an answer may turn the order down. Then it is held, until the caller has said what it is. */
   holds?: (output: Entry | null, reason: EndReason) => DeclinedBy | null;
   /** Asked as each request leaves, in the place of `AnswerParts.astray`, by whoever has been given such a look itself. */

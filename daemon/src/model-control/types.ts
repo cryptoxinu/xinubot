@@ -1,3 +1,4 @@
+import type { ModelEffort } from '@xinu/proto';
 import type { Only } from '../bots/bot-file.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import type { Strength } from '../models/vendor-list.ts';
@@ -12,6 +13,7 @@ export type Scope = (typeof SCOPES)[number];
 
 /** Models in the order in which they are asked, or by turns. */
 export interface Selection {
+  effort?: ModelEffort;
   refs: ModelRef[];
   /**
    * `balanced`: the one with the most room first, and one that has less than `headroomPct` left goes last. `automatic`:
@@ -69,6 +71,7 @@ export interface Where {
 /** `set_up`: what the owner's set-up of the space names, when nobody chose anything. */
 export type From = Scope | 'set_up';
 export interface Resolved {
+  effort?: ModelEffort;
   /**
    * `none`: nothing is set up. `not_allowed`: this space may use none of them. `exhausted`: none can be used now.
    */

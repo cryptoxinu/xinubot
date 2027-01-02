@@ -189,7 +189,7 @@ export function antigravityPlanModule(o: AntigravityPlanOptions): DaemonModule {
           openSession: (plan, { server, canUseTool, maxTurns }) =>
             openSession(program, {
               ...{ account: plan.profile, model: plan.model, systemPrompt: plan.systemPrompt },
-              variant: programName(plan.model, signs.models(plan.profile)),
+              variant: programName(plan.model, signs.models(plan.profile), plan.effort),
               ...{ tools: server.tools, canUseTool, maxTurns },
               onUnfit: (why) => {
                 [isReady, unfit, repairing] = [false, why, false];

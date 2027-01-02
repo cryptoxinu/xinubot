@@ -79,6 +79,8 @@ function groupsOf(
   const time = { now: o.clock.now(), zone: ownerZone(r) };
   const modelOf = (k: KnownKind, group: readonly KnownKind[]): PickerModel => {
     const answerMicro = usual(k.price);
+    const efforts = k.info.efforts.filter((e) => e !== 'minimal');
+    const isChosen = meant(resolved).some((c) => speaksFor(c, k.ref));
     const isOneOfSeveral = group.some((b) => b !== k && b.ref.model === k.ref.model);
     const signIn = isOneOfSeveral && k.ref.profile !== undefined ? names.get(k.ref.profile) : undefined;
     const skippedAs = (as: ContextPolicy) => o.control().choices([k.ref], as)[0]?.skipped;
@@ -99,7 +101,11 @@ function groupsOf(
       ...(answerMicro === undefined ? {} : { answerMicro }),
       isNewest: isNewest(k, group),
       // Of a list that is asked in turn the first is the choice, and the others stand in for it.
-      isChosen: meant(resolved).some((c) => speaksFor(c, k.ref)),
+      isChosen,
+      ...(efforts.length > 0 ? { efforts } : {}),
+      ...(isChosen && resolved.effort !== undefined && efforts.includes(resolved.effort)
+        ? { effort: resolved.effort }
+        : {}),
       answersNow: resolved.now !== undefined && sameRef(resolved.now, k.ref),
       seesPictures: k.info.capabilities.includes('images'),
       ...(not === null ? {} : { not }),

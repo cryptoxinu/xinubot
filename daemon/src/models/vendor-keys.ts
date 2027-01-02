@@ -5,6 +5,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { FoundModel } from './listing.ts';
 import { vendorName } from './names.ts';
 import { type EndpointProfile, OWN_ADDRESS, type Profiles } from './profiles.ts';
+import { isSubscriptionToken } from './secrets.ts';
 import type { Wire } from './types.ts';
 
 /** What a new secret means to those who use it. */
@@ -58,6 +59,8 @@ export function vendorKeys(o: {
         .profiles.find((p) => p.kind === 'endpoint' && p.auth === 'api_key' && p.keyName === name);
       taken.delete(name);
       if (used?.kind !== 'endpoint') return;
+      if (isSubscriptionToken(value, used.wire))
+        throw new XinuError('invalid_argument', 'a sign-in token cannot be used as a provider key');
       try {
         taken.set(name, await o.list(used, value));
       } catch (e) {

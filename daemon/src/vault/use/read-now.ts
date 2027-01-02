@@ -2,7 +2,7 @@ import type { ReaderPlace } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { RELEASED } from '../../models/adapters/index.ts';
 import { vendorName } from '../../models/names.ts';
-import { Profiles } from '../../models/profiles.ts';
+import { Profiles, runsHere } from '../../models/profiles.ts';
 import type { Redactor } from '../../ports.ts';
 import { type Store, type Tx, openOf } from '../../store/index.ts';
 
@@ -49,8 +49,7 @@ export function readerOf(store: () => Store, runId: string): ReaderPlace {
     ...(typeof profile === 'string' ? { profile } : {}),
   });
   if (at === null) throw new XinuError('unsupported', 'nobody can say which model would read this');
-  if (at.kind === 'endpoint' && at.socket !== undefined)
-    return { kind: 'reader', provider: LOCAL, name: 'A model on this Mac' };
+  if (runsHere(at)) return { kind: 'reader', provider: LOCAL, name: 'A model on this Mac' };
   if (provider === LOCAL)
     throw new XinuError(
       'unsupported',

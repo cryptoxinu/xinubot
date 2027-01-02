@@ -140,11 +140,17 @@ struct SignInParts {
       naming("What you call it, if you like")
     }
     if door.asks.contains(.address) {
-      TextField(
-        "Its address, with https", text: $flow.address, prompt: hint("Its address, with https")
-      )
-      .plainEntry().entryLook()
-      .accessibilityIdentifier("sign_in.address")
+      let proxy = door.id == "claude-proxy"
+      let label: LocalizedStringKey =
+        proxy ? "Socket path or HTTPS address ending in /v1" : "Its address, with https"
+      TextField(label, text: $flow.address, prompt: hint(label))
+        .plainEntry().entryLook()
+        .accessibilityIdentifier("sign_in.address")
+      if proxy {
+        Say(
+          "This proxy sends your messages to Claude. Sign in at the proxy. Only paste its own key here. A private socket can work without a key."
+        )
+      }
     }
     if door.asks.contains(.key) {
       if flow.hasKey { OnceField(text: $flow.key, "Paste the key here") { await flow.open() } }

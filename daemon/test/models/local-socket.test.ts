@@ -4,6 +4,8 @@ import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } 
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { checkPlace, openSocket, socketPath } from '../../src/models/local-socket.ts';
+import { PolicyFilter } from '../../src/models/policy-filter.ts';
+import { Profiles, runsHere } from '../../src/models/profiles.ts';
 import type { ContextPolicy, ModelRef } from '../../src/models/types.ts';
 import { errorOf, modelLab, refOf, textOf, until } from '../support/model-lab.ts';
 import { modelOnSocket, ownFolder } from '../support/model-socket.ts';
@@ -62,6 +64,37 @@ test('socket.private_talk: a model on a socket of this account gets private text
   await again();
   assert.equal(textOf(await ask([HOME])), 'after a restart');
   lab.script.check();
+});
+
+test('socket.proxy: a private socket cannot make Claude a local reader or a health model', async (t) => {
+  const socket = join(ownFolder(t), 'proxy.sock');
+  const lab = await modelLab(
+    t,
+    { models: [model('fake', 'own')], turns: [says('From the proxy.')] },
+    { provider: { anthropic: 'fake' } },
+  );
+  await modelOnSocket(t, socket, lab.server, 'anthropic');
+  lab.profile('home', 'anthropic', { socket, auth: 'none', models: [settings('own')] });
+  lab.allow('personal', 'home', { socket });
+  lab.price('home', 'own', { input: 1, output: 1 });
+  await lab.ready();
+  assert.equal(textOf(await lab.ask({ chain: [HOME], policy: secret })), 'From the proxy.');
+  const call = lab.server.calls()[0] ?? assert.fail();
+  assert.equal(call.headers['x-api-key'], undefined);
+  assert.equal(call.headers.authorization, undefined);
+  lab.script.check();
+  const store = () => lab.host.store;
+  const profiles = new Profiles(store, ['anthropic']);
+  assert.equal(runsHere(profiles.find(HOME)), false);
+  assert.deepEqual(lab.host.port('ownModels')(), []);
+  const policy = new PolicyFilter(store, profiles, undefined, undefined, undefined, undefined, () => true);
+  assert.deepEqual(policy.allowed([HOME], secret), [HOME]);
+  assert.deepEqual(policy.allowed([HOME], { ...secret, health: true }), []);
+  store().tx((tx) =>
+    putItem(tx, { kind: 'thing_setting', key: 'local_only.personal', value: true, signature: null, at: 1 }),
+  );
+  assert.deepEqual(policy.allowed([HOME], secret), []);
+  assert.deepEqual(policy.allowed([HOME], open), []);
 });
 
 test('socket.consent: the entry decides what it gets, and holds for the socket that the owner read', async (t) => {

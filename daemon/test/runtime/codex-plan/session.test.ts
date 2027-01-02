@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, ModelEffort } from '@xinu/proto';
 import { XinuError } from '../../../src/errors.ts';
 import { createLogger } from '../../../src/log.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
@@ -37,7 +37,13 @@ interface Lab {
 
 function lab(
   o: FakeCodexOptions = {},
-  more: { start?: StartProgram; maxTurns?: number; denies?: string; during?: () => Promise<void> } = {},
+  more: {
+    start?: StartProgram;
+    maxTurns?: number;
+    denies?: string;
+    during?: () => Promise<void>;
+    effort?: ModelEffort;
+  } = {},
 ): Lab {
   const codex = new FakeCodex({ models: [{ id: 'gpt-test', window: 200_000 }], ...o });
   const clock = new FakeClock();
@@ -59,6 +65,7 @@ function lab(
     { start: more.start ?? codex.start, clock, log, version: VERSION },
     {
       ...{ account: 'acc_1', model: 'gpt-test', systemPrompt: 'You are Xinu.', maxTurns: more.maxTurns ?? 5 },
+      ...(more.effort === undefined ? {} : { effort: more.effort }),
       tools: [tool('desk'), tool('lamp')],
       canUseTool: (name) => {
         asked.push(name);
@@ -102,6 +109,22 @@ async function soon(isSo: () => boolean): Promise<boolean> {
 }
 const kinds = (all: SdkMessage[]): string[] =>
   all.filter((m) => !(m.type === 'system' && m.subtype === 'status')).map((m) => m.type);
+
+test('codex.session: effort is sent with the real turn alone', async () => {
+  for (const more of [{}, { effort: 'xhigh' }] as const) {
+    const x = lab({ plays: [(t) => t.say('Done.')] }, more);
+    try {
+      x.session.push(words(SECRET));
+      await x.turn();
+      const starts = x.codex.told.filter((c) => c.method === 'turn/start');
+      assert.equal(starts.length, 2);
+      assert.equal(starts[0]?.params['effort'], undefined);
+      assert.equal(starts[1]?.params['effort'], 'effort' in more ? more.effort : undefined);
+    } finally {
+      await x.session.close();
+    }
+  }
+});
 
 test('codex.session: a failed program shutdown can be retried through the session', async () => {
   const program = new FakeCodex({});

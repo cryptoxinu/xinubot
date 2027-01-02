@@ -133,6 +133,18 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
 
   // MARK: One place
 
+  @Test func theEffortTravelsWithTheChosenModel() async throws {
+    let scene = try await PickerScene()
+    let picker = await scene.picker(Self.talk)
+    var opus = try model("Opus 5.6", of: picker)
+    opus.effort = .max
+    await picker.choose(opus)
+    let sent = try #require(await scene.asked("/models/choice").first)
+    let change = try JSONDecoder().decode(ModelChoiceRequest.self, from: sent.body)
+    #expect(change.choice?.refs == [opus.ref])
+    #expect(change.choice?.effort == .max)
+  }
+
   @Test func aTapChoosesForThisChatAndCanBeTakenBack() async throws {
     let scene = try await PickerScene()
     let picker = await scene.picker(Self.talk, .bot("poppy"), .everyone)

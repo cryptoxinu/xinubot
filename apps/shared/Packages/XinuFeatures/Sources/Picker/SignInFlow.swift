@@ -124,7 +124,9 @@ final class SignInFlow {
   var key = "" { didSet { if key != oldValue { typed() } } }
   /// What the page of a plan shows once, for the program on the Mac that waits for it.
   var code = "" { didSet { if code != oldValue { typed() } } }
-  var address = ""
+  var address = "" {
+    didSet { if !mayHaveNoKey { hasKey = true } }
+  }
   var name = ""
   var hasKey = true
   var spaces: Set<Slug> = ["personal"]
@@ -265,8 +267,10 @@ final class SignInFlow {
       && (!door.asks.contains(.address) || !address.trimmed.isEmpty)
       && (!door.asks.contains(.name) || !name.trimmed.isEmpty)
   }
-  /// Only another address may do without a key.
-  var mayHaveNoKey: Bool { door?.asks.contains(.name) == true }
+  var mayHaveNoKey: Bool {
+    if doorId == "claude-proxy" { return address.trimmed.hasPrefix("/") }
+    return door?.asks.contains(.name) == true
+  }
 
   /// Goes through the door: the sign-in is made, and its key handed over or its page opened.
   func open() async {

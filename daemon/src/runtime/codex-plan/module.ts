@@ -170,6 +170,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
               { ...program, start: signs.start },
               {
                 ...{ account: plan.profile, model: plan.model, systemPrompt: plan.systemPrompt },
+                ...(plan.effort === undefined ? {} : { effort: plan.effort }),
                 ...{ tools: server.tools, canUseTool, maxTurns },
                 onRoom: (room) => signs.noteRoom(plan.profile, room),
                 onUnfit: (why) => {

@@ -20,6 +20,7 @@ import { NOT_HERE, forgetSignIn, isPaidFor, isPlanOffered, paidIn } from '../ins
 import { givesTo } from '../models/entry.ts';
 import { everyModelIn, placeOf } from '../models/every-model.ts';
 import type { ModelFacts } from '../models/facts.ts';
+import { checkPlace, socketPath } from '../models/local-socket.ts';
 import { vendorName } from '../models/names.ts';
 import { type PlanDoor, type PlanSignIn, planDoors, roomNow } from '../models/plan-door.ts';
 import { OWN_ADDRESS, checkedAddress, onThisMachine } from '../models/profiles.ts';
@@ -73,6 +74,7 @@ const ONE_PLAN = 'Google allows one plan here, so Xinu Bot never moves between t
 /** A sign-in belongs to the installation, and each space says whether it may use it. The row has to stand somewhere. */
 const HOME_SPACE = 'personal';
 const ADDRESS_DOOR = 'address';
+const CLAUDE_PROXY = 'claude-proxy';
 
 export interface Row {
   id: string;
@@ -429,6 +431,13 @@ export class SignIns {
         },
       ];
     });
+    if (!this.#o.isHosted() && vendors.some((v) => v.wire === 'anthropic'))
+      ofVendors.push({
+        id: CLAUDE_PROXY,
+        name: 'Claude proxy',
+        label: 'Claude proxy',
+        asks: ['address', 'name', 'key'],
+      });
     const name = 'Another address';
     return [...ofVendors, { id: ADDRESS_DOOR, name, label: name, asks: ['address', 'name', 'key'] }];
   }
@@ -473,9 +482,11 @@ export class SignIns {
       ...(needsKey ? {} : { state: 'ok' as const }),
     });
     const at =
-      'baseUrl' in provider && provider.baseUrl !== undefined
-        ? placeName({ wire: provider.wire, baseUrl: provider.baseUrl }, this.#o.facts().vendors())
-        : companyOf(way.vendor, provider.slug);
+      'socket' in provider && provider.socket !== undefined
+        ? 'Claude proxy on a private socket'
+        : 'baseUrl' in provider && provider.baseUrl !== undefined
+          ? placeName({ wire: provider.wire, baseUrl: provider.baseUrl }, this.#o.facts().vendors())
+          : companyOf(way.vendor, provider.slug);
     const said = { account: id, service: provider.slug, added: true, at, deviceId: by };
     audit()?.append(t, { kind: 'sign_in', body: said });
     return id;
@@ -541,18 +552,30 @@ export class SignIns {
     { id, vendor, address: preset }: Way,
     { address: asked, withoutKey }: Pick<ModelDoorRequest, 'address' | 'withoutKey'>,
     label: string,
-  ): { slug: string; wire: Wire; baseUrl?: string; auth: string } {
+  ): { slug: string; wire: Wire; baseUrl?: string; socket?: string; auth: string } {
     if (asked !== undefined && vendor !== undefined && preset === undefined)
       throw new XinuError('invalid_argument', 'the address of this company is known', { field: 'address' });
     const given = asked?.trim() ?? preset;
-    if (id === ADDRESS_DOOR && (given === undefined || label === ''))
+    const proxy = id === CLAUDE_PROXY;
+    if ((id === ADDRESS_DOOR || proxy) && (given === undefined || label === ''))
       throw new XinuError('invalid_argument', 'another address needs the address and a name', {
         field: given === undefined ? 'address' : 'label',
       });
+    if (proxy && given?.startsWith('/')) {
+      const socket = socketPath(given);
+      checkPlace(socket);
+      const slug = this.#slugFor(t, CLAUDE_PROXY, `socket:${socket}`);
+      return { slug, wire: 'anthropic', socket, auth: withoutKey === true ? 'none' : 'api_key' };
+    }
     if (withoutKey === true && id !== ADDRESS_DOOR)
       throw new XinuError('invalid_argument', 'this company asks for a key', { field: 'withoutKey' });
-    const wire = vendor?.wire ?? 'openai_compatible';
+    const wire = proxy ? 'anthropic' : (vendor?.wire ?? 'openai_compatible');
     const baseUrl = given === undefined ? undefined : checkedAddress(given);
+    // A second account can take over an idle port. Verify the server before handing it the proxy key.
+    if (proxy && !baseUrl?.startsWith('https://'))
+      throw new XinuError('invalid_argument', 'use a private socket path or an HTTPS proxy', {
+        field: 'address',
+      });
     if (baseUrl !== undefined && this.#o.isHosted() && onThisMachine(baseUrl))
       throw new XinuError(
         'unsupported',
@@ -563,7 +586,7 @@ export class SignIns {
       );
     const slug = this.#slugFor(
       t,
-      vendor === undefined ? slugFrom(label) : slugOf(vendor),
+      proxy ? CLAUDE_PROXY : vendor === undefined ? slugFrom(label) : slugOf(vendor),
       baseUrl ?? OWN_ADDRESS[wire],
     );
     return {

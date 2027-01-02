@@ -1,10 +1,10 @@
 /**
  * The models of the plan, as the program itself lists them (`models`, version 1.6.4): one line for each, with its id, a
  * tab and its name. It has a model of its own for every level of effort, whose id ends with that level. The owner chooses
- * the model, so those of one model are one here, and it is asked at the level below.
+ * the model and optionally the level, so those of one model are one here.
  */
 import type { PlanModel } from '../../models/plan-door.ts';
-import { EFFORTS } from '../../models/types.ts';
+import { EFFORTS, type Effort } from '../../models/types.ts';
 
 const MOST = 60;
 const LINE = /^([a-z0-9][a-z0-9._-]{0,63})\t(.{1,200})$/;
@@ -41,9 +41,9 @@ export function modelsIn(said: string): PlanModel[] {
 }
 
 /** How the program calls a model that the owner has chosen. */
-export function programName(id: string, listed: readonly PlanModel[]): string {
+export function programName(id: string, listed: readonly PlanModel[], wanted: Effort = LEVEL): string {
   const efforts = listed.find((m) => m.id === id)?.efforts ?? [];
-  const level = efforts.find((e) => e === LEVEL) ?? efforts.at(-1);
+  const level = efforts.find((e) => e === wanted) ?? efforts.at(-1);
   return level === undefined ? id : `${id}-${level}`;
 }
 

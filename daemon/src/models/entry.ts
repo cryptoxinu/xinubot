@@ -115,6 +115,8 @@ interface Known {
 export function calledInEntry(key: string, { profiles, list }: Known): string | undefined {
   const slug = key.slice(key.indexOf('/') + 1);
   const p = profiles.read().profiles.find((x) => x.provider === slug);
+  if (p?.kind === 'endpoint' && p.wire === 'anthropic' && p.socket !== undefined)
+    return `Claude proxy at ${p.socket} (sends data off this Mac)`;
   if (p?.kind !== 'endpoint' || p.socket !== undefined || vendorAt(list, p) !== undefined) return undefined;
   return `${new URL(p.baseUrl).host} (you call it ${vendorName(slug)})`;
 }

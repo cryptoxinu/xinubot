@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, ModelEffort } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { type ModelRole, type OwnChoice, type Routing, ownModels, routingOf } from '../bots/bot-file.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
@@ -14,7 +14,7 @@ import type { Roster } from '../bots/roster.ts';
 import { providersOf } from '../bots/space-files.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { ModelRef } from '../models/types.ts';
+import { EFFORTS, type ModelRef } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { threadUpdated } from '../runtime/session.ts';
@@ -50,11 +50,13 @@ const ownOf = (s: Selection | null): OwnChoice | null =>
     ? null
     : {
         ...{ refs: s.refs, balanced: s.mode === 'balanced' ? (s.headroomPct ?? HEADROOM_PCT) : null },
+        ...(s.effort === undefined ? {} : { effort: s.effort }),
         ...(s.mode === 'automatic' ? { automatic: true as const } : {}),
       };
-function selectionOf({ refs, balanced, automatic }: OwnChoice): Selection {
+function selectionOf({ refs, balanced, automatic, effort }: OwnChoice): Selection {
   if (automatic === true) return AUTOMATIC;
-  return balanced === null ? { refs, mode: 'fixed' } : { refs, mode: 'balanced', headroomPct: balanced };
+  if (balanced !== null) return { refs, mode: 'balanced', headroomPct: balanced };
+  return { refs, mode: 'fixed', ...(effort === undefined ? {} : { effort }) };
 }
 
 /** One model of a choice for a space, in the entry of its provider. */
@@ -65,6 +67,7 @@ interface InEntry {
   place: number;
   /** The share to keep free when they take turns. */
   balanced?: number;
+  effort?: ModelEffort;
 }
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** In the place of its models, for a role that is left to Automatic. */
@@ -77,11 +80,13 @@ const chosenIn = (value: Json, role: Role): InEntry[] => {
   return (Array.isArray(all) ? all : []).flatMap((m): InEntry[] => {
     if (!isObject(m) || typeof m['model'] !== 'string' || typeof m['place'] !== 'number') return [];
     const { model, profile, place, balanced } = m;
+    const effort = EFFORTS.find((e) => e === m['effort']);
     return [
       {
         ...{ model, place },
         ...(typeof profile === 'string' ? { profile } : {}),
         ...(typeof balanced === 'number' ? { balanced } : {}),
+        ...(effort === undefined || effort === 'minimal' ? {} : { effort }),
       },
     ];
   });
@@ -249,6 +254,7 @@ export class Places {
         ...{ model, place },
         ...(profile === undefined ? {} : { profile }),
         ...(balanced === null ? {} : { balanced }),
+        ...(choice?.effort === undefined ? {} : { effort: choice.effort }),
       };
       const there = parts.get(own.slug);
       parts.set(own.slug, [...(Array.isArray(there) ? there : []), part]);
@@ -296,5 +302,6 @@ function ofSpace(r: Reader, space: string, role: Role): Selection | null {
     ...(profile === undefined ? {} : { profile }),
   }));
   const share = all.find((m) => m.balanced !== undefined)?.balanced ?? null;
-  return selectionOf({ refs, balanced: share });
+  const effort = all[0]?.effort;
+  return selectionOf({ refs, balanced: share, ...(effort === undefined ? {} : { effort }) });
 }

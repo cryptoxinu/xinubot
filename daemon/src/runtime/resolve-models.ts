@@ -1,3 +1,4 @@
+import type { ModelEffort } from '@xinu/proto';
 import { mayTakePart } from '../bots/models.ts';
 import type { Roster } from '../bots/roster.ts';
 import { automationWork } from '../engine/module.ts';
@@ -31,6 +32,7 @@ export interface ModelScope {
 /** The models to ask, in their order. Every choice of a model for a request goes through this one function. */
 export type ResolveModels = (role: ModelRole, scope: ModelScope) => Promise<ModelRef[]>;
 export interface Picked {
+  effort?: ModelEffort;
   chain: ModelRef[];
   /** Those of the chain that were meant to answer. None: whichever does is as good. */
   wanted: ModelRef[];
@@ -158,6 +160,7 @@ export function modelPicker(p: {
         // Where the task chose, the line under the answer says who gave it, and nobody stands in for anybody.
         ...{ chain: found.chain, wanted: found.automatic === undefined ? meant(found) : [] },
         ...(found.automatic === undefined ? {} : { automatic: found.automatic }),
+        ...(found.effort === undefined ? {} : { effort: found.effort }),
         ...(found.isKept === true && found.chain.length === 0 ? { why: found.why } : {}),
         ...(found.isNamed === true ? { isNamed: true as const } : {}),
         ...(found.answers === undefined ? {} : { answers: found.answers }),

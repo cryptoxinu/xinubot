@@ -1,4 +1,4 @@
-import type { ErrorBody, Needs } from '@xinu/proto';
+import type { ErrorBody, ModelEffort, Needs } from '@xinu/proto';
 import type { RunContext } from '../engine/types.ts';
 import type { ModelRef, Skipped, TokenUsage } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
@@ -7,6 +7,7 @@ import type { ToolExecutor } from '../tools/types.ts';
 import type { Entry, Part } from './history.ts';
 
 export interface SessionSpec {
+  effort?: ModelEffort;
   threadId: string;
   /** `sessions.id`. */
   sessionId: string;

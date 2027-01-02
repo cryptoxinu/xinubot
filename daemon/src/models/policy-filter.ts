@@ -3,7 +3,7 @@ import { isLocalOnly } from '../policy/settings.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
 import { type Covering, type Uncovered, everyModelIn } from './every-model.ts';
-import { type Profile, type Profiles, onThisMachine } from './profiles.ts';
+import { type Profile, type Profiles, onThisMachine, runsHere } from './profiles.ts';
 import { ONE_PLAN_ALONE } from './switch-policy.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
 
@@ -15,7 +15,7 @@ interface Entry {
   trains: unknown;
   /** By the id of the profile: whether this space may use it. */
   profiles: unknown;
-  /** The socket of the installation's own model that the owner means by this entry (R-273). */
+  /** The socket of a model or proxy that the owner means by this entry (R-273). */
   socket: unknown;
   models: unknown;
   /** By the id of the profile: that every model of it may be used, within what is said there (R-563). */
@@ -86,7 +86,7 @@ function refusal(
   entries: Map<string, Entry>,
   { provider, model, profile }: ModelRef,
   p: ContextPolicy,
-  at: { socket: string | null } | null,
+  at: { socket: string | null; local: boolean } | null,
   covering: Pick<Covering, 'why'>,
   isPaidFor: PaidFor,
 ): string | null {
@@ -108,7 +108,7 @@ function refusal(
     // The consent is for the place that the owner read. Settings that name another one since are no part of it.
     if (at !== null && at.socket !== (e.socket ?? null) && (e.socket !== undefined || !isPublic(p)))
       return `${space} has allowed another place of ${provider} than ${at.socket ?? 'its address'}`;
-    if (isLocalOnly(r, space) && !(typeof e.socket === 'string' && e.signed))
+    if (isLocalOnly(r, space) && !(at?.local === true && typeof e.socket === 'string' && e.signed))
       return `${space} is kept on this Mac, and ${provider} is not`;
     if (profile !== undefined && !mayUse(e, space, profile))
       return `${space} has not allowed the profile ${profile} of ${provider}`;
@@ -125,8 +125,7 @@ const SAYS_CLOUD = /(?<![a-z])cloud(?![a-z])/iu;
  * its account can answer at (R-273). An address is none, also one that leads here: another account can take a port, and a
  * name can lead elsewhere tomorrow. A name never opens. One that speaks of a cloud closes, as whatever is unsure does.
  */
-const isOwnModel = (p: Profile | null, model: string): boolean =>
-  p?.kind === 'endpoint' && p.socket !== undefined && !SAYS_CLOUD.test(model);
+const isOwnModel = (p: Profile | null, model: string): boolean => runsHere(p) && !SAYS_CLOUD.test(model);
 const NO_CLOUD =
   'numbers from Apple Health go only to a model that runs on this host itself, and to none while they are off';
 
@@ -139,7 +138,7 @@ export const ownModelsOf = (profiles: Pick<Profiles, 'read'>): ModelRef[] =>
   profiles
     .read()
     .profiles.flatMap((p) =>
-      p.kind === 'endpoint' && p.socket !== undefined && !p.paused
+      runsHere(p) && !p.paused
         ? p.models.map(({ id }) => ({ provider: p.provider, model: id, profile: p.profile }))
         : [],
     );
@@ -183,8 +182,8 @@ export class PolicyFilter {
 
   /**
    * A model server on a port of this Mac counts as an open endpoint: anybody with an account here can answer in its
-   * place while it is down, so no signature opens it for more than public data. On a socket that only this account can
-   * answer at it is the installation's own, and the owner's entry decides (R-273).
+   * place while it is down, so no signature opens it for more than public data. A private socket can carry what
+   * the owner has allowed in its entry (R-273). Only a local model may answer for a local-only space.
    */
   #isOpenPort(p: Profile | null): boolean {
     if (p?.kind !== 'endpoint' || p.socket !== undefined) return false;
@@ -212,7 +211,8 @@ export class PolicyFilter {
           return `${provider} runs on this computer, which is another person's`;
         if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);
         const profile = ref.profile ?? found?.profile;
-        const at = found === null ? null : { socket: (found.kind === 'endpoint' && found.socket) || null };
+        const socket = found?.kind === 'endpoint' ? (found.socket ?? null) : null;
+        const at = found === null ? null : { socket, local: runsHere(found) };
         const asked = { provider, model, ...(profile === undefined ? {} : { profile }) };
         return refusal(r, entries, asked, p, at, this.#covering, this.#isPaidFor);
       });

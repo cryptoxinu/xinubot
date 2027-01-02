@@ -14,7 +14,9 @@ import { AUTOMATIC, type Place, type Role, type Scope, type Selection } from './
 const MAX_REFS = 10;
 
 /** The same choice in one form, so that two that say the same are the same. */
-export function tidy({ refs, mode, headroomPct = HEADROOM_PCT }: Selection): Selection {
+export function tidy({ refs, mode, effort, headroomPct = HEADROOM_PCT }: Selection): Selection {
+  if (effort !== undefined && (mode !== 'fixed' || refs.length !== 1))
+    throw new XinuError('invalid_argument', 'choose one model for this effort', { field: 'effort' });
   if (mode === 'automatic' && refs.length === 0) return AUTOMATIC;
   return {
     refs: refs.map(({ provider, model, profile }) => ({
@@ -23,6 +25,7 @@ export function tidy({ refs, mode, headroomPct = HEADROOM_PCT }: Selection): Sel
     })),
     mode,
     ...(mode === 'balanced' ? { headroomPct } : {}),
+    ...(effort === undefined ? {} : { effort }),
   };
 }
 
@@ -102,7 +105,7 @@ function spacesOf(r: Reader, o: Checks, { scope, id }: Place): string[] {
 }
 
 /** Refuses what nobody could use there. What only cannot be used now is a choice like any other. */
-export function checkChoice(r: Reader, o: Checks, place: Place, { refs, mode }: Selection): void {
+export function checkChoice(r: Reader, o: Checks, place: Place, { refs, mode, effort }: Selection): void {
   if (mode === 'automatic') {
     if (refs.length > 0)
       throw new XinuError('invalid_argument', 'Automatic chooses itself, so nothing is named', {
@@ -125,6 +128,8 @@ export function checkChoice(r: Reader, o: Checks, place: Place, { refs, mode }: 
     const found = offered(o.control(), ref);
     if (found.length === 0)
       throw new XinuError('invalid_argument', `no sign-in of yours offers ${ref.model}`, { field: 'refs' });
+    if (effort !== undefined && !found.every((m) => m.efforts.includes(effort)))
+      throw new XinuError('invalid_argument', 'this model does not offer that effort', { field: 'effort' });
     if (place.role === 'vision' && !found.some((m) => m.capabilities.includes('images')))
       throw new XinuError('invalid_argument', `${ref.model} cannot see pictures`, { field: 'refs' });
     const may = (policy: ContextPolicy): boolean =>
