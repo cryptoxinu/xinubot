@@ -264,8 +264,13 @@ test('proxy: distinct private accounts share picker controls, never a permission
   usedPct = 20;
   d.later(301_000);
   assert.equal((await active())?.label, 'Second');
-  const pinned = await picker(d, 'scope=bot&id=primary');
-  assert.equal(pinned.groups.flatMap((g) => g.models).find((m) => m.answersNow)?.ref.profile, first.profile);
+  const answering = async (space: string) => {
+    const pinned = await picker(d, `scope=bot&id=primary&space=${space}`);
+    assert.deepEqual(pinned.agent?.only, first);
+    return pinned.groups.flatMap((g) => g.models.filter((m) => m.answersNow).map((m) => m.ref));
+  };
+  assert.deepEqual(await answering('personal'), [first]);
+  assert.deepEqual(await answering('work'), [], 'the pin grants no permission in another space');
 });
 
 test('proxy: only bounded percentages and valid resets count, with no guess after a reset', () => {
