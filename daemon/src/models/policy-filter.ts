@@ -190,8 +190,10 @@ export class PolicyFilter {
     return onThisMachine(p.baseUrl) && !this.#vendorHere(p.baseUrl);
   }
 
-  #isHere(p: Profile | null): boolean {
-    return this.#isOpenPort(p) || (p?.kind === 'endpoint' && p.socket !== undefined);
+  /** The same host boundary applies before catalogue discovery and before a model request. */
+  canReach(p: Profile | null): boolean {
+    const here = (p?.kind === 'endpoint' && p.socket !== undefined) || this.#isOpenPort(p);
+    return !here || this.#isLocalOffered();
   }
 
   /** One reason or null for each entry. An entry without a profile is asked about the one that it means. */
@@ -207,8 +209,7 @@ export class PolicyFilter {
         // Before any entry is read: no signature, promise, mode or access opens another way (R-642).
         if (isClosed || (p.health && !isOwnModel(found, model))) return NO_CLOUD;
         if (second[i] === true) return ONE_PLAN_ALONE;
-        if (this.#isHere(found) && !this.#isLocalOffered())
-          return `${provider} runs on this computer, which is another person's`;
+        if (!this.canReach(found)) return `${provider} runs on this computer, which is another person's`;
         if (!isPublic(p) && this.#isOpenPort(found)) return openPort(provider);
         const profile = ref.profile ?? found?.profile;
         const socket = found?.kind === 'endpoint' ? (found.socket ?? null) : null;

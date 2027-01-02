@@ -208,10 +208,9 @@ function modelsIn(f: Fields): BotModels {
   const balanced = f.below('balanced', MODEL_ROLES);
   const shares = MODEL_ROLES.filter((role) => balanced.has(role));
   const effort = f.below('effort', MODEL_ROLES);
-  const levels = MODEL_ROLES.filter((role) => effort.has(role)).map((role) => [
-    role,
-    effort.text(role, /^(low|medium|high|xhigh|max)$/) as ModelEffort,
-  ]);
+  const levels = MODEL_ROLES.filter((role) => effort.has(role)).map(
+    (role) => [role, effort.text(role, /^(low|medium|high|xhigh|max)$/) as ModelEffort] as const,
+  );
   return {
     ...(named.includes('primary') ? { primary: modelAt(f.text('primary', /^/), f.name('primary')) } : {}),
     ...Object.fromEntries(lists.map(([role, [first]]) => [role, first])),
