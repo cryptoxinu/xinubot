@@ -14,6 +14,7 @@ struct LivePicture: View {
   let tapped: () -> Void
   @State private var showsName = true
   @State private var room = CGSize.zero
+  @Environment(\.avatarsHoldStill) private var holdsStill
 
   var body: some View {
     Color.clear
@@ -32,8 +33,10 @@ struct LivePicture: View {
         mapper.letGo()
         mapper.port.reset(to: isMine && Compat.isPhone ? Viewport.inControl : 1)
       }
-      .task {
-        try? await Task.sleep(for: Self.nameStays)
+      // Where nothing moves the name stays too, or a picture of this would show it or not by how soon it was taken. The
+      // app holds still also while nobody is there, and then the time begins when somebody is.
+      .task(id: holdsStill) {
+        guard !holdsStill, (try? await Task.sleep(for: Self.nameStays)) != nil else { return }
         showsName = false
       }
       .accessibilityElement(children: .ignore)
