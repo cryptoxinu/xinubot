@@ -15,6 +15,8 @@ public typealias ActionId = String
 
 public typealias ApprovalId = String
 
+public typealias MeetingId = String
+
 public typealias CardId = String
 
 public typealias DraftId = String
@@ -29,13 +31,26 @@ public typealias ChunkId = String
 
 public typealias EntityId = String
 
+public typealias ViewId = String
+
 public typealias ProposalId = String
+
+/// One message of a talk with an earlier assistant (L15b).
+public typealias OldMessageId = String
 
 public typealias TombstoneId = String
 
 public typealias StyleEventId = String
 
 public typealias TaskId = String
+
+public typealias TaskRunId = String
+
+public typealias OfferId = String
+
+public typealias ErrandId = String
+
+public typealias WishId = String
 
 public typealias RecordId = String
 
@@ -45,16 +60,435 @@ public typealias WikiPageId = String
 
 public typealias WikiLineId = String
 
+/// A bot's computer: its source and its space.
+public typealias ComputerId = String
+
 public typealias LeaseId = String
 
 public typealias GrantId = String
+
+public typealias MandateId = String
 
 public typealias AccountId = String
 
 public typealias FolderId = String
 
+public typealias DocFileId = String
+
+public typealias PictureId = String
+
+public typealias MadePictureId = String
+
+public typealias ExportId = String
+
+/// A lock of the kind X25519 of the format age: the public half of a key. It opens nothing.
+public typealias AgeRecipient = String
+
+/// What an export of the owner is sealed for (R-532): key belongs to the key that the device has made for this one, recovery follows from the recovery key and is missing only where there is none.
+public struct ExportLocks: Codable, Sendable, Equatable {
+  public var key: AgeRecipient
+  public var recovery: AgeRecipient?
+
+  public init(key: AgeRecipient, recovery: AgeRecipient? = nil) {
+    self.key = key
+    self.recovery = recovery
+  }
+}
+
+/// What an export says that it does not hold, by its kind. n: how many, where that can be counted. Never a name or a word of it.
+public struct LeftOut: Codable, Sendable, Equatable {
+  public var what: What
+  public var n: Int?
+
+  public init(what: What, n: Int? = nil) {
+    self.what = what
+    self.n = n
+  }
+
+  public enum What: OpenEnum {
+    case vaultValues
+    case otherSpaces
+    case notKnownOfWhich
+    case privateChats
+    case forgotten
+    case lostFiles
+    case signIns
+    case permissions
+    case log
+    case workingCopies
+    case unknown(String)
+
+    public static let known: [Self] = [.vaultValues, .otherSpaces, .notKnownOfWhich, .privateChats, .forgotten, .lostFiles, .signIns, .permissions, .log, .workingCopies]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "vault_values": self = .vaultValues
+      case "other_spaces": self = .otherSpaces
+      case "not_known_of_which": self = .notKnownOfWhich
+      case "private_chats": self = .privateChats
+      case "forgotten": self = .forgotten
+      case "lost_files": self = .lostFiles
+      case "sign_ins": self = .signIns
+      case "permissions": self = .permissions
+      case "log": self = .log
+      case "working_copies": self = .workingCopies
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .vaultValues: "vault_values"
+      case .otherSpaces: "other_spaces"
+      case .notKnownOfWhich: "not_known_of_which"
+      case .privateChats: "private_chats"
+      case .forgotten: "forgotten"
+      case .lostFiles: "lost_files"
+      case .signIns: "sign_ins"
+      case .permissions: "permissions"
+      case .log: "log"
+      case .workingCopies: "working_copies"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// An export of the owner. at: when it was asked for. done: of a hundred. size and sha256: of the sealed file, once it is ready. why: for stopped and failed. short: with disk_full, how many bytes are missing.
+public struct ExportState: Codable, Sendable, Equatable {
+  public var id: ExportId
+  public var space: Slug
+  public var at: Millis
+  public var state: State
+  public var done: Int?
+  public var size: Int?
+  public var sha256: Sha256?
+  public var why: Why?
+  public var short: Int?
+  public var leftOut: [LeftOut]
+
+  public init(id: ExportId, space: Slug, at: Millis, state: State, done: Int? = nil, size: Int? = nil, sha256: Sha256? = nil, why: Why? = nil, short: Int? = nil, leftOut: [LeftOut]) {
+    self.id = id
+    self.space = space
+    self.at = at
+    self.state = state
+    self.done = done
+    self.size = size
+    self.sha256 = sha256
+    self.why = why
+    self.short = short
+    self.leftOut = leftOut
+  }
+
+  public enum State: OpenEnum {
+    case waiting
+    case making
+    case ready
+    case saved
+    case stopped
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.waiting, .making, .ready, .saved, .stopped, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "waiting": self = .waiting
+      case "making": self = .making
+      case "ready": self = .ready
+      case "saved": self = .saved
+      case "stopped": self = .stopped
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .waiting: "waiting"
+      case .making: "making"
+      case .ready: "ready"
+      case .saved: "saved"
+      case .stopped: "stopped"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Why: OpenEnum {
+    case diskFull
+    case purged
+    case expired
+    case owner
+    case damaged
+    case restored
+    case error
+    case unknown(String)
+
+    public static let known: [Self] = [.diskFull, .purged, .expired, .owner, .damaged, .restored, .error]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "disk_full": self = .diskFull
+      case "purged": self = .purged
+      case "expired": self = .expired
+      case "owner": self = .owner
+      case "damaged": self = .damaged
+      case "restored": self = .restored
+      case "error": self = .error
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .diskFull: "disk_full"
+      case .purged: "purged"
+      case .expired: "expired"
+      case .owner: "owner"
+      case .damaged: "damaged"
+      case .restored: "restored"
+      case .error: "error"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public typealias DocEditId = String
+
+public typealias FileJobId = String
+
+public typealias DeskProjectId = String
+
+public typealias DeskJobId = String
+
+public typealias DocId = String
+
+/// A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.
+public struct PageArea: Codable, Sendable, Equatable {
+  public var left: Double
+  public var top: Double
+  public var right: Double
+  public var bottom: Double
+
+  public init(left: Double, top: Double, right: Double, bottom: Double) {
+    self.left = left
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+  }
+}
+
+public typealias FindId = String
+
+public typealias NoticedId = String
+
+/// What the bot notices by itself (R-432).
+public enum NoticedKind: OpenEnum {
+  case promise
+  case waitsForYou
+  case noAnswer
+  case bill
+  case renewal
+  case delivery
+  case birthday
+  case expiry
+  case conflict
+  case meeting
+  case change
+  case `repeat`
+  case prepare
+  case travel
+  case unknown(String)
+
+  public static let known: [Self] = [.promise, .waitsForYou, .noAnswer, .bill, .renewal, .delivery, .birthday, .expiry, .conflict, .meeting, .change, .`repeat`, .prepare, .travel]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "promise": self = .promise
+    case "waits_for_you": self = .waitsForYou
+    case "no_answer": self = .noAnswer
+    case "bill": self = .bill
+    case "renewal": self = .renewal
+    case "delivery": self = .delivery
+    case "birthday": self = .birthday
+    case "expiry": self = .expiry
+    case "conflict": self = .conflict
+    case "meeting": self = .meeting
+    case "change": self = .change
+    case "repeat": self = .`repeat`
+    case "prepare": self = .prepare
+    case "travel": self = .travel
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .promise: "promise"
+    case .waitsForYou: "waits_for_you"
+    case .noAnswer: "no_answer"
+    case .bill: "bill"
+    case .renewal: "renewal"
+    case .delivery: "delivery"
+    case .birthday: "birthday"
+    case .expiry: "expiry"
+    case .conflict: "conflict"
+    case .meeting: "meeting"
+    case .change: "change"
+    case .`repeat`: "repeat"
+    case .prepare: "prepare"
+    case .travel: "travel"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes.
+public enum NoticedAct: OpenEnum {
+  case draft
+  case remind
+  case hold
+  case done
+  case unknown(String)
+
+  public static let known: [Self] = [.draft, .remind, .hold, .done]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "draft": self = .draft
+    case "remind": self = .remind
+    case "hold": self = .hold
+    case "done": self = .done
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .draft: "draft"
+    case .remind: "remind"
+    case .hold: "hold"
+    case .done: "done"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct NoticedChoice: Codable, Sendable, Equatable {
+  public var line: Int?
+  public var act: NoticedAct
+  public var label: String
+
+  public init(line: Int? = nil, act: NoticedAct, label: String) {
+    self.line = line
+    self.act = act
+    self.label = label
+  }
+}
+
+public struct NoticedSource: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var label: String
+  public var accountId: AccountId?
+  public var threadId: String?
+  public var messageId: String?
+  public var url: String?
+
+  public init(kind: Kind, label: String, accountId: AccountId? = nil, threadId: String? = nil, messageId: String? = nil, url: String? = nil) {
+    self.kind = kind
+    self.label = label
+    self.accountId = accountId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case mail
+    case event
+    case reminder
+    case unknown(String)
+
+    public static let known: [Self] = [.mail, .event, .reminder]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "mail": self = .mail
+      case "event": self = .event
+      case "reminder": self = .reminder
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .mail: "mail"
+      case .event: "event"
+      case .reminder: "reminder"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct NoticedPrepared: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var text: String
+  public var threadId: ThreadId?
+
+  public init(kind: Kind, text: String, threadId: ThreadId? = nil) {
+    self.kind = kind
+    self.text = text
+    self.threadId = threadId
+  }
+
+  public enum Kind: OpenEnum {
+    case reminder
+    case draft
+    case hold
+    case unknown(String)
+
+    public static let known: [Self] = [.reminder, .draft, .hold]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "reminder": self = .reminder
+      case "draft": self = .draft
+      case "hold": self = .hold
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .reminder: "reminder"
+      case .draft: "draft"
+      case .hold: "hold"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public typealias RoomId = String
+
+public typealias HouseLinkId = String
+
+public typealias PartId = String
+
+public typealias HouseGroupId = String
+
+/// One thing in the vault.
+public typealias ItemId = String
+
 /// A bot, space, voice, automation, skill or tracker.
 public typealias Slug = String
+
+/// 32 bytes: a secret, or a proof under one.
+public typealias Base64Url32 = String
 
 public typealias Sha256 = String
 
@@ -127,6 +561,31 @@ public enum Origin: OpenEnum {
   }
 }
 
+/// What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places.
+public enum PlacePurpose: OpenEnum {
+  case weather
+  case places
+  case unknown(String)
+
+  public static let known: [Self] = [.weather, .places]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "weather": self = .weather
+    case "places": self = .places
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .weather: "weather"
+    case .places: "places"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public enum Effect: OpenEnum {
   case read
   case internalWrite
@@ -185,15 +644,17 @@ public enum Channel: OpenEnum {
   case mail
   case slack
   case text
+  case x
   case unknown(String)
 
-  public static let known: [Self] = [.mail, .slack, .text]
+  public static let known: [Self] = [.mail, .slack, .text, .x]
 
   public init(rawValue: String) {
     switch rawValue {
     case "mail": self = .mail
     case "slack": self = .slack
     case "text": self = .text
+    case "x": self = .x
     default: self = .unknown(rawValue)
     }
   }
@@ -203,6 +664,7 @@ public enum Channel: OpenEnum {
     case .mail: "mail"
     case .slack: "slack"
     case .text: "text"
+    case .x: "x"
     case .unknown(let value): value
     }
   }
@@ -246,12 +708,14 @@ public struct Labels: Codable, Sendable, Equatable {
   public var `private`: Bool
   public var untrusted: Bool
   public var privateSources: [String]
+  public var ownFiles: Bool?
 
-  public init(spaces: [Slug], `private`: Bool, untrusted: Bool, privateSources: [String]) {
+  public init(spaces: [Slug], `private`: Bool, untrusted: Bool, privateSources: [String], ownFiles: Bool? = nil) {
     self.spaces = spaces
     self.`private` = `private`
     self.untrusted = untrusted
     self.privateSources = privateSources
+    self.ownFiles = ownFiles
   }
 }
 
@@ -273,6 +737,34 @@ public struct ProtocolRange: Codable, Sendable, Equatable {
   public init(min: Int, max: Int) {
     self.min = min
     self.max = max
+  }
+}
+
+/// Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own.
+public enum NoticeState: OpenEnum {
+  case none
+  case pending
+  case signed
+  case unknown(String)
+
+  public static let known: [Self] = [.none, .pending, .signed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "none": self = .none
+    case "pending": self = .pending
+    case "signed": self = .signed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .none: "none"
+    case .pending: "pending"
+    case .signed: "signed"
+    case .unknown(let value): value
+    }
   }
 }
 
@@ -318,13 +810,30 @@ public enum ErrorCode: OpenEnum {
   case voiceNotQualified
   case paused
   case diskLow
+  case hostBusy
   case sandboxUnavailable
   case unsupported
+  case invalidFile
+  case tooLarge
+  case needsApp
+  case routeUnavailable
   case clientTooOld
+  case noticePending
   case daemonTooOld
+  case houseAway
+  case houseNoAnswer
+  case houseRefused
+  case houseNotHome
+  case houseTooLate
+  case unreachable
+  case vaultUnavailable
+  case intakeMissed
+  case needsDevice
+  case ownerInControl
+  case staleControl
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported, .clientTooOld, .daemonTooOld]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .routeUnavailable, .clientTooOld, .noticePending, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice, .ownerInControl, .staleControl]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -369,10 +878,27 @@ public enum ErrorCode: OpenEnum {
     case "voice_not_qualified": self = .voiceNotQualified
     case "paused": self = .paused
     case "disk_low": self = .diskLow
+    case "host_busy": self = .hostBusy
     case "sandbox_unavailable": self = .sandboxUnavailable
     case "unsupported": self = .unsupported
+    case "invalid_file": self = .invalidFile
+    case "too_large": self = .tooLarge
+    case "needs_app": self = .needsApp
+    case "route_unavailable": self = .routeUnavailable
     case "client_too_old": self = .clientTooOld
+    case "notice_pending": self = .noticePending
     case "daemon_too_old": self = .daemonTooOld
+    case "house_away": self = .houseAway
+    case "house_no_answer": self = .houseNoAnswer
+    case "house_refused": self = .houseRefused
+    case "house_not_home": self = .houseNotHome
+    case "house_too_late": self = .houseTooLate
+    case "unreachable": self = .unreachable
+    case "vault_unavailable": self = .vaultUnavailable
+    case "intake_missed": self = .intakeMissed
+    case "needs_device": self = .needsDevice
+    case "owner_in_control": self = .ownerInControl
+    case "stale_control": self = .staleControl
     default: self = .unknown(rawValue)
     }
   }
@@ -420,10 +946,27 @@ public enum ErrorCode: OpenEnum {
     case .voiceNotQualified: "voice_not_qualified"
     case .paused: "paused"
     case .diskLow: "disk_low"
+    case .hostBusy: "host_busy"
     case .sandboxUnavailable: "sandbox_unavailable"
     case .unsupported: "unsupported"
+    case .invalidFile: "invalid_file"
+    case .tooLarge: "too_large"
+    case .needsApp: "needs_app"
+    case .routeUnavailable: "route_unavailable"
     case .clientTooOld: "client_too_old"
+    case .noticePending: "notice_pending"
     case .daemonTooOld: "daemon_too_old"
+    case .houseAway: "house_away"
+    case .houseNoAnswer: "house_no_answer"
+    case .houseRefused: "house_refused"
+    case .houseNotHome: "house_not_home"
+    case .houseTooLate: "house_too_late"
+    case .unreachable: "unreachable"
+    case .vaultUnavailable: "vault_unavailable"
+    case .intakeMissed: "intake_missed"
+    case .needsDevice: "needs_device"
+    case .ownerInControl: "owner_in_control"
+    case .staleControl: "stale_control"
     case .unknown(let value): value
     }
   }
@@ -440,6 +983,168 @@ public struct ErrorBody: Codable, Sendable, Equatable {
     self.message = message
     self.retryable = retryable
     self.details = details
+  }
+}
+
+/// What may be read of Apple Health (R-642): steps, minutes asleep, resting pulse, minutes of training. One value a day, and nothing else.
+public enum HealthKind: OpenEnum {
+  case steps
+  case sleep
+  case pulse
+  case training
+  case unknown(String)
+
+  public static let known: [Self] = [.steps, .sleep, .pulse, .training]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "steps": self = .steps
+    case "sleep": self = .sleep
+    case "pulse": self = .pulse
+    case "training": self = .training
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .steps: "steps"
+    case .sleep: "sleep"
+    case .pulse: "pulse"
+    case .training: "training"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public typealias HealthKinds = [HealthKind]
+
+/// kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.
+public struct HealthState: Codable, Sendable, Equatable {
+  public var revision: Int
+  public var kinds: [HealthKind]
+  public var holds: Bool
+  public var first: OwnDay?
+
+  public init(revision: Int, kinds: [HealthKind], holds: Bool, first: OwnDay? = nil) {
+    self.revision = revision
+    self.kinds = kinds
+    self.holds = holds
+    self.first = first
+  }
+}
+
+/// A day of the owner's calendar, 2027-01-19.
+public typealias OwnDay = String
+
+/// A month of UTC, as a platform bills it.
+public typealias Month = String
+
+public struct LinkRelay: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var url: String
+
+  public init(kind: Kind, url: String) {
+    self.kind = kind
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case own
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.own, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "own": self = .own
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .own: "own"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353).
+public enum LinkChoice: OpenEnum {
+  case auto
+  case own
+  case free
+  case unknown(String)
+
+  public static let known: [Self] = [.auto, .own, .free]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "auto": self = .auto
+    case "own": self = .own
+    case "free": self = .free
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .auto: "auto"
+    case .own: "own"
+    case .free: "free"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs.
+public struct LinkSpend: Codable, Sendable, Equatable {
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+  public var most: Int
+  public var cents: Int
+  public var moreCents: Int
+
+  public init(month: Month, bytes: Int, limit: Int, most: Int, cents: Int, moreCents: Int) {
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+    self.most = most
+    self.cents = cents
+    self.moreCents = moreCents
+  }
+}
+
+/// The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up.
+public struct LinkView: Codable, Sendable, Equatable {
+  public var choice: LinkChoice
+  public var rev: Int
+  public var relays: [LinkRelay]
+  public var freeOn: Bool
+  public var ownOn: Bool?
+  public var ownRefused: Bool?
+  public var clockOff: Bool?
+  public var spent: Bool
+  public var spend: LinkSpend?
+  public var billDay: Int?
+
+  public init(choice: LinkChoice, rev: Int, relays: [LinkRelay], freeOn: Bool, ownOn: Bool? = nil, ownRefused: Bool? = nil, clockOff: Bool? = nil, spent: Bool, spend: LinkSpend? = nil, billDay: Int? = nil) {
+    self.choice = choice
+    self.rev = rev
+    self.relays = relays
+    self.freeOn = freeOn
+    self.ownOn = ownOn
+    self.ownRefused = ownRefused
+    self.clockOff = clockOff
+    self.spent = spent
+    self.spend = spend
+    self.billDay = billDay
   }
 }
 

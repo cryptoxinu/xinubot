@@ -1,4 +1,19 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": ["src", "test", "live", "memory-bakeoff", "vault-intake", "../spikes/E1"]
+  "include": [
+    "src",
+    "month",
+    "test",
+    "live",
+    "fixtures",
+    "told",
+    "style",
+    "told",
+    "memory",
+    "memory-bakeoff",
+    "update",
+    "vault-intake",
+    "second-opinion",
+    "../spikes/E1"
+  ]
 }

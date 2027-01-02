@@ -7,10 +7,14 @@ export interface ClientOp {
   clientOpId: string;
   route: RouteId;
   bodyDigest: string;
+  /** The digest without the body, for a request that held a value of the vault. */
+  blindDigest?: string;
 }
 export interface OpAnswer {
   status: number;
   response: Json;
+  /** The body held a value of the vault. A digest of it could be tried against guesses, so none is kept. */
+  blind?: boolean;
 }
 export interface TransientOp {
   status: string;
@@ -25,20 +29,26 @@ export function findOp(db: SqlDriver, op: ClientOp): OpAnswer | null {
   if (ROUTES[op.route].transient) fail('invalid_argument', 'a transient route keeps no answer');
   const row = db.prepare(FIND).get([op.deviceId, op.clientOpId]);
   if (row === undefined) return null;
-  if (row['route'] !== op.route || row['body_digest'] !== op.bodyDigest) {
+  const digest = row['body_digest'];
+  // No digest at all: a value was found in that request later (`forgetBody`), so it is known by its id alone.
+  const isSame = digest === null || digest === op.bodyDigest || digest === op.blindDigest;
+  if (row['route'] !== op.route || !isSame) {
     fail('conflict', 'this operation id was used for another request');
   }
   return { status: Number(text(row, 'status')), response: json(row, 'response') };
 }
 
 export function storeOp(o: Open, op: ClientOp, answer: OpAnswer): OpAnswer {
-  const response = cleaned(o, answer.response);
+  // It goes back to the device that asked, and names no conversation.
+  const response = cleaned(o, answer.response, { thread: null });
+  const digest = answer.blind === true ? op.blindDigest : op.bodyDigest;
+  if (digest === undefined) fail('invalid_argument', 'this operation has no digest without its body');
   o.db
     .prepare(
       'INSERT INTO client_ops (device_id, client_op_id, route, body_digest, status, response, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
     .run([
-      ...[op.deviceId, op.clientOpId, op.route, op.bodyDigest],
+      ...[op.deviceId, op.clientOpId, op.route, digest],
       ...[String(answer.status), JSON.stringify(response), o.clock.now()],
     ]);
   return { status: answer.status, response };
@@ -49,7 +59,11 @@ export function claimOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>): { claimed: b
   if (!ROUTES[op.route].transient) fail('invalid_argument', 'only a transient route is claimed');
   const row = o.db.prepare(FIND).get([op.deviceId, op.clientOpId]);
   if (row !== undefined) {
-    if (row['route'] !== op.route) fail('conflict', 'this operation id was used for another request');
+    // Of its body nothing is kept, not even a digest. Which address it was for is no secret, and one operation has one.
+    const { body_digest: address } = row;
+    const isSame = address === null || op.blindDigest === undefined || address === op.blindDigest;
+    if (row['route'] !== op.route || !isSame)
+      fail('conflict', 'this operation id was used for another request');
     return {
       claimed: false,
       op: {
@@ -61,9 +75,9 @@ export function claimOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>): { claimed: b
   }
   o.db
     .prepare(
-      'INSERT INTO client_ops (device_id, client_op_id, route, status, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO client_ops (device_id, client_op_id, route, body_digest, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .run([op.deviceId, op.clientOpId, op.route, 'claimed', o.clock.now()]);
+    .run([op.deviceId, op.clientOpId, op.route, op.blindDigest ?? null, 'claimed', o.clock.now()]);
   return { claimed: true, op: { status: 'claimed' } };
 }
 

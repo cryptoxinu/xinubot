@@ -1,11 +1,10 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
-import type { DeviceChanged, DeviceRecord, OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
-import { offerProofText, parseSignedBody } from '@xinu/proto/signing';
-import { epochOf } from '../../src/engine/rows.ts';
+import type { DeviceChanged, DeviceRecord, Json, PairingOffer } from '@xinu/proto';
+import { offerProofText } from '@xinu/proto/signing';
 import { XinuError } from '../../src/errors.ts';
+import { epochOf } from '../../src/engine/rows.ts';
 import type { Host } from '../../src/host.ts';
 import type { DeviceService, LedgerPort, OnRevoked } from '../../src/gateway/ports.ts';
-import { checkSigned } from '../../src/policy/keys.ts';
 import type { KeyProof } from '../../src/policy/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { PolicyTest } from './policy-start.ts';
@@ -16,7 +15,9 @@ import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
  * The ledger is a list that outlives the database, as the copy off the host does.
  */
 export class FakeDevices
-  implements Pick<DeviceService, 'onRevoked' | 'dropApproval' | 'revoke'>, Pick<LedgerPort, 'hostApprovalOff'>
+  implements
+    Pick<DeviceService, 'onRevoked' | 'onDisowned' | 'onVouched' | 'retell' | 'dropApproval' | 'revoke'>,
+    Pick<LedgerPort, 'hostApprovalOff'>
 {
   readonly ledger: string[] = [];
   #hooks: OnRevoked[] = [];
@@ -28,16 +29,6 @@ export class FakeDevices
     // The policy engine calls no other method of the two.
     h.provide('devices', this as unknown as DeviceService);
     h.provide('ledgerPort', this as unknown as LedgerPort);
-    h.provide('ownerSigned', {
-      check: <K extends OwnerBody['kind']>(t: Tx, s: OwnerSigned, kinds: readonly K[], callerId?: string) => {
-        const body = parseSignedBody(s.body, kinds) as OwnerBody;
-        checkSigned(t, s, body);
-        if (callerId !== undefined && body.deviceId !== callerId)
-          throw new XinuError('bad_signature', 'another device');
-        if (body.expiresAt <= h.clock.now()) throw new XinuError('approval_expired', 'too late');
-        return body as Extract<OwnerBody, { kind: K }>;
-      },
-    });
   };
   /** The daemon that these devices belong to. */
   of(p: PolicyTest): PolicyTest {
@@ -49,6 +40,12 @@ export class FakeDevices
     return this.#p;
   }
 
+  /** Nobody taps here. */
+  onDisowned(): void {}
+  onVouched(): void {}
+  retell(): string[] {
+    return [];
+  }
   onRevoked(fn: OnRevoked): void {
     this.#hooks.push(fn);
   }
@@ -56,7 +53,10 @@ export class FakeDevices
     this.ledger.push(`off ${itemId}`);
   }
 
-  dropApproval(deviceId: string, keyId: string): void {
+  dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {
+    // As the real one: only that Mac itself says that Xinu Host is on it.
+    if (hostInstalled === true && by !== deviceId)
+      throw new XinuError('policy_blocked', 'only the Mac itself says that Xinu Host is on it');
     this.#test.tx((t) => this.#retire(t, deviceId, [keyId], 'dropped'));
   }
   revoke(deviceId: string): void {
@@ -122,7 +122,7 @@ export class FakeDevices
     const old = o.for;
     p.tx((t) => {
       enrol(t, s, {
-        ...{ at: now, hostInstalled, state: 'pending', owner: { ...owner }, offer: { ...offer } },
+        ...{ at: now, hostInstalled, state: 'pending', owner: { ...owner }, offer: offer as unknown as Json },
         ...(old === undefined ? {} : { replaces: old.keyId }),
       });
     });

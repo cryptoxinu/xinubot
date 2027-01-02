@@ -2,7 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { textTokens } from '../prompt/estimate.ts';
 import { type Entry, saidIn } from '../runtime/history.ts';
 import type { Finding } from './find.ts';
-import { HOW, type Listed } from './index-text.ts';
+import { HOW, type Listed, isLine } from './index-text.ts';
 import type { ListedSkill } from './types.ts';
 
 /** What stands beside a message is paid with each request of its run. */
@@ -44,7 +44,7 @@ export function newsOf(frozen: Listed, on: readonly On[], touched: ReadonlySet<s
       .filter((s) => {
         if (touched.has(placeOf(s))) return true;
         const line = frozen.lines.get(s.name);
-        return line === undefined ? !frozen.names.has(s.name) && !frozen.more : line !== s.line;
+        return line === undefined ? !frozen.names.has(s.name) && !frozen.more : !isLine(line, s.line);
       })
       .map(({ name, line }) => ({ name, line })),
     // Only what was listed can be missed: of any other one the bot never heard.
@@ -75,19 +75,28 @@ export function touchedSince(r: Reader, bot: string, since: number): Set<string>
   return touched;
 }
 
-/** The lines beside a message, made of names and of lines that the index could hold too. */
-export function hintText(found: readonly Finding[], news: News): string {
-  const names = found.map((f) => f.name).join(', ');
+/** Whether the index holds a skill without its line, or only counts it. */
+export const lacksLine = (frozen: Listed, name: string): boolean =>
+  !frozen.lines.has(name) && (frozen.names.has(name) || frozen.more);
+
+/**
+ * The lines beside a message, made of names and of lines that the index could hold too. `others`: those near the message
+ * that the index has no room to say more of. A skill that only seems to be meant is not named: its line is in the index,
+ * and in ordinary talk most of such guesses were wrong, each with the word "load" beside it.
+ */
+export function hintText(
+  found: readonly Finding[],
+  news: News,
+  others: readonly { name: string; line: string }[] = [],
+): string {
+  const named = found.filter((f) => f.named).map((f) => f.name);
   const lines = [
-    ...(found.length === 0
+    ...(named.length === 0
       ? []
-      : found.some((f) => f.named)
-        ? [`The owner names ${names}: load it before you begin, with ${HOW}.`]
-        : [
-            `Perhaps meant: ${names}. If that is what the owner asks for, load it before you begin, with ${HOW}.`,
-          ]),
+      : [`The owner names ${named.join(', ')}: load it before you begin, with ${HOW}.`]),
     ...news.changed.slice(0, MOST_NEWS).map((s) => `New or changed: ${s.name}: ${s.line}`),
     ...(news.gone.length === 0 ? [] : [`No longer there: ${news.gone.slice(0, MOST_NEWS).join(', ')}`]),
+    ...others.map((s) => `Also there: ${s.name}: ${s.line}`),
   ];
   while (lines.length > 1 && textTokens(lines.join('\n')) > MAX_TOKENS) lines.pop();
   return lines.join('\n');

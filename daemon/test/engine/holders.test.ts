@@ -69,7 +69,7 @@ test('holder.card_send', async (t) => {
       await rest();
       assert.ok(codeIs('conflict')(refused), String(refused));
       assert.deepEqual([x.state(action.id), x.service.done.length], ['approved', 0]);
-      x.e.signals.sendNow(action.id);
+      x.tx((tx) => x.e.signals.sendNow(tx, action.id));
       await rest();
       assert.deepEqual([x.state(action.id), x.service.done.length], ['confirmed', 1]);
     });

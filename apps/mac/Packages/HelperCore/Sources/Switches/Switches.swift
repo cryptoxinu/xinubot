@@ -16,27 +16,40 @@ public protocol Permissions: Sendable {
 /// One switch for each namespace, off at first (R-118). Only the windows of the app turn one on.
 public struct Switches: Sendable {
   public static let namespaces = [
-    "apple.calendar", "apple.contacts", "apple.messages", "apple.notes", "apple.reminders",
-    "backup", "cred", "desktop", "files", "node",
+    "apple.calendar", "apple.contacts", "apple.messages", "backup", "desktop", "files", "node",
   ]
   /// Not a namespace: whether a grant is enough for a text.
   public static let textGrants = AuthorityVerifier.textGrants
+  /// Not a namespace either: whether texts leave from this Mac. The first one goes to the owner, as a test.
+  public static let texting = "send.apple.messages"
 
   private let state: StateBox
   private let permissions: any Permissions
   private let prompts: any OwnerPrompts
+  private let texts: TextProof?
 
-  public init(state: StateBox, permissions: any Permissions, prompts: any OwnerPrompts) {
+  public init(
+    state: StateBox, permissions: any Permissions, prompts: any OwnerPrompts,
+    texts: TextProof? = nil
+  ) {
     self.state = state
     self.permissions = permissions
     self.prompts = prompts
+    self.texts = texts
   }
 
-  public func isOn(_ name: String) -> Bool { state.now.switches.contains(name) }
+  public func isOn(_ name: String) -> Bool {
+    // After a new version of macOS it needs its test once more, so its button is there again.
+    if name == Self.texting { return texts?.isGood ?? false }
+    return state.now.switches.contains(name)
+  }
+
+  /// The window for backups has its own question, which names the folder.
+  public func turnOnBackup() throws { try state.change { $0.switches.insert("backup") } }
 
   /// "Grant": on, with the prompt of the system or local authentication in the same click. False when it stayed off.
   public func turnOn(_ name: String) async throws -> Bool {
-    guard Self.namespaces.contains(name) || name == Self.textGrants else {
+    guard Self.namespaces.contains(name) || [Self.textGrants, Self.texting].contains(name) else {
       throw HelperFailure(.notFound, "no such switch")
     }
     guard try await mayTurnOn(name) else { return false }
@@ -45,8 +58,13 @@ public struct Switches: Sendable {
   }
 
   private func mayTurnOn(_ name: String) async throws -> Bool {
-    if name == "cred" || name == Self.textGrants {
+    if name == Self.textGrants {
       return try await prompts.confirm(.switchOn(namespace: name))
+    }
+    if name == Self.texting {
+      guard let texts, try await prompts.confirm(.switchOn(namespace: name)) else { return false }
+      try await texts.prove()
+      return true
     }
     switch permissions.status(name) {
     case .ok: return true
@@ -55,9 +73,14 @@ public struct Switches: Sendable {
     }
   }
 
-  /// Taking a right away needs nothing.
-  public func turnOff(_ name: String) throws {
+  /// Taking a right away needs nothing, but for the backups: without them the next loss is for good (R-546). False when it
+  /// stayed on.
+  public func turnOff(_ name: String) async throws -> Bool {
+    if name == "backup", isOn(name) {
+      guard try await prompts.confirm(.stopBackups) else { return false }
+    }
     try state.change { state in _ = state.switches.remove(name) }
+    return true
   }
 
   public func rows() -> [HelperNamespace] {

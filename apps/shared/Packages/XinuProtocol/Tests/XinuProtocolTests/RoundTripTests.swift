@@ -41,7 +41,22 @@ struct RoundTripTests {
         }
       case "DeviceRecord":
         #expect(try decode(DeviceRecord.self, fixture.value).kind == .unknown("toaster"))
+      case "PairStatus":
+        let relays = try decode(PairStatus.self, fixture.value).link?.relays
+        #expect(relays?.map(\.kind) == [.unknown("mesh"), .free])
       default: Issue.record("no check for \(fixture.type)")
+      }
+    }
+  }
+
+  @Test("a relay of a newer host has a new field, and one in a signed offer has none")
+  func relays() throws {
+    let text = #"{"kind":"free","url":"https://relay.example/","region":"north"}"#
+    let relay = try JSONDecoder().decode(LinkRelay.self, from: Data(text.utf8))
+    #expect(relay == LinkRelay(kind: .free, url: "https://relay.example/"))
+    for text in [text, #"{"kind":"mesh","url":"https://relay.example/"}"#] {
+      #expect(throws: (any Error).self) {
+        try JSONDecoder().decode(OfferedRelay.self, from: Data(text.utf8))
       }
     }
   }

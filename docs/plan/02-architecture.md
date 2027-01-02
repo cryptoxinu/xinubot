@@ -125,7 +125,8 @@ These are the rules every lane is judged against. They come from the failures fo
   never script text from a model.
 - Namespaces, each with one switch, turned on by the "Grant" click that raises the system's own prompt, and each
   reported in a permission health check:
-  - `apple.*`: Messages (read and send), Calendar and Reminders (EventKit), Contacts (read), Notes (create and append).
+  - `apple.*`: Messages (read and send), Calendar and Reminders (EventKit), Contacts (read). Notes are read on the owner's
+    own Mac (R-640).
   - `files`: the folders the owner chose. A request is a folder id and a relative path; the helper resolves the path
     inside that folder, and a model never supplies an absolute path.
   - `desktop.*`: observe (accessibility tree, screenshot), act (click, type, key, scroll, drag, set value), apps and
@@ -154,7 +155,7 @@ These are the rules every lane is judged against. They come from the failures fo
 - **Tab governor.** A tab is leased to a run. There is a cap per run (3) and a cap in total (8), counted across both
   instances. Pop-ups and new targets count against both, and one over the limit is closed. A lease ends when the run
   ends or after 5 idle minutes, and its tab closes.
-- **Life cycle.** An instance is `active` while it has leases, in `grace` for ten minutes after the last one, and then
+- **Life cycle.** An instance is `active` while it has leases, in `grace` for two minutes after its last use, and then
   `stopped`. A pinned tab keeps its lease. When memory passes a set limit the watchdog stops Chrome at once. After a
   restart all references are stale, a page is reopened only by its address, and no form is submitted again.
 - **Challenge handling.** Bot walls and CAPTCHAs are detected by page signals. The run waits in state `needs_owner`, the
@@ -259,7 +260,7 @@ before the daemon accepts a connection.
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
-| Memory | `facts`, `entities`, `chunks`, `vectors`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
+| Memory | `facts`, `entities`, `chunks`, `vectors`, `recall_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
 | Work | `tasks`, `automations`, `occurrences`, `deliveries`, `collections`, `records`, `record_history` | An occurrence has a unique id per trigger firing, so a firing runs at most once. A delivery has a unique key, so a result is shown once. |
 | Policy | `grants`, `denials`, `policy_log`, `audit_log` | Standing grants and remembered refusals, keyed by action and subject. `audit_log` is append-only and hash-chained. |
@@ -402,19 +403,22 @@ interface AgentRuntime {
 ```
 
 - **Native lane.** xinud's own loop on a small provider library, used with API keys: Anthropic, OpenAI, Google, and any
-  OpenAI-compatible endpoint, hosted or local. This lane runs every unattended job. It reads provider catalogues rather
-  than hard-coding third-party model ids, and fails over along a per-bot chain on capacity errors.
+  OpenAI-compatible endpoint, hosted or local. This lane runs every unattended job that no plan has a signed leave for
+  (R-637). It reads provider catalogues rather than hard-coding third-party model ids, and fails over along a per-bot
+  chain on capacity errors.
 - **Capabilities.** Every route must do text, tool calls and streaming. Images, caching, native search and reasoning are
   optional: they are used and tested only where the model advertises them and are otherwise reported as unsupported.
-- **Runtime lane.** Opened only when a real task has failed without it (R-126). One Agent Client Protocol client that
-  runs a vendor's own unmodified runtime as a child process (Claude Code, Codex, Antigravity) on the owner's own
-  subscription login, for owner-initiated interactive turns only. A vendor program is used only if spike E2 shows that
-  its tool list can be read or fixed by configuration and that the installed copy can be selected; each vendor's terms
-  are read first, and each adapter passes its own gate. The runtime's built-in tools are switched off; it reaches the
-  world only through Xinu's MCP server, with a run token that changes every turn, so the same rules and audit apply.
-  Steering such a run means cancelling and prompting again. A vendor's computer-use tools load only in a desktop
-  session, which has its own prefix budget. At most two live sessions on the host; an idle session is stopped and
-  resumed on demand.
+- **Runtime lane.** Runs a vendor's own unmodified runtime as a child process on the owner's own subscription login, for
+  the owner's own messages, and for unattended work only under the owner's signed leave for that plan (R-637). Claude
+  Code is driven through its SDK (L39) and Codex through its `app-server` (L32, opened on 2026-12-25 at the owner's
+  request, R-565); both share one engine, one tool gate and one tool executor. Google's Antigravity comes over the Agent
+  Client Protocol, opened on 2026-12-27 (R-638). Any vendor after these comes the same way, and only when a real task
+  has failed without it (R-126). A vendor program is used only if spike E2 shows that its tool list can be read or fixed
+  by configuration and that the installed copy can be selected; each vendor's terms are read first, and each adapter
+  passes its own gate. The runtime's built-in tools are switched off; it reaches the world only through Xinu's MCP
+  server, with a run token that changes every turn, so the same rules and audit apply. Steering such a run means
+  cancelling and prompting again. A vendor's computer-use tools load only in a desktop session, which has its own prefix
+  budget. At most two live sessions on the host; an idle session is stopped and resumed on demand.
 - **Per bot:** `model.primary`, `model.fallback[]`, `model.background`, `model.writing`. Starter bots talk with the
   provider's middle model and write messages to other people with the strongest one the owner has (R-117). "Use the
   stronger model" in the thread header changes the talking model for one thread or one bot and says what that does to
@@ -546,8 +550,8 @@ This is the feature the owner cares about most, so it is a system and not a prom
   background model reads the owner's own words and returns what will matter after today: facts, people, plans,
   decisions, promises, tastes and corrections. Code keeps each one whose value stands word for word in what the owner
   typed or spoke: a row at once, with no card and no question, shown as a small "Noted" that one tap undoes. A known
-  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. The owner is asked
-  in one case: a conversation that has read outside text, and a statement that would replace what they said before.
+  thing is updated and not doubled; a guess is kept as unsure. Pasted and quoted spans never count. What the
+  owner says counts at once, whatever else was read in the conversation, and the old value stays in the history.
 - **Who knows it** (R-291 to R-293). A thing is placed by what it is: about the person, in the space, for every bot of
   it; about one bot's own job, with that bot; about one piece of work, with its thread. A sensitive thing starts with
   the bot that was told and reaches another only by the owner's act, or when the owner asks that bot for exactly it in
@@ -749,7 +753,7 @@ at the Mac. The run engine enforces it inside the dispatch transaction. **Stop**
 supervisor of Xinu Host, so it works when the daemon is hung: it unloads the daemon and the helper, kills the browser
 and all children, and prevents a restart. **Isolate**: switch the connection off in Xinu Host's menu; this cuts access only,
 so stop comes first. Separately, after 72 hours without a sign of the owner, unattended runs lose the right to any
-external effect. A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
+external effect, unless the owner ordered the work or signed the routine (R-707). A message, a card answer, a card seen or a decision on a paired device resets that clock; a background
 sync or a delivered push does not.
 
 **Freedom inside a balance** (R-153 to R-164) is built on top of this by lane L42, after the lanes of Phase 1. Until
@@ -904,14 +908,14 @@ a card hands the file over and the bot goes on from what the owner saved:
 | Read and fill a form | L45 | |
 | Change text in place; remove hidden information from a file kept as it is | No row | "Open in Acrobat" |
 | Anything through Acrobat's or Office's own interface | One switched-off row for each, with its reason: the vendor's terms do not clearly allow another program to drive the app | The owner's own hand |
-| Sign, certify, accept | Never | Only the owner signs |
+| Name, date, initials or a picture of the signature in a field | By the owner's order (R-710) | |
+| Sign with a key, certify, accept | Never unasked; signing with a key is not built | Only the owner signs |
 
 **Documents** (R-193). Lane L45 owns file formats. On top of it a bot writes a tree of typed blocks, and code builds a
 PDF from the tree, the space's house style and a template. Values that come from a source are fields that code reads
 and then finds again at their own places in the built file. Fixed blocks of a template are copied by code. After each
-build code draws the pages, runs nine checks, and a model looks at up to six page pictures, for three rounds at most
-over all builds. A field is changed as a field, and a version in which anything else changed is discarded. Every
-build is a version. A file the bot makes loads nothing from outside. Only the owner signs.
+build code draws the pages and runs nine checks. A field is changed as a field, and a version in which anything else changed is discarded. Every
+build is a version. A file the bot makes loads nothing from outside. Nobody signs without the owner's order (R-710).
 
 **The view of a bot's computer** (R-197 to R-199). A computer is whatever fills one small interface; in this round it
 is the browser. The screen "Computer" in both apps shows the live picture with the site's address, the task, the step
@@ -948,15 +952,15 @@ take over. Both fill the one interface of the view and need no screen of their o
   Virtualization framework, with no third-party tool. It gives what a browser cannot: real Mac apps and their files,
   an app's window worked while the host is locked, a file from outside opened in a real app far from the owner's own,
   sign-ins and settings that last from one task to the next, and a state the owner can set back.
-- **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. It
-  starts in under half a minute, and only while the host's memory pressure is normal and enough memory is free;
+- **Its life.** The owner creates it once, at the Mac; a bot cannot. It is awake only for a lease or for the owner. Kept
+  "always ready" (R-586) it holds its memory, stands still between uses and wakes at once. Otherwise it starts within a minute, and only while the host's memory pressure is normal and enough memory is free;
   otherwise the answer is `host_busy` and nothing starts. It is the host's one heavy job: it does not start, and does
   not stay awake, while a second installation on the host is in use. It shuts down ten minutes after the last use. Asleep it
   costs disk and nothing else.
 - **Its walls.** The guest's one link ends at the filtering proxy. Nothing is shared with the host, no key enters it,
-  files pass as blobs through one folder, and all it returns is `untrusted`. A helper inside it, the same signed app
-  in the role `vm`, gives the picture, takes the input and carries the desktop operations. The judge of control stays
-  on the host.
+  files pass as blobs through one folder, and all it returns is `untrusted`. The host draws the picture
+  and gives the input; a helper inside carries the desktop operations and, in an account without rights, the shell. The judge
+  of control stays on the host.
 - **Count.** Apple's licence allows two guests on a Mac, for personal use and for development. They are counted for
   everybody on the host. An installation hosted for another person has the browser and no guest (D72).
 - **What it cannot do.** Apple offers no App Store, media purchases or Wallet in a guest. Sound is not sent in this
@@ -992,7 +996,8 @@ and only that pick moves a file.
 **Files and pictures (R-182, R-183).** Both apps take up to 30 items in one Send from every source the system offers,
 through an outbox that owns the bytes from Send on. The helper makes the copy a model gets and reads the text of a
 picture on the host. A model sees a picture in one request, which also gives the note that stands in the history from
-then on.
+then on. A model makes and changes pictures through the same model client, keys, rules and budgets as text, and what it
+made is a stored file with its card (L48 rules 30 to 37).
 
 ## 11. Proactivity
 
@@ -1045,11 +1050,11 @@ then on.
 - **A busy host.** A job runs at background priority, waits a few minutes for a loaded host, and catches up once
   after downtime (R-168).
 - **Cost hygiene:** each automation has a budget, offered at four times the worst first request of its model; one whose
-  results go unread, or that keeps hitting its budget, pauses itself and says so, and the two are counted apart; quiet
-  hours and a daily notification cap apply.
-- **Holds.** Each cause that stops an automation (the owner, an account, a budget, a restore, unread results, failures)
-  is a hold of its own. A hold ends only when its own cause does, and none starts work that another still stops. Unread
-  results stop holding when the owner opens the automation's thread or card, with no signature.
+  results go unread, or that hits its budget, says so and goes on at its next time (R-707); quiet hours and a daily
+  notification cap apply.
+- **Holds.** Each cause that stops an automation (the owner, an account, a restore)
+  is a hold of its own. A hold ends only when its own cause does, and none starts work that another still stops.
+  Unread results, failures and a budget hold nothing (R-707).
 - **System jobs** (backup, the session digest, clean-up) register with the run engine, so they run before the scheduler
   exists. The scheduler later adopts the same list.
 
@@ -1085,7 +1090,8 @@ then on.
 - **Other people's descriptions** (R-115). The prefix names a tool or skill from outside by a summary of at most 100
   characters, written on this machine and shown to the owner at approval. The shipped directory carries the project's
   own descriptions, which do not taint. For a server added by address the vendor's text is data: `tool_search` returns
-  it as `untrusted`. The whole schema is pinned by digest, and a change disables the item until the owner approves it
+  it only while it is what the owner signed, and then marks nothing (R-539); what a tool answers is `untrusted`. The
+  whole schema is pinned by digest, and a change disables the item until the owner approves it
   again. The body of a third-party skill is `untrusted` when it is loaded.
 - **The directory** starts with the few services the owner names, each proven by a real sign-in; others are added by
   address (R-124).
@@ -1105,7 +1111,7 @@ then on.
 | The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E16 |
 | Hand-overs | in 100, every accepted input applied once or reported refused; none repeated, none for another holder |
 | Idle model calls and child processes | zero |
-| Fixed prefix (tools + system) | at or under 7,000 tokens; at most 20 always-loaded tools |
+| Fixed prefix (tools + system) | at or under 8,100 tokens; at most 20 always-loaded tools |
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
@@ -1113,13 +1119,13 @@ then on.
 | Asks, once L42 is merged (R-161) | at most 2 beside the drafts read in week 1 and 6 in week 6; 0, 1, 1 and 1, 1 and 0 on the four days; 0 on the realistic morning |
 | Browser | no process without a lease beyond the grace period; tab caps enforced; stopped at the memory limit |
 | Runtime-lane sessions | at most 2 live; idle ones stopped |
-| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: resident at most its size plus 2 GB, and at most 5 percent of one core when idle; first picture within 30 seconds of the tap; no start while the host's memory pressure is not normal, while another heavy job runs or while a second installation is in use |
+| The bot's Mac | off: 0 processes and 0 bytes of memory; awake: footprint at most its size plus 0.5 GB, and at most 10 percent of one core when idle; first picture within 60 seconds of the tap; no start while the host's memory pressure is not normal, while another heavy job runs or while a second installation is in use |
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 
 **The prefix budget** is divided so that no lane can grow its part at another's cost: tools 3,200 (pins included),
-harness rules 650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
-400, connector index 150, space index 100. That is 6,600; the other 400 allow only for differences between tokenizers.
+harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
+1,500, connector index 150, space index 100. That is 7,890; the other 210 allow only for differences between tokenizers.
 Editors enforce the length limits of section 7, which are sized to fit at four characters a token. The real prefix is
 measured with the primary model's tokenizer: a bot over the cap fails, and a part over its figure is reported.
 
@@ -1138,7 +1144,7 @@ owner interventions.
 - Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
   money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
   inside a money sheet the owner signs. A bank is only read.
-- Phone calls and joining meetings.
+- Phone calls to private people or without a signature for that call (R-643), and joining meetings.
 - Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
 - Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.
 - Reading or scripting Apple Passwords, or reading an exported password file. Signing in to a bank without the owner
@@ -1157,7 +1163,7 @@ owner interventions.
   no automatic login and other workloads under another account, which may include another installation (section
   16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
-- **Staying up and coming back** (R-332, D108). The host is a laptop with its lid closed. Xinu Host checks the
+- **Staying up and coming back** (R-332, D108). The host may be a laptop with its lid closed. Xinu Host checks the
   settings that keep it awake and bring it back after a power failure and shows each as a row of Health. On battery
   the daemon goes on, says so under 20 percent and pauses under 10. "Restart the Mac" is the owner's signed act that
   pauses, tells every device when the Mac is expected back, and leaves the restart to the administrator's hand. The
@@ -1242,8 +1248,8 @@ the host
 - **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
   itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
   Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
-- **The warden and the budget.** The first host was measured: it holds two installations, the operator's own and one
-  hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
+- **The warden and the budget.** A host is measured before it hosts. The first delivery allows two installations, the
+  operator's own and one hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
   host at a time and no virtual machine out of the reserve. One small root service measures the hosted account and
   the host every few seconds and writes a level: `green`, `amber` or `red`. The hosted installation gives way by
   that level: first background work and heavy jobs, then the browser, never chat. Over its budget the warden stops
@@ -1287,14 +1293,15 @@ isolation suite of `06-verification.md`, section 4.25.
 Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts.md`, section 13.22.
 
 - **One process meets the house.** `xinu-house` is a second child of Xinu Host's helper. It is the only program
-  that dials an address of the home network, it has no way to the internet, and it holds no content of the owner
-  but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself.
+  that dials an address of the home network, its dialer has no way to the internet, and it holds no content of the owner
+  but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself,
+  except for Chrome the one device whose page the owner has let through (R-732).
   macOS asks "Local Network" once, for Xinu Host (R-462). The program reaches the world only through three
   ports (the helper, what was heard, the one dialer), so the whole of it is built and tested against simulated
   devices on the loopback interface before it meets his network (lane L92a, then L92j).
 - **One interface; one driver first.** `HouseDriver` has `matter` (our own controller on the library
   `matter.js`, joined to a device beside Apple Home or the Alexa app as one more controller, by the code that
-  app shows). It is the only driver of the first slice, because that is what his home holds (E24). `hue`,
+  app shows). It is the only driver of the first slice (E24). `hue`,
   `shelly` and `hass`, for a Home Assistant that is already in a house, are built when a house needs them. A
   bridge is a row of the house; where it has a key of its own, the key goes from its button into the helper's
   secret store: no account and no form. A maker without one of these gets a connector described as data, or one
@@ -1311,12 +1318,14 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   comes back as `house.changed`. The measure is 300 ms at home and 700 ms away at the 95th percentile, with no
   model and no new process on the way (R-472, R-473).
 - **Three classes of acts,** set by code: `open`, `safer` and `guarded`. A guarded act carries the owner's
-  signature to the last hop, and the process checks it again. A run that holds text from outside can neither
-  move a lock nor ask to: the operation refuses by the labels the daemon recorded, before the policy asks, with
-  no card and no notice. A proposal exists only for the owner's own words (R-476 to R-478).
+  signature to the last hop, and the process checks it again. Where a text from outside was read and the
+  owner named nothing at home, there is one card for the run, which says so; where no message of theirs is there, the
+  operation refuses by the labels the daemon recorded, before the policy asks, with no card and no notice. The
+  owner's own order counts whatever was read beside it (R-476 to R-478, R-709).
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).
-- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the
-  phones he named, for 30 days. No picture of any camera passes through at all (R-485). Two installations on one host never share a house
-  (R-486).
+- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the phones he
+  named, for 30 days. A camera's picture passes only while the owner looks at it (R-639), or as one still that a
+  model answers a question from, and nothing of it is kept unless they say so (R-726). Two
+  installations on one host never share a house (R-486).

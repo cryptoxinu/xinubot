@@ -1,29 +1,54 @@
 import type { Mode } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import { SPACES, isSpace } from '../bots/names.ts';
 import { primaryKeys } from './bot-items.ts';
-import { FIRST_BOT, botItemCounts, findItem, signedItem } from './signed-items.ts';
+import { FIRST_BOT, MODES, SECOND_LOOK, isBrake, isLocalOnlyKey } from './host-view.ts';
+import { serverToolsRule } from './registries.ts';
+import { botItemCounts, findItem, signedItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
 
-export { FIRST_BOT };
+export { FIRST_BOT, MODES, SECOND_LOOK, isBrake, isLocalOnlyKey };
 
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
 export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && SETTINGS.includes(v);
 
-/** What the owner set for this operation: the most exact key wins, and unset is `allow`. */
+/** From the most to the least. */
+const STRICT: readonly Setting[] = ['block', 'always_ask', 'allow'];
+const stricter = (a: Setting, b: Setting): Setting => STRICT.find((s) => s === a || s === b) ?? 'block';
+
+/**
+ * What the owner set for this operation. The tool of a server has a setting of its own besides, and the stricter of the
+ * two holds: a tool that was signed for nobody is for nobody, whatever a wider key says.
+ */
 export function settingOf(
   r: Reader,
   o: { bot: string; space: string; tool: string; operation: string },
 ): Setting {
+  const set = keyedSetting(r, o);
+  if (mcpServer(o.tool) === null) return set;
+  const own = serverToolsRule()?.settingOf(r, o.tool) ?? 'allow';
+  return stricter(set, own);
+}
+
+/**
+ * The most exact key wins, and unset is `allow`. One that does not count, for want of the owner's signature, can only take
+ * away: it holds where it is stricter than what counts without it.
+ */
+function keyedSetting(
+  r: Reader,
+  o: { bot: string; space: string; tool: string; operation: string },
+): Setting {
   const name = `${o.tool}.${o.operation}`;
+  let most: Setting = 'allow';
   for (const key of [`${o.bot}/${o.space}`, `${o.bot}/*`, `*/${o.space}`, '*/*']) {
     const item = findItem(r, 'thing_setting', `${key}/${name}`);
-    // Only `allow` can widen, over a less exact key, and without the owner's signature it is as if it were not there.
-    if (item === null || (item.value === 'allow' && item.trust !== 'in_force')) continue;
+    if (item === null) continue;
     // Nobody knows what an unreadable setting was meant to say.
-    return isSetting(item.value) ? item.value : 'block';
+    most = stricter(most, isSetting(item.value) ? item.value : 'block');
+    if (item.trust === 'in_force') return most;
   }
-  return 'allow';
+  return most;
 }
 
 const strings = (v: unknown): string[] =>
@@ -43,6 +68,14 @@ export const spacesUnset = (bot: string): string[] => (bot === FIRST_BOT ? [...S
  */
 export const toolsOf = (r: Reader, bot: string): string[] | null =>
   listOf(r, bot, 'tools.allow') ?? toolsUnset(bot);
+
+/** A fixed empty list on an automation rules out even the usual owner tools. A handoff has its own root. */
+export function automationForbidsTools(r: Reader, run: Run): boolean {
+  for (let at: Run | null = run; at !== null; at = at.parentId === undefined ? null : findRun(r, at.parentId))
+    if (at.source === 'automation' && at.linkTools?.length === 0) return true;
+  return false;
+}
+
 export const spacesOf = (r: Reader, bot: string): string[] =>
   (listOf(r, bot, 'spaces') ?? spacesUnset(bot)).filter(isSpace);
 /** The one bot that is there for everything: the last that the owner made so, else the first. */
@@ -52,8 +85,6 @@ export function primaryOf(r: Reader): string {
   return signed?.slice(0, -suffix.length) ?? FIRST_BOT;
 }
 
-/** From the least to the most. */
-export const MODES = ['read_only', 'ask', 'run_everything'] as const;
 /** `ask` until the owner signs another. A mode that only takes away needs no signature to hold. */
 export function modeOf(r: Reader, bot: string): Mode {
   const item = findItem(r, 'bot_permission', `${bot}.mode`);
@@ -73,7 +104,6 @@ export function mcpServer(tool: string): string | null {
 }
 
 const LOCAL_ONLY = 'local_only.';
-export const isLocalOnlyKey = (key: string): boolean => /^local_only\.[\w-]{1,64}$/.test(key);
 /**
  * Whether the text of this space stays on this Mac (R-266). Switching it on needs no signature, so it holds as it
  * stands. Off is what widens: it counts only as the owner signed it.

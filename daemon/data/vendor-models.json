@@ -4,6 +4,16 @@
     {
       "wire": "anthropic",
       "hosts": ["api.anthropic.com"],
+      "id": "claude",
+      "name": "Claude",
+      "plans": ["claude"],
+      "extraUseAsk": "Paid extra use is off in my account, so this plan never costs more than its price",
+      "families": [
+        {"word":"haiku","strength":"small","goodFor":"Quick questions"},
+        {"word":"sonnet","strength":"middle","goodFor":"Everyday work"},
+        {"word":"opus","strength":"strong","goodFor":"Hard work"},
+        {"word":"fable","strength":"top","goodFor":"The hardest work"}
+      ],
       "unbilled": {
         "source": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
         "early": ["cyber", "cryptanalysis", "general_harms", null]
@@ -31,6 +41,17 @@
     {
       "wire": "openai",
       "hosts": ["api.openai.com"],
+      "id": "openai",
+      "name": "OpenAI",
+      "plans": ["codex"],
+      "planSharedWith": "ChatGPT",
+      "extraUseAsk": "The automatic reload of credits is off in my account (Settings, then Usage), and no balance of bought credits is left in it, so this plan never costs more than its price",
+      "families": [
+        {"word":"luna","strength":"small","goodFor":"Quick questions"},
+        {"word":"terra","strength":"middle","goodFor":"Everyday work"},
+        {"word":"sol","strength":"middle","goodFor":"Everyday work"},
+        {"word":"astra","strength":"strong","goodFor":"Hard work"}
+      ],
       "limitsFrom": {"on":"2026-12-23","sources":["https://developers.openai.com/api/docs/models/<id>"]},
       "pricesFrom": {"on":"2026-12-23","sources":["https://developers.openai.com/api/docs/pricing","https://developers.openai.com/api/docs/guides/prompt-caching"]},
       "models": [
@@ -45,11 +66,28 @@
         {"id":"gpt-5.6-sol","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":5,"cachedRead":0.5,"output":30,"cacheWrite":6.25,"cacheWriteLong":12.5,"steps":[{"above":272000,"input":10,"cachedRead":1,"output":45,"cacheWrite":12.5,"cacheWriteLong":25}]}]},
         {"id":"gpt-5.6-terra","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":2,"cachedRead":0.2,"output":12,"cacheWrite":2.5,"cacheWriteLong":5,"steps":[{"above":272000,"input":4,"cachedRead":0.4,"output":18,"cacheWrite":5,"cacheWriteLong":10}]}]},
         {"id":"gpt-5.6-luna","capabilities":["images","cache","native_search","reasoning"],"contextTokens":1050000,"maxOutputTokens":128000,"cacheMinTokens":1024,"efforts":["low","medium","high","xhigh","max"],"prices":[{"input":0.2,"cachedRead":0.02,"output":1.2,"cacheWrite":0.25,"cacheWriteLong":0.5,"steps":[{"above":272000,"input":0.4,"cachedRead":0.04,"output":1.8,"cacheWrite":0.5,"cacheWriteLong":1}]}]}
+      ],
+      "makersFrom": {"on":"2026-12-27","sources":["https://developers.openai.com/api/docs/guides/image-generation","https://developers.openai.com/api/docs/pricing"]},
+      "makers": [
+        {"id":"gpt-image-2.6-flare","name":"GPT Image 2.6 Flare","does":["make"],"outputTokens":1449,"price":{"input":8,"output":30,"words":{"input":5}}},
+        {"id":"gpt-image-2.6-sunburst","name":"GPT Image 2.6 Sunburst","does":["change"],"outputTokens":1449,"price":{"input":8,"output":30,"words":{"input":5}}}
       ]
     },
     {
       "wire": "google",
       "hosts": ["generativelanguage.googleapis.com"],
+      "id": "google",
+      "name": "Google",
+      "plans": ["antigravity"],
+      "extraUseAsk": "Buying AI credits is off in my Google account, and none are left in it that I bought, so this plan never costs more than its price",
+      "families": [
+        {"word":"flash","strength":"small","goodFor":"Quick questions"},
+        {"word":"hydrogen","strength":"middle","goodFor":"Everyday work"},
+        {"word":"helium","strength":"middle","goodFor":"Everyday work"},
+        {"word":"neon","strength":"strong","goodFor":"Hard work"},
+        {"word":"carbon","strength":"strong","goodFor":"Hard work"},
+        {"word":"pro","strength":"strong","goodFor":"Hard work"}
+      ],
       "unbilled": {
         "source": "https://aistudio.google.com/docs/billing",
         "statuses": [400, 599],
@@ -68,7 +106,22 @@
         {"id":"gemini-3.1-pro-preview","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":2,"cachedRead":0.2,"output":12,"steps":[{"above":200000,"input":4,"cachedRead":0.4,"output":18}]}]},
         {"id":"gemini-3.1-flash-lite","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.25,"cachedRead":0.025,"output":1.5}]},
         {"id":"gemini-3-flash-preview","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.5,"cachedRead":0.05,"output":3}]}
+      ],
+      "makersFrom": {"on":"2026-12-27","sources":["https://aistudio.google.com/docs/image-generation","https://aistudio.google.com/docs/pricing"]},
+      "makers": [
+        {"id":"gemini-nano-banana-3","name":"Nano Banana 3","does":["make","change"],"outputTokens":1120,"price":{"input":1.5,"output":30,"words":{"output":7.5}}}
       ]
+    },
+    {
+      "wire": "openai_compatible",
+      "hosts": ["api.ambient.xyz"],
+      "id": "ambient",
+      "name": "Ambient",
+      "address": "https://api.ambient.xyz/v1",
+      "families": [],
+      "limitsFrom": {"on":"2026-12-25","sources":["https://docs.ambient.xyz/api"]},
+      "pricesFrom": {"on":"2026-12-25","sources":["https://docs.ambient.xyz/api"]},
+      "models": []
     }
   ]
 }

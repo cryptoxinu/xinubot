@@ -1,14 +1,18 @@
 import type { Receipt } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError, errorFields } from '../errors.ts';
-import { RefusedNow, StricterAnswer } from '../policy/types.ts';
+import { readGroups } from '../policy/mandates/groups.ts';
+import { isOver } from '../policy/mandates/rows.ts';
+import { readAccess } from '../policy/store-access.ts';
+import { RefusedNow, type StoreAccess, StricterAnswer } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { failPart, faultAt } from './fault.ts';
 import { freeze, insert, payloadOf } from './freeze.ts';
 import { putNotice } from './health.ts';
+import { GRACE_MS, PARK_MS } from './lease.ts';
 import { askAgain, duplicateDecision } from './reask.ts';
-import { byOwner, sentByEngine, specOf } from './registry.ts';
+import { goesByItself, sentByEngine, specOf } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { epochOf, findRun, isBlanked, isPaused, readAction } from './rows.ts';
 import {
@@ -20,7 +24,10 @@ import {
   type Frozen,
   LeaseLost,
   type NewAction,
+  NotNow,
   type Refusal,
+  isUnseen,
+  unknownBy,
 } from './types.ts';
 
 /** A part of the dispatch transaction that could not be written. Nothing went out. */
@@ -33,6 +40,14 @@ class PartFailed extends Error {
 }
 /** The owner's undo time runs, or somebody has taken it away. */
 class NotDue extends Error {}
+/** What the owner has set does not let it go any more. */
+class NoLonger extends Error {
+  readonly by: XinuError;
+  constructor(by: XinuError) {
+    super(by.message);
+    this.by = by;
+  }
+}
 class OverBudget extends Error {
   readonly refusal: Refusal;
   constructor(refusal: Refusal) {
@@ -62,6 +77,8 @@ export class StoredEffects implements Effects {
   readonly #engines = new Map<string, Promise<unknown>>();
   /** From the commit of a dispatch to that of its receipt. */
   readonly #out = new Set<Promise<Action>>();
+  /** What cuts off each call that is on its way. */
+  readonly #calls = new Set<AbortController>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -131,8 +148,11 @@ export class StoredEffects implements Effects {
   waitForEngines(): Promise<unknown> {
     return Promise.allSettled(this.#engines.values());
   }
-  /** At a stop: until no call is out and every receipt is written. */
+  /** At a stop: until no call is out and every receipt is written. What is on its way has as long as in a pause. */
   async waitForAll(): Promise<void> {
+    this.#e.wakes.set('cut', this.#e.clock.now() + GRACE_MS, () => {
+      for (const abort of this.#calls) abort.abort();
+    });
     while (this.#out.size > 0) await Promise.allSettled(this.#out);
   }
 
@@ -151,18 +171,23 @@ export class StoredEffects implements Effects {
     let payload: Uint8Array;
     try {
       payload = await payloadOf(e, a);
-      if (spec.precheck !== undefined)
-        await withDeadline(e.clock, spec.timeoutMs, spec.precheck(a), () => late('the check before it'));
+      await this.#precheck(a, spec);
     } catch (error) {
+      if (error instanceof NotNow) throw error;
       this.#leave(id, holder, (t) => e.states.supersede(t, id, errorFields(error).error));
       throw error;
     }
+    // Last, so that as little as possible can change between this and the write (R-269).
+    const [fresh] = await Promise.all([
+      readAccess(e, { ...a.facts, tool: a.tool, operation: a.operation, target: a.target }),
+      readGroups(e, { ...a.facts, target: a.target }, { isAnew: true }),
+    ]);
     FAULT: await faultAt('before_dispatch_commit');
     let reservation: string | null;
     try {
-      reservation = e.store.tx((t) => this.#allow(t, id, holder, spec));
+      reservation = e.store.tx((t) => this.#allow(t, id, holder, spec, fresh));
     } catch (error) {
-      return this.#notCommitted(a, payload, holder, error);
+      return this.#notCommitted(a, spec, payload, holder, error);
     }
     const out = this.#send(a, holder, spec, fn, payload, reservation);
     this.#out.add(out);
@@ -187,19 +212,20 @@ export class StoredEffects implements Effects {
 
   /**
    * The one check of who may send this now, for the port, the context of a run and the engine itself (rule 8). What the
-   * owner approved on a card is the engine's to send, and only when its undo time is over: a run never sends it, neither
-   * inside that time nor while it is held for "Send now".
+   * owner approved on a card or ordered in their open app is the engine's to send. Whoever sends it, its undo time is
+   * over by then, and while it is held for "Send now" nobody does.
    */
   #mayDispatch(t: Pick<Tx, 'prepare'>, a: Action, holder: Holder, spec: EffectSpec): void {
     this.#e.fence.check(t, a, holder);
     if (spec.by !== 'engine') return;
-    if ('run' in holder && !byOwner(a)) return;
-    const due = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();
-    if ('run' in holder || !due) throw new NotDue();
+    const isOver = a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now();
+    // What a rule or a grant allowed is the run's, and waits only when it was to.
+    if ('run' in holder && !goesByItself(a) && (a.undoUntil === undefined || isOver)) return;
+    if ('run' in holder || !isOver) throw new NotDue();
   }
 
   /** The dispatch transaction, in the order of rule 10. Any throw takes all of it back. Answers the reservation. */
-  #allow(t: Tx, id: string, holder: Holder, spec: EffectSpec): string | null {
+  #allow(t: Tx, id: string, holder: Holder, spec: EffectSpec, fresh?: StoreAccess): string | null {
     const e = this.#e;
     FAULT: failPart('pause');
     if (e.barrier || isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
@@ -210,8 +236,13 @@ export class StoredEffects implements Effects {
       throw new XinuError('conflict', `an action that is ${a.state} is not dispatched`, { state: a.state });
     if (a.expiresAt <= e.clock.now()) throw new XinuError('approval_expired', 'the approval has expired');
     if (a.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'the data was restored since');
+    try {
+      spec.still?.(t, a);
+    } catch (error) {
+      throw error instanceof XinuError ? new NoLonger(error) : error;
+    }
     FAULT: failPart('gate');
-    e.gate.verifyAndConsume(t, id);
+    e.gate.verifyAndConsume(t, id, fresh);
     FAULT: failPart('reserve');
     const reservation = this.#reserve(t, a, spec);
     try {
@@ -249,15 +280,50 @@ export class StoredEffects implements Effects {
     return answer.id;
   }
 
+  async #precheck(a: Action, spec: EffectSpec): Promise<void> {
+    if (spec.precheck === undefined) return;
+    await withDeadline(this.#e.clock, spec.timeoutMs, spec.precheck(a), () => late('the check before it'));
+  }
+
+  /**
+   * What made the policy stricter since the check can also be what the content itself says, such as who sees a calendar.
+   * Then the same content is no card any more: the action ends as superseded, and is made anew from what is so now.
+   */
+  async #saysWhatWas(a: Action, spec: EffectSpec): Promise<XinuError | null> {
+    try {
+      await this.#precheck(a, spec);
+    } catch (error) {
+      if (error instanceof XinuError && error.code === 'superseded') return error;
+      // Whatever else it is, the owner is asked, and it is checked again before anything goes out.
+      this.#e.log.error('engine.precheck', error, { action: a.id });
+    }
+    return null;
+  }
+
   /** Records why nothing went out (rule 13). Always throws. */
-  async #notCommitted(a: Action, payload: Uint8Array, holder: Holder, error: unknown): Promise<never> {
+  async #notCommitted(
+    ...[a, spec, payload, holder, error]: [Action, EffectSpec, Uint8Array, Holder, unknown]
+  ): Promise<never> {
     const e = this.#e;
     if (error instanceof LeaseLost) throw error;
     if (error instanceof NotDue) throw notDue();
-    if (error instanceof StricterAnswer)
+    if (error instanceof NoLonger) {
+      this.#leave(a.id, holder, (t) => e.states.supersede(t, a.id, error.by.code));
+      throw error.by;
+    }
+    if (error instanceof StricterAnswer) {
+      const old = await this.#saysWhatWas(a, spec);
+      if (old !== null) {
+        this.#leave(a.id, holder, (t) => {
+          error.trace?.note(t, a.id);
+          e.states.supersede(t, a.id, old.code);
+        });
+        throw old;
+      }
       return askAgain(e, a, payload, holder, {
         ...{ decision: error.decision, trace: error.trace, reason: 'stricter' },
       });
+    }
     const code = error instanceof XinuError ? error.code : null;
     if (code === 'duplicate_unresolved') {
       const known = error instanceof RefusedNow ? error : null;
@@ -337,7 +403,12 @@ export class StoredEffects implements Effects {
     const e = this.#e;
     const abort = new AbortController();
     const stopped = 'run' in holder ? e.workers.signal(a.runId) : undefined;
-    const pass = (): void => abort.abort();
+    const cut = `cut:${a.id}`;
+    // What is on its way may still end: a request cut off at once would leave nobody knowing what it did (rules 17, 18).
+    const pass = (): void =>
+      e.wakes.set(cut, e.clock.now() + (e.workers.isParked(a.runId) ? PARK_MS : GRACE_MS), () =>
+        abort.abort(),
+      );
     FAULT: await faultAt('before_effect_call');
     // From here to the call without a pause. A stop that came after the commit still keeps the call from happening.
     if (e.barrier || (stopped === undefined ? 'run' in holder : stopped.aborted))
@@ -345,19 +416,27 @@ export class StoredEffects implements Effects {
     const dispatched = this.#stillOut(a.id);
     if (dispatched === null) return { notApplied: 'stopped_before_call' };
     stopped?.addEventListener('abort', pass, { once: true });
+    this.#calls.add(abort);
     let result: Result;
     try {
       const work = (async () => fn(a.id, abort.signal, dispatched, payload))();
       result = { receipt: await withDeadline(e.clock, spec.timeoutMs, work, () => late('the effect')) };
     } catch (error) {
       abort.abort();
-      if (error instanceof EffectNotApplied) result = { notApplied: 'not_applied' };
-      else {
+      if (error instanceof EffectNotApplied) {
+        const reason =
+          a.facts.own?.signedText === true && error.cause instanceof XinuError
+            ? error.cause.code
+            : 'not_applied';
+        result = { notApplied: reason };
+      } else {
         e.log.error('engine.effect', error, { action: a.id });
-        result = { unknown: errorFields(error).error };
+        result = { unknown: unknownBy(error) };
       }
     } finally {
       stopped?.removeEventListener('abort', pass);
+      this.#calls.delete(abort);
+      e.wakes.clear(cut);
     }
     FAULT: await faultAt('after_effect_call');
     return result;
@@ -366,8 +445,10 @@ export class StoredEffects implements Effects {
   /** The row just before the call; null when somebody has given it up meanwhile, and the owner may have been told so. */
   #stillOut(id: string): Action | null {
     try {
-      const a = this.#e.store.readTx((r) => readAction(r, id));
-      return a.state === 'dispatched' ? a : null;
+      return this.#e.store.readTx((r) => {
+        const a = readAction(r, id);
+        return a.state === 'dispatched' && !isOver(r, a, this.#e.clock.now()) ? a : null;
+      });
     } catch (error) {
       this.#e.log.error('engine.effect', error, { action: id });
       return null;
@@ -404,7 +485,8 @@ export class StoredEffects implements Effects {
       e.log.info('engine.late_result', { action: id, state: a.state });
       return a;
     }
-    if ('receipt' in result) e.states.confirm(t, id, result.receipt, null);
+    if ('receipt' in result && isUnseen(result.receipt)) e.states.unconfirm(t, id, 'unseen', null);
+    else if ('receipt' in result) e.states.confirm(t, id, result.receipt, null);
     else if ('notApplied' in result) e.states.fail(t, id, result.notApplied, null);
     else e.states.unconfirm(t, id, result.unknown, null);
     this.noteReceipt(t, id);

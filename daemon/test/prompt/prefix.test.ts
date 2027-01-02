@@ -7,7 +7,6 @@ import {
   PART_FIGURES,
   PREFIX_CAP,
   type PrefixTexts,
-  VENDOR_CAP,
   assemble,
   prefixSha,
 } from '../../src/prompt/assemble.ts';
@@ -38,6 +37,7 @@ const search = toolSearch({
   tools: { all: () => [], sources: () => [] } as never,
   log: () => assert.fail(),
   mayUse: () => true,
+  isOn: () => true,
 });
 const own = [search, toolCall];
 const total = (p: Prefix): number => PREFIX_PARTS.reduce((n, k) => n + p.tokens[k], 0);
@@ -111,47 +111,12 @@ test('prefix.limits: the 17 core tools and two pins fit; a 20th tool and a third
   );
 });
 
-/** Fills the memory until the prefix takes exactly so many tokens. */
-function filled(tools: Tool[], tokens: number): ReturnType<typeof assemble> {
-  const build = (bytes: number): ReturnType<typeof assemble> =>
-    assemble({ tools: { core: tools, pinned: [] }, texts: texts({ memory: 'm'.repeat(bytes) }) });
-  const empty = total(build(1).prefix);
-  const near = Math.floor((tokens - empty) * 3.5);
-  for (let bytes = near - 8; bytes < near + 12; bytes++) {
-    const at = bytes === near - 8 ? 0 : bytes;
-    if (at > 0 && textFits(build, at, tokens)) return build(at);
-  }
-  return assert.fail(`no text fills ${tokens} tokens`);
-}
-const textFits = (build: (n: number) => ReturnType<typeof assemble>, n: number, tokens: number): boolean => {
-  try {
-    return total(build(n).prefix) === tokens;
-  } catch (e) {
-    if (e instanceof XinuError && e.message.includes(`takes ${tokens} tokens`)) throw e;
-    return false;
-  }
-};
-
-test('prefix.limits: 7,000 tokens pass and 7,001 fail; with a vendor tool 11,500 and 11,501', () => {
-  const computer = fakeTool('computer', { look: {}, act: {} });
-  const vendor = fakeTool(
-    'computer',
-    { look: {}, act: {} },
-    { vendorTool: { provider: 'anthropic', type: 'computer_1' } },
-  );
-  for (const [tools, cap] of [
-    [own, PREFIX_CAP],
-    [[...own, computer], PREFIX_CAP],
-    [[...own, vendor], VENDOR_CAP],
-  ] as const) {
-    const { prefix, over } = filled([...tools], cap);
-    assert.equal(total(prefix), cap);
-    assert.deepEqual(over, ['memory'], 'a part over its figure is named');
-    assert.match(
-      fault(() => filled([...tools], cap + 1)),
-      new RegExp(`takes ${cap + 1} tokens and may take ${cap}; too large: memory \\d+ of 550`),
-    );
-  }
+test('prefix.long: no text of the owner is too long for a run, none is shortened, and the part is named', () => {
+  const memory = Array.from({ length: 400 }, (_, i) => `- Правило ${i}: никогда не пиши соседям.`).join('\n');
+  const { prefix, over } = assemble({ tools: { core: own, pinned: [] }, texts: texts({ memory }) });
+  assert.ok(total(prefix) > PREFIX_CAP);
+  assert.ok(prefix.system.some((s) => s.text.includes(memory)));
+  assert.deepEqual(over, ['memory'], 'a part over its figure is named');
 });
 
 test('prefix.limits: nothing that changes is in the prefix, and every system text holds something', () => {

@@ -60,6 +60,20 @@ func way() async throws -> (any Way, IrohWay?, String, bindMs: Double) {
 
 let start = Date()
 let (w, iroh, name, bindMs) = try await way()
+if mode == "pipe" {
+  // For a client that knows nothing of iroh: each connection to this port is one stream to the host.
+  let port = try await listenLocally { caller in
+    Task {
+      do {
+        let stream = try await w.open()
+        await joinStreams(caller, stream)
+      } catch { out(["failed": String("\(error)".prefix(200))]) }
+      caller.abort()
+    }
+  }
+  out(["port": Int(port)])
+  while true { try await Task.sleep(for: .seconds(3600)) }
+}
 let http = Http(w, host: name)
 switch mode {
 case "once":
@@ -127,7 +141,7 @@ case "watch":
       ws.close()
     } catch { out(["at": ms(start), "stream": "lost", "why": String("\(error)".prefix(120))]); try? await Task.sleep(for: .milliseconds(200)) }
   }
-default: print("host | id | once | bench | idle | watch"); exit(2)
+default: print("host | id | pipe | once | bench | idle | watch"); exit(2)
 }
 if let iroh { try? await iroh.endpoint.close() }
 exit(0)

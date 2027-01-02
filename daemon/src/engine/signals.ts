@@ -1,10 +1,14 @@
+import type { CardRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
+import { goOn, takeUp } from './again.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
+import { answerHold, openNext, raiseTapped, reworded } from './go-on.ts';
+import { goesByItself } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
-import { pushInput } from './run-states.ts';
-import type { EngineSignals, ReviewEnd } from './types.ts';
+import { pushInput, storedInputs, writeInputs } from './run-states.ts';
+import { type EngineSignals, type GivenBack, PROVIDER, type ReviewEnd, type TakenUp } from './types.ts';
 import { sendNow } from './undo.ts';
 
 /** What other lanes tell the engine. What must not be lost is a row; the call only wakes the engine to read it. */
@@ -20,8 +24,8 @@ export class Signals implements EngineSignals {
     this.#e.queue.pulse();
   }
 
-  sendNow(actionId: string): void {
-    sendNow(this.#e, actionId);
+  sendNow(t: Tx, actionId: string): void {
+    sendNow(this.#e, t, actionId);
   }
 
   reviewEnded(t: Tx, end: ReviewEnd): void {
@@ -42,13 +46,43 @@ export class Signals implements EngineSignals {
       this.#e.states.supersede(t, a.id, 'superseded');
   }
 
+  accountPaused(t: Tx, account: string): void {
+    for (const a of actionsWhere(t, "account = ? AND state = 'approved' AND undo_until IS NOT NULL", [
+      account,
+    ]))
+      // One that a bot sends by itself is an ordinary draft again, and nobody has to say "Send now".
+      if (!goesByItself(a)) this.#e.states.supersede(t, a.id, 'paused');
+      else this.#e.states.hold(t, a.id);
+  }
+
+  replaced(t: Tx, actionId: string): void {
+    this.#e.states.supersede(t, actionId, 'newer');
+  }
+
   limitChanged(): void {
     this.#e.queue.pulse();
   }
 
-  handedBack(t: Tx, runId: string): void {
-    pushInput(t, findRun(t, runId), { kind: 'handed_back' });
+  modelsBack(t: Tx): void {
+    const sql = `UPDATE runs SET wait_until = ?1
+      WHERE state = 'needs_owner' AND needs = 'limit' AND wait_ref = ?2 AND ifnull(wait_until, ?1 + 1) > ?1`;
+    t.prepare(sql).run([this.#e.clock.now(), PROVIDER]);
     openOf(t).afterCommit.push(() => this.#e.queue.pulse());
+  }
+
+  handedBack(t: Tx, runId: string, back?: GivenBack): void {
+    pushInput(t, findRun(t, runId), { kind: 'handed_back', ...(back === undefined ? {} : { back }) });
+    openOf(t).afterCommit.push(() => this.#e.queue.pulse());
+  }
+
+  takenOver(t: Tx, runId: string): void {
+    const inputs = storedInputs(t, runId);
+    if (!inputs.some((i) => i.kind === 'handed_back')) return;
+    writeInputs(
+      t,
+      runId,
+      inputs.map((i) => (i.kind === 'handed_back' ? { ...i, past: true } : i)),
+    );
   }
 
   nextLeg(t: Tx, runId: string): number {
@@ -56,7 +90,26 @@ export class Signals implements EngineSignals {
     const run = readRun(t, runId);
     const goesOn = ['running', 'needs_owner'].includes(run.state) && cancelledBy(run) === null;
     if (!goesOn || run.leg === undefined) throw new XinuError('conflict', 'this run has no next leg');
-    t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([run.leg + 1, runId]);
-    return run.leg + 1;
+    return openNext(this.#e, t, run);
+  }
+
+  answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void {
+    answerHold(this.#e, t, card, action, by);
+  }
+
+  raiseTapped(t: Tx, card: CardRecord): void {
+    raiseTapped(t, card);
+  }
+
+  reworded(t: Tx, messageId: string): void {
+    reworded(this.#e, t, messageId);
+  }
+
+  takeUp(t: Tx, runId: string): TakenUp {
+    return takeUp(this.#e, t, runId);
+  }
+
+  goOn(t: Tx, runId: string): TakenUp {
+    return goOn(this.#e, t, runId);
   }
 }

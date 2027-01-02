@@ -1,3 +1,4 @@
+import Backup
 import DaemonHost
 import Foundation
 import HelperCore
@@ -25,6 +26,11 @@ final class MemoryStorage: StateStorage {
   func save(_ new: Data) throws { data.withLock { $0 = new } }
 }
 
+struct NoPlace: PlaceMemory {
+  func load() -> BackupPlace? { nil }
+  func save(_ place: BackupPlace?) {}
+}
+
 struct NoCommands: CommandRunner {
   func run(_ path: String, _ arguments: [String]) async -> CommandResult? { nil }
 }
@@ -45,6 +51,6 @@ struct FakeCode: CodeChecking {
 let testConfig = HostConfig([
   "XinuTeam": "TEAM", "CFBundleIdentifier": "test.host", "XinuDaemonId": "test.daemon",
   "XinuClientId": "test.client", "XinuAgentLabel": "test.host.agent",
-  "XinuOfferService": "test.offer",
+  "XinuOfferService": "test.offer", "XinuPlaceId": "test.place",
   "CFBundleShortVersionString": "1.0",
 ])!

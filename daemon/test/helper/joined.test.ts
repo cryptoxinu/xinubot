@@ -24,7 +24,9 @@ void test('joined.mac: a pairing, a no on the phone and a revocation go by the s
   const [first] = asked('system.local_auth').map((p) => p['purpose'] as JsonObject);
   assert.deepEqual([first?.['pairingId'], first?.['deviceId']], [begun.pairingId, phone.id]);
 
-  // The phone says no: the Mac hears it by the name of that attempt.
+  // The phone says no before the owner has answered at the Mac, which hears it by the name of that attempt.
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  mac.ownerThinks = answered;
   const next = await mac.call('daemon.pairing_begin', {});
   const other = clients.device('phone');
   const claimed = await other.raw('POST', '/pair/complete', other.claim(next.qr), { unsigned: true });
@@ -33,6 +35,7 @@ void test('joined.mac: a pairing, a no on the phone and a revocation go by the s
   await other.raw('POST', '/pair/complete', no, { unsigned: true });
   await until(() => asked('system.pairing_cancel').length === 1, 'the end at the Mac');
   assert.deepEqual(asked('system.pairing_cancel'), [{ pairingId: next.pairingId }]);
+  answer();
 
   // A revocation that waited at the Mac: done once, done again, and an answer for one that nobody knows.
   assert.deepEqual(await mac.call('daemon.device_revoke', { deviceId: phone.id }), { ok: true });

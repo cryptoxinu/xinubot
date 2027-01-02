@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
+import { busyRef } from '../../src/connections/registry.ts';
+import { toldTo } from '../../src/policy/disclosure.ts';
+import { registerFacts, registerSubjectRule } from '../../src/policy/index.ts';
+import { joinLabels } from '../../src/policy/labels.ts';
 import type { Sink } from '../../src/policy/types.ts';
-import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
+import { type Call, mail, mcp, open, post, read, send, subjectOfSend } from '../fakes/fixture-tools.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, table, write } from '../support/policy-table.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -90,6 +95,60 @@ test('disclosure.table', async (t) => {
     assert.equal((await judge(reads, BOTH)).answer, 'ask');
   });
 
+  await t.test('"Always" on a read lets the bot tell that server things, and nothing else', async (t) => {
+    const p = await policyStart(t);
+    const thread = p.thread();
+    p.labels.threads.set(thread, { labels: BOTH, sources: [] });
+    const reads = (tool: string) => ({ ...mcp(p.server, { note: 'x' }, { effect: 'read' }), tool });
+    const w = await p.atWork({ thread });
+    const { action } = await p.propose(w.ctx, reads('mcp:tickets:find'));
+    const { body } = p.card(action?.id ?? '');
+    assert.match(
+      body.disclosure ?? '',
+      /"Always" means: let primary send what it has read to "the ticket server"\.$/,
+    );
+    assert.deepEqual([body.covers, body.grant?.tool, body.grant?.operation], [[], 'mcp:tickets', 'disclose']);
+    const [term] = body.selection?.terms ?? [];
+    assert.deepEqual(
+      [term?.grant.tool, term?.grant.operation, term?.switches],
+      ['mcp:tickets', 'disclose', []],
+    );
+    // The chat has read what others wrote, so no term but this one may tell, and only of this server (R-156, R-539).
+    const add = { tool: 'mcp:other', operation: 'disclose', subject: { kind: 'account', account: p.server } };
+    const draft = { bot: 'primary', space: 'work', add: [add] } as MandateDraft;
+    const edit = (more: Partial<MandateDraft>): Promise<MandateOffer> =>
+      p.route('POST /mandates/pending', { body: { clientOpId: 'op-0001', draft: { ...draft, ...more } } });
+    const pendingId = body.selection?.pendingId ?? '';
+    const isRefused = { code: 'invalid_argument', message: /telling something private/ };
+    await assert.rejects(edit({ pendingId }), isRefused);
+    const mine = { ...add, tool: 'mcp:tickets' } as NonNullable<MandateDraft['add']>[number];
+    await assert.rejects(edit({ pendingId, add: [{ ...mine, coversDisclosure: true }] }), isRefused);
+    assert.throws(
+      () =>
+        p.tx((tx) =>
+          p.port('mandates').stage(tx, { ...draft, everyday: true, add: [mine] }, { labels: BOTH }),
+        ),
+      isRefused,
+      'nor this one, where it is not the question of a card',
+    );
+    // Nobody counts what a server is told, so it has no number that would promise it.
+    const number = { code: 'invalid_argument', message: /has no number/ };
+    await assert.rejects(edit({ pendingId, add: [{ ...mine, perDay: 7 }] }), number);
+    // Nor may a device sign one with it, for the bot alone or for this run.
+    for (const grant of [{ maxUses: 1 }, { perDay: 1 }])
+      for (const choice of ['always', 'task'] as const)
+        assert.throws(
+          () => p.decide(action?.id ?? '', choice, { grant }),
+          { code: 'approval_mismatch', message: /what a server may be told/ },
+          `${choice} ${JSON.stringify(grant)}`,
+        );
+    p.decide(action?.id ?? '', 'always');
+    // Another tool of the same server that only reads is not asked for again. One that acts is.
+    const again = await p.propose(w.ctx, reads('mcp:tickets:list'));
+    assert.equal(again.decision.answer, 'allow');
+    assert.equal((await p.propose(w.ctx, mcp(p.server))).decision.answer, 'ask');
+  });
+
   await t.test('the card names what goes where', async (t) => {
     const p = await policyStart(t);
     const thread = p.thread();
@@ -122,7 +181,7 @@ test('reply_grant.elsewhere', async (t) => {
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
   }
   // Private content of which nobody said where it came from is nobody's own, also beside some that is known.
-  const unnamed: Labels[] = [from(), { ...BOTH, privateSources: [] }];
+  const unnamed: Labels[] = [from(), joinLabels(from('slack:C1'), from())];
   for (const labels of unnamed) {
     const d = await judge(call, labels);
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']]);
@@ -134,6 +193,76 @@ test('reply_grant.elsewhere', async (t) => {
   for (const source of elsewhere) assert.equal((await judge(call, from('slack:C1', source))).answer, 'allow');
   p.known(p.slack, 'C3');
   assert.equal((await judge({ ...call, ...send(post(p.slack, 'C3')) }, from('mail:box'))).answer, 'ask');
+});
+
+test('reply_grant.free_busy: ordinary grants do not disclose the calendar, even free times', async (t) => {
+  const { p, judge } = await table(t, {
+    wire() {
+      registerFacts('draft_message', 'send', []);
+      registerSubjectRule('draft_message', 'send', 'slack', subjectOfSend);
+    },
+  });
+  const call: Call = {
+    ...send(post(p.slack), 'Tuesday suits me', { tool: 'draft_message' }),
+    destination: 'slack:C1',
+  };
+  const { subject, tool, operation } = call;
+  assert.ok(subject !== null);
+  p.grant({ tool, operation, subject, coversTainted: true });
+  const from = (...privateSources: string[]): Labels => ({ ...BOTH, privateSources });
+  const [own, busy] = ['acc_calendar', busyRef('acc_calendar')];
+  assert.equal((await judge(call, from('slack:C1'))).answer, 'allow');
+  assert.equal((await judge(call, from('slack:C1', busy))).answer, 'ask');
+  for (const source of [own, `${own}/team`]) {
+    const d = await judge(call, from('slack:C1', busy, source));
+    assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
+  }
+  // Another act is no answer to anybody.
+  const other: Call = { ...call, tool: 'fixture_send' };
+  p.grant({ tool: 'fixture_send', operation, subject, coversTainted: true });
+  assert.equal((await judge(other, from('slack:C1', busy))).answer, 'ask');
+});
+
+test('own_voice.policy: the voice of a drafted message is no excuse for any other act', async (t) => {
+  const { p, judge } = await table(t);
+  const call: Call = { ...send(post(p.slack)), destination: 'slack:C1' };
+  const { subject, tool, operation } = call;
+  assert.ok(subject !== null);
+  p.grant({ tool, operation, subject });
+  const from = (...privateSources: string[]): Labels => ({ ...PRIVATE, privateSources });
+  assert.equal((await judge(call, from('slack:C1'))).answer, 'allow');
+  const d = await judge(call, from('slack:C1', 'voice:work-partner'), {}, { ownVoice: 'work-partner' });
+  assert.deepEqual([d.answer, d.covers], ['ask', ['disclosure']]);
+});
+
+test('told_before.policy: what the owner told exactly these people is known to them, and to nobody else', async (t) => {
+  const { p, judge } = await table(t);
+  const [sam, kim] = ['sam@known.example', 'kim@known.example'];
+  const replyTo = { threadId: 't-1', messageId: 'm-1' };
+  const call: Call = {
+    ...send(mail(p.mail, { to: [sam], cc: [kim], replyTo })),
+    destination: `${p.mail}/t-1`,
+    threadPeople: [sam, kim],
+    repliedTo: [sam, kim],
+  };
+  const { subject, tool, operation } = call;
+  assert.ok(subject !== null);
+  p.grant({ tool, operation, subject, coversTainted: true });
+  const from = (...privateSources: string[]): Labels => ({ ...BOTH, privateSources });
+  // Whichever line they stand in, and however the address is written.
+  assert.equal(
+    (await judge(call, from(`${p.mail}/t-1`, toldTo(p.mail, ['KIM@Known.example', sam])))).answer,
+    'allow',
+  );
+  for (const [what, source] of [
+    ['one of them had it', toldTo(p.mail, [sam])],
+    ['one more had it', toldTo(p.mail, [sam, kim, 'lee@known.example'])],
+    ['from another account', toldTo(p.slack, [sam, kim])],
+    ['of the account', p.mail],
+  ] as const) {
+    const d = await judge(call, from(`${p.mail}/t-1`, source));
+    assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], what);
+  }
 });
 
 /** Everything that the Work comms bot does before lunch, and how often it asks. */
@@ -180,6 +309,9 @@ test('morning.zero_prompts', async (t) => {
   ];
   for (const [name, o, prompts] of variants)
     await t.test(name, async (t) => {
-      assert.equal(await morning(await policyStart(t), o), prompts);
+      const asked = await morning(await policyStart(t), o);
+      // Each variant asks as often as it should, or `morning.prompts` counts what is too many.
+      sayMetric(t, 'morning.prompts', Math.abs(asked - prompts));
+      assert.equal(asked, prompts);
     });
 });

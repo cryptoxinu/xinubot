@@ -2,6 +2,7 @@ import { constants, existsSync, lstatSync, readdirSync, realpathSync } from 'nod
 import { join } from 'node:path';
 import { type SkillSpaces, spacesOfSkillText } from '../bots/skill-front.ts';
 import { XinuError } from '../errors.ts';
+import { isPlugIn } from '../mcp/pinned-copy.ts';
 import { openReal } from '../tools/paths/open.ts';
 import { SKILL_FILE, requireSize } from './folder.ts';
 import { listed } from './listed.ts';
@@ -164,15 +165,15 @@ export const builtinSkills = (root = BUILT_IN): DiskSkills =>
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** Not what the sources of our own are called, so that no copy can pass for one of them. */
-const TAKEN = ['bot', 'shared', 'builtin'];
+export const TAKEN: readonly string[] = ['bot', 'shared', 'builtin'];
 /**
  * Skill folders that an import has copied to `<root>/<id>/<digest>/` (L28b). More than one digest of an id can be there
- * during an update; the pinned one counts.
+ * during an update; the pinned one counts. A plug-in is none of them: `sources/installed.ts` lists what it brings.
  */
 export const externalSkills = (root: string): DiskSkills =>
   new DiskSkills('external', () =>
     foldersIn(root)
-      .filter((id) => ID.test(id) && !TAKEN.includes(id))
+      .filter((id) => ID.test(id) && !TAKEN.includes(id) && !isPlugIn(root, id))
       .flatMap((id) =>
         foldersIn(join(root, id))
           .filter((digest) => existsSync(join(root, id, digest, 'SKILL.md')))

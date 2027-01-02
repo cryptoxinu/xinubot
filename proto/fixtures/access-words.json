@@ -1,0 +1,5 @@
+{
+  "noneSends": "In this version full access lets no bot send by itself. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and once it has read something from outside it asks before what you did not order. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. What you set to ask each time, or turned off, stays so.",
+  "onlyReads": "Whatever you sign here, such a bot changes nothing and writes to nobody until you give it another mode. What it looks up still goes to where it looks, such as a search, a website or a tool of an outside service.",
+  "grantSends": "A message that this covers goes out without your Send. A draft that Xinu Bot is unsure of still waits for you, and so does what always needs your signature."
+}

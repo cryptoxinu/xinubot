@@ -38,6 +38,12 @@
       "maxLength": 30,
       "examples": ["apr_01JZ0000000000000000000000"]
     },
+    "MeetingId": {
+      "type": "string",
+      "pattern": "^mtg_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mtg_01K5VZ8Q6M3N4P5R6S7T8V9W0X"]
+    },
     "CardId": {
       "type": "string",
       "pattern": "^crd_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -80,11 +86,24 @@
       "maxLength": 30,
       "examples": ["ent_01JZ0000000000000000000000"]
     },
+    "ViewId": {
+      "type": "string",
+      "pattern": "^vw_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["vw_01JZ0000000000000000000000"]
+    },
     "ProposalId": {
       "type": "string",
       "pattern": "^prp_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["prp_01JZ0000000000000000000000"]
+    },
+    "OldMessageId": {
+      "description": "One message of a talk with an earlier assistant (L15b).",
+      "type": "string",
+      "pattern": "^och_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["och_01JZ0000000000000000000000"]
     },
     "TombstoneId": {
       "type": "string",
@@ -103,6 +122,30 @@
       "pattern": "^tsk_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["tsk_01JZ0000000000000000000000"]
+    },
+    "TaskRunId": {
+      "type": "string",
+      "pattern": "^trn_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["trn_01JZ0000000000000000000000"]
+    },
+    "OfferId": {
+      "type": "string",
+      "pattern": "^ofr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["ofr_01JZ0000000000000000000000"]
+    },
+    "ErrandId": {
+      "type": "string",
+      "pattern": "^ern_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["ern_01JZ0000000000000000000000"]
+    },
+    "WishId": {
+      "type": "string",
+      "pattern": "^wsh_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["wsh_01JZ0000000000000000000000"]
     },
     "RecordId": {
       "type": "string",
@@ -128,6 +171,13 @@
       "maxLength": 30,
       "examples": ["wkl_01JZ0000000000000000000000"]
     },
+    "ComputerId": {
+      "description": "A bot's computer: its source and its space.",
+      "type": "string",
+      "pattern": "^cmp_[a-z0-9][a-z0-9_-]{0,95}$",
+      "maxLength": 100,
+      "examples": ["cmp_browser_personal"]
+    },
     "LeaseId": {
       "type": "string",
       "pattern": "^lse_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -139,6 +189,12 @@
       "pattern": "^grt_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["grt_01JZ0000000000000000000000"]
+    },
+    "MandateId": {
+      "type": "string",
+      "pattern": "^mnd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mnd_01JZ0000000000000000000000"]
     },
     "AccountId": {
       "type": "string",
@@ -152,12 +208,259 @@
       "maxLength": 30,
       "examples": ["fld_01JZ0000000000000000000000"]
     },
+    "DocFileId": {
+      "type": "string",
+      "pattern": "^dfl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dfl_01JZ0000000000000000000000"]
+    },
+    "PictureId": {
+      "type": "string",
+      "pattern": "^pic_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["pic_01JZ0000000000000000000000"]
+    },
+    "MadePictureId": {
+      "type": "string",
+      "pattern": "^mpc_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["mpc_01JZ0000000000000000000000"]
+    },
+    "ExportId": {
+      "type": "string",
+      "pattern": "^exp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["exp_01JZ0000000000000000000000"]
+    },
+    "AgeRecipient": {
+      "description": "A lock of the kind X25519 of the format age: the public half of a key. It opens nothing.",
+      "type": "string",
+      "pattern": "^age1[02-9ac-hj-np-z]{58}$",
+      "maxLength": 62,
+      "examples": ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"]
+    },
+    "ExportLocks": {
+      "description": "What an export of the owner is sealed for (R-532): key belongs to the key that the device has made for this one, recovery follows from the recovery key and is missing only where there is none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key"],
+      "properties": {
+        "key": { "$ref": "#/$defs/AgeRecipient" },
+        "recovery": { "$ref": "#/$defs/AgeRecipient" }
+      }
+    },
+    "LeftOut": {
+      "description": "What an export says that it does not hold, by its kind. n: how many, where that can be counted. Never a name or a word of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what"],
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "vault_values",
+            "other_spaces",
+            "not_known_of_which",
+            "private_chats",
+            "forgotten",
+            "lost_files",
+            "sign_ins",
+            "permissions",
+            "log",
+            "working_copies"
+          ]
+        },
+        "n": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ExportState": {
+      "description": "An export of the owner. at: when it was asked for. done: of a hundred. size and sha256: of the sealed file, once it is ready. why: for stopped and failed. short: with disk_full, how many bytes are missing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "at", "state", "leftOut"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ExportId" },
+        "space": { "$ref": "#/$defs/Slug" },
+        "at": { "$ref": "#/$defs/Millis" },
+        "state": {
+          "type": "string",
+          "enum": ["waiting", "making", "ready", "saved", "stopped", "failed"]
+        },
+        "done": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/Sha256" },
+        "why": {
+          "type": "string",
+          "enum": ["disk_full", "purged", "expired", "owner", "damaged", "restored", "error"]
+        },
+        "short": { "type": "integer", "minimum": 0 },
+        "leftOut": { "type": "array", "items": { "$ref": "#/$defs/LeftOut" }, "maxItems": 16 }
+      }
+    },
+    "DocEditId": {
+      "type": "string",
+      "pattern": "^dce_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dce_01JZ0000000000000000000000"]
+    },
+    "FileJobId": {
+      "type": "string",
+      "pattern": "^fjb_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fjb_01JZ0000000000000000000000"]
+    },
+    "DeskProjectId": {
+      "type": "string",
+      "pattern": "^dpr_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dpr_01JZ0000000000000000000000"]
+    },
+    "DeskJobId": {
+      "type": "string",
+      "pattern": "^djb_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["djb_01JZ0000000000000000000000"]
+    },
+    "DocId": {
+      "type": "string",
+      "pattern": "^doc_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["doc_01JZ0000000000000000000000"]
+    },
+    "PageArea": {
+      "description": "A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "top", "right", "bottom"],
+      "properties": {
+        "left": { "type": "number", "minimum": 0, "maximum": 1 },
+        "top": { "type": "number", "minimum": 0, "maximum": 1 },
+        "right": { "type": "number", "minimum": 0, "maximum": 1 },
+        "bottom": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "FindId": {
+      "type": "string",
+      "pattern": "^fpk_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fpk_01JZ0000000000000000000000"]
+    },
+    "NoticedId": {
+      "type": "string",
+      "pattern": "^fnd_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["fnd_01JZ0000000000000000000000"]
+    },
+    "NoticedKind": {
+      "description": "What the bot notices by itself (R-432).",
+      "type": "string",
+      "enum": [
+        "promise",
+        "waits_for_you",
+        "no_answer",
+        "bill",
+        "renewal",
+        "delivery",
+        "birthday",
+        "expiry",
+        "conflict",
+        "meeting",
+        "change",
+        "repeat",
+        "prepare",
+        "travel"
+      ]
+    },
+    "NoticedAct": {
+      "description": "What one tap on it does. draft opens a draft that the owner sends or not; remind makes a reminder; hold keeps two hours free; done ends it. None of them sends, pays or deletes.",
+      "type": "string",
+      "enum": ["draft", "remind", "hold", "done"]
+    },
+    "NoticedChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["act", "label"],
+      "properties": {
+        "line": { "type": "integer", "minimum": 1, "maximum": 127 },
+        "act": { "$ref": "#/$defs/NoticedAct" },
+        "label": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "NoticedSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "label"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["mail", "event", "reminder"] },
+        "label": { "type": "string", "maxLength": 200 },
+        "accountId": { "$ref": "#/$defs/AccountId" },
+        "threadId": {
+          "description": "Of the mail, as its service names it.",
+          "type": "string",
+          "maxLength": 500
+        },
+        "messageId": { "type": "string", "maxLength": 500 },
+        "url": {
+          "description": "Where its service shows it in a browser, for open_source. Https alone.",
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "NoticedPrepared": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["reminder", "draft", "hold"] },
+        "text": { "type": "string", "maxLength": 200 },
+        "threadId": { "$ref": "#/$defs/ThreadId" }
+      }
+    },
+    "RoomId": {
+      "type": "string",
+      "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["rm_01JZ0000000000000000000000"]
+    },
+    "HouseLinkId": {
+      "type": "string",
+      "pattern": "^hl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["hl_01JZ0000000000000000000000"]
+    },
+    "PartId": {
+      "type": "string",
+      "pattern": "^prt_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["prt_01JZ0000000000000000000000"]
+    },
+    "HouseGroupId": {
+      "type": "string",
+      "pattern": "^grp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["grp_01JZ0000000000000000000000"]
+    },
+    "ItemId": {
+      "description": "One thing in the vault.",
+      "type": "string",
+      "pattern": "^itm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["itm_01JZ0000000000000000000000"]
+    },
     "Slug": {
       "description": "A bot, space, voice, automation, skill or tracker.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
       "maxLength": 64,
       "examples": ["primary"]
+    },
+    "Base64Url32": {
+      "description": "32 bytes: a secret, or a proof under one.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "maxLength": 43,
+      "examples": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
     },
     "Sha256": {
       "type": "string",
@@ -176,9 +479,14 @@
     "JsonObject": { "description": "A free-form JSON object.", "type": "object", "x-json": true },
     "DeviceKind": { "type": "string", "enum": ["phone", "mac", "cli", "node"] },
     "Origin": { "type": "string", "enum": ["owner", "agent", "untrusted", "imported", "system"] },
+    "PlacePurpose": {
+      "description": "What a question for the place of the phone is for. It sets how the phone rounds: a tenth of a degree for the weather, a hundredth for places.",
+      "type": "string",
+      "enum": ["weather", "places"]
+    },
     "Effect": { "type": "string", "enum": ["read", "internal_write", "external_effect"] },
     "Mode": { "type": "string", "enum": ["read_only", "ask", "run_everything"] },
-    "Channel": { "type": "string", "enum": ["mail", "slack", "text"] },
+    "Channel": { "type": "string", "enum": ["mail", "slack", "text", "x"] },
     "InputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted", "attached"] },
     "Labels": {
       "type": "object",
@@ -188,7 +496,15 @@
         "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
         "private": { "type": "boolean" },
         "untrusted": { "type": "boolean" },
-        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 }
+        "privateSources": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 512 },
+          "maxItems": 1000
+        },
+        "ownFiles": {
+          "description": "Everything `untrusted` in it was read in folders that the owner opened, or came out of commands of the bot without a network (R-535). Missing: something came from outside.",
+          "type": "boolean"
+        }
       }
     },
     "Attachment": {
@@ -209,6 +525,11 @@
         "min": { "type": "integer", "minimum": 0 },
         "max": { "type": "integer", "minimum": 0 }
       }
+    },
+    "NoticeState": {
+      "description": "Whether the person has signed what the one who runs the computer could do (R-247). none: it is their own.",
+      "type": "string",
+      "enum": ["none", "pending", "signed"]
     },
     "ErrorCode": {
       "type": "string",
@@ -254,10 +575,27 @@
         "voice_not_qualified",
         "paused",
         "disk_low",
+        "host_busy",
         "sandbox_unavailable",
         "unsupported",
+        "invalid_file",
+        "too_large",
+        "needs_app",
+        "route_unavailable",
         "client_too_old",
-        "daemon_too_old"
+        "notice_pending",
+        "daemon_too_old",
+        "house_away",
+        "house_no_answer",
+        "house_refused",
+        "house_not_home",
+        "house_too_late",
+        "unreachable",
+        "vault_unavailable",
+        "intake_missed",
+        "needs_device",
+        "owner_in_control",
+        "stale_control"
       ]
     },
     "ErrorBody": {
@@ -269,6 +607,95 @@
         "message": { "type": "string" },
         "retryable": { "type": "boolean" },
         "details": { "$ref": "#/$defs/JsonObject" }
+      }
+    },
+    "HealthKind": {
+      "description": "What may be read of Apple Health (R-642): steps, minutes asleep, resting pulse, minutes of training. One value a day, and nothing else.",
+      "type": "string",
+      "enum": ["steps", "sleep", "pulse", "training"]
+    },
+    "HealthKinds": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/HealthKind" },
+      "maxItems": 4
+    },
+    "HealthState": {
+      "description": "kinds: what the owner's signature allows now; empty while it is off. holds: the host has numbers, also while it is off. first: the first day that is taken: the one after a deletion, or the one from which the owner asked for older days again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "kinds", "holds"],
+      "properties": {
+        "revision": { "type": "integer", "minimum": 0 },
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/HealthKind" }, "maxItems": 4 },
+        "holds": { "type": "boolean" },
+        "first": { "$ref": "#/$defs/OwnDay" }
+      }
+    },
+    "OwnDay": {
+      "description": "A day of the owner's calendar, 2027-01-19.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+      "examples": ["2027-01-19"],
+      "maxLength": 10
+    },
+    "Month": {
+      "description": "A month of UTC, as a platform bills it.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+      "maxLength": 7,
+      "examples": ["2026-12"]
+    },
+    "LinkRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "LinkChoice": {
+      "description": "What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353).",
+      "type": "string",
+      "enum": ["auto", "own", "free"]
+    },
+    "LinkSpend": {
+      "description": "This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["month", "bytes", "limit", "most", "cents", "moreCents"],
+      "properties": {
+        "month": { "$ref": "#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 },
+        "most": { "type": "integer", "minimum": 0 },
+        "cents": { "type": "integer", "minimum": 0 },
+        "moreCents": {
+          "description": "0 when the relay's own limit leaves no more.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LinkView": {
+      "description": "The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["choice", "rev", "relays", "freeOn", "spent"],
+      "properties": {
+        "choice": { "$ref": "#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/LinkRelay" } },
+        "freeOn": { "type": "boolean" },
+        "ownOn": { "type": "boolean" },
+        "ownRefused": { "type": "boolean" },
+        "clockOff": {
+          "description": "With ownRefused: our relay refuses this Mac because its clock is wrong.",
+          "type": "boolean"
+        },
+        "spent": { "type": "boolean" },
+        "spend": { "$ref": "#/$defs/LinkSpend" },
+        "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
       }
     },
     "DateRow": {

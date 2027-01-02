@@ -1,0 +1,21 @@
+# What the owner paid, one row for each receipt.
+about: >-
+  For email, give the exact mail id as source, for a photo its file. Include the printed number of the receipt, invoice or
+  order when there is one: the same shop and number are one purchase, and its row is brought up to date. What was paid is
+  more than zero, and money that came back, as a refund or a credit, is less than zero in a row of its own.
+  Never add up rows yourself: each query has sums made by code, over all rows that fit. Say with a sum what it includes.
+fields:
+  - { name: shop, type: text, also: [seller, from, merchant] }
+  - { name: date, type: date, also: [paid, day] }
+  - { name: total, type: money, also: [amount, sum, price] }
+  - { name: what, type: text, also: [items, description] }
+  - { name: number, type: text, also: [receipt, invoice, order] }
+  - { name: paid_with, type: text }
+key: [shop, date, total, number]
+views:
+  - name: newest
+    columns: [date, shop, what, total]
+    sort: [{ field: date, dir: desc }]
+writers: [primary]
+private: true
+when: [receipts, receipt list, what I spent]

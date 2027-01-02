@@ -1,0 +1,34 @@
+{
+  "//": "Fetched on the owner's order, not shipped by us: OpenAI's own Codex, unmodified, one package for each kind of machine. The exact version and sha512 are the only ones accepted: no latest, no version that a registry reports. How this version is raised, and what is looked at again then: docs/plan/dependencies.md.",
+  "//digests": "The sha256 over the whole laid-down tree (name and content of every file), by platform, made by a real installation of these packages on a runner (tools/check-codex.ts). An installation whose tree differs is refused, at the installation and at each start of the daemon.",
+  "runtime": "codex",
+  "package": "@openai/codex",
+  "version": "0.180.0",
+  "programVersion": "0.180.0",
+  "main": "package.json",
+  "registry": "https://registry.npmjs.org/",
+  "packages": [
+    {
+      "name": "@openai/codex-darwin-arm64",
+      "version": "0.180.0",
+      "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-darwin-arm64.tgz",
+      "integrity": "sha512-19IG8fNGmwNPqdkP9EusfDJKCP1iexr+WqpgUMSBD5fSstK25p4G+g4w43G1Mlu286PI+nFEDWyA1bjVSTxAJA==",
+      "platform": "darwin-arm64"
+    },
+    {
+      "name": "@openai/codex-darwin-x64",
+      "version": "0.180.0",
+      "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-darwin-x64.tgz",
+      "integrity": "sha512-ActayWiZ1sOVQCZkZEMFzRB5eEYi8Baiesav+QLZSkwjH8ZTPMRVVM/9mRkHRXv0LYdsjYrEr8okKSPNiqmHCA==",
+      "platform": "darwin-x64"
+    }
+  ],
+  "programs": {
+    "darwin-arm64": "vendor/aarch64-apple-darwin/bin/codex",
+    "darwin-x64": "vendor/x86_64-apple-darwin/bin/codex"
+  },
+  "digests": {
+    "darwin-arm64": "66426b2b99468f2a975381fa62f015970bb4bce053db6679d0391a44bc81fe4a",
+    "darwin-x64": "828fded958bc70bdbc51d0a7204dada64f491973eb0089595531897fba61493d"
+  }
+}

@@ -32,6 +32,25 @@ in hand and replies are spoken there, so no audio ever leaves it.
   `AVAudioApplication` and `AVSpeechSynthesizer`. Check names, signatures and platforms there before writing code:
   `AVAudioSession` does not exist on macOS.
 
+## What is there already
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| `inputKind: spoken` is in the protocol, and the daemon reads a spoken block as the owner's own typed words | `proto/schema/common.json`, `daemon/src/runtime/input.ts` | Rule 10 is right as it stands, and this lane changes nothing in the daemon |
+| The stop words are one list in the daemon, and the engine decides what stops | `daemon/src/engine/stop-words.ts`, `XinuProtocol/StopWords.swift` | Rule 37 is right as it stands. The app's copy is generated from that list already, and `pnpm codegen:check` keeps the two equal |
+| The redactor finds a secret in any text of the owner, and the vault takes it out of a message before it is stored | `daemon/src/redact/`, `daemon/src/vault/intake.ts` | Rule 13 needs no code of its own on the host: a spoken secret arrives as text and is taken as a typed one is |
+| The shared packages are built; there is no package for speech and no Mac target yet | `apps/shared/Packages/`, `apps/mac-client/` | `XinuSpeech` is new with this lane. The Mac's part waits for L35a |
+| The composer, its unsent text and its revision are built in the first app | `XinuFeatures`, `XinuStore` | Rules 9 and 38 use them and add no store |
+
+The brief is right as it stands in rules 1 to 38. Rule 39 is new: the settings had a page and no sentence.
+
+## What only the owner can give
+| What | When | Without it |
+|---|---|---|
+| His own voice on a real iPhone and a real Mac, for the local rows of the gate | Gate | The lane is checked on simulators with recorded speech, and the gate says what was not heard |
+| Nothing else. No account, no key, and no choice before the first press: the one question of rule 39 is asked when it matters | | |
+
 ## In scope
 - Push-to-talk in the thread composer: hold to talk, or tap to start and tap to stop. A voice memo is the same thing.
 - On-device transcription with live partial text, and download of the speech model for a language.
@@ -46,7 +65,7 @@ in hand and replies are spoken there, so no audio ever leaves it.
 |---|---|
 | Composer, outbox, card drawing, signing; the capture matcher; the redactor | L09a; L12; L01 |
 | Quick capture and the share extension | L25c |
-| Hands-free conversation, a wake word, listening in the background or by a global shortcut; a spoken voice for each bot | not built; only the seams below |
+| Hands-free conversation and a spoken voice for each bot; notes of a meeting; a wake word on the Mac | built later on the seams below: CHANGES 1927, 1930 and 1931 |
 | The Mac's windows, menus, key table and quick panel | L35a, L35b. They show the button and the command registered here |
 | Speech-to-speech models, provider speech services, any audio upload | not built; audio stays on the device |
 | Calls, CallKit, Push to Talk framework, CarPlay, Watch | not planned |
@@ -60,15 +79,15 @@ quotes into the same block, those spans are `ranges` of kind `pasted` or `quoted
 |---|---|
 | New turn, or words added while a run is active | `POST /threads/{id}/messages` with `clientOpId`, one text block and, when the text came from the composer, its `composerRev`, through L09a's outbox; the daemon adds it to an active run |
 | Text in review | `PUT /state/{key}`, key `unsent:<threadId>`, with the `rev` it began from, by L09a's composer |
-| Reply text to speak | `message.delta`, `message.block`, `message.created`, from the local store |
+| Reply text to speak | `message.created` from the local store, of the run that the answer to the spoken message named (`runId`); never `message.delta` |
 | Stop | A spoken stop word goes as the message above and the daemon cancels the run. The Stop button calls `POST /runs/{id}/cancel`. Ending speech playback calls neither |
 
 ```swift
 protocol SpeechInput: Sendable {
   func availability(for locale: Locale) async -> SpeechAvailability
   func installAssets(for locale: Locale) -> AsyncThrowingStream<Double, Error>   // progress 0...1
-  func start(locale: Locale) async throws -> AsyncThrowingStream<TranscriptUpdate, Error>
-  func finish() async throws -> String        // final text; releases the microphone
+  func start(locale: Locale, for wish: TalkWish) async throws -> AsyncThrowingStream<TranscriptUpdate, Error>  // opens nothing for a wish that is over
+  func finish() async throws -> String        // final text; releases the microphone; throws when some words never became final
   func cancel() async                         // discards; releases the microphone
 }
 enum SpeechAvailability: Sendable, Equatable {
@@ -84,12 +103,14 @@ enum TalkState: Sendable, Equatable {
   case idle, preparing, listening, finishing, review(String), speaking(messageId: String), failed(TalkFailure)
 }
 enum TalkFailure: String, Sendable {
-  case microphoneDenied, modelMissing, languageUnsupported, interrupted, noSpeech, tooLong, audioUnavailable
+  case microphoneDenied, modelMissing, languageUnsupported, interrupted, noSpeech, tooLong, audioUnavailable, unfinished
 }
-protocol TurnSink: Sendable {                             // L09a's composer path
-  func review(text: String, threadId: String) async throws          // adds to the unsent text; keeps both on a conflict
-  func submit(text: String, threadId: String) async throws          // one message; the composer's rev if it holds text
-  func stop(text: String, threadId: String) async throws }          // rule 37; throws at once without a live link
+@MainActor protocol TurnSink: AnyObject {                 // one talk
+  var isUntouched: Bool { get }                           // the field was empty at the start and nothing came into it since
+  func keep(_ words: String)                              // certain words, in a place of their own on this device
+  func write(_ words: String)                             // the turn is over: behind what is in the field
+  func send(_ words: String) async -> Bool                // exactly these words, as one message
+  func stop(_ word: String) async throws }                // rule 37; throws at once without a live link
 @MainActor protocol TalkSession: AnyObject {
   var state: TalkState { get }
   func press(); func release(); func cancel()
@@ -102,8 +123,10 @@ built once in each app target, so the package holds no platform check (L35 "Inte
 ```swift
 protocol AudioSessionController: Sendable {             // iOS: the audio session. macOS: the input and output devices
   func beginListening() async throws -> AudioInputFormat;  func endListening() async
-  var privateRoute: Bool { get }                        // false whenever the system cannot tell
-  var events: AsyncStream<AudioEvent> { get } }         // interrupted, routeChanged, inputChanged, inputLost
+  var way: SoundWay { get }                             // headphones, unsure(device) or open; what cannot be told is open
+  var route: String { get }                             // another one after each change of the device or its socket
+  var isAway: Bool { get }                              // locked, behind another app, asleep
+  var events: AsyncStream<AudioEvent> { get } }         // interrupted, away, routeChanged, inputChanged, inputLost
 ```
 
 **Seams for a later hands-free mode.** This lane builds the seams and nothing behind them.
@@ -131,9 +154,9 @@ protocol AudioSessionController: Sendable {             // iOS: the audio sessio
 |---|---|
 | 1 | The microphone permission is requested on the first press, after one sentence that says why. If it is denied, the button opens an explanation with a link to Settings, and typing still works. |
 | 2 | Availability is checked before recording. A missing model shows its size when known and asks before downloading. The app never sends audio elsewhere because a model is missing. |
-| 3 | Pressing gives a visible "Listening" state, and on the iPhone a haptic tick, within 300 ms when the model is installed. Speech spoken before that state appears is not promised to be heard. |
+| 3 | Pressing gives a visible "Listening" state, and on the iPhone a haptic tick, within 300 ms when the model is installed. It shows only while the microphone is open; until then the line says "One moment", and a second press takes the wish back. After each wait on the way to the microphone the wish, the talk and the app in front are looked at again. Speech spoken before that state appears is not promised to be heard. |
 | 4 | A press under 300 ms switches to tap mode: listening goes on until the next tap. The same control works in both modes with VoiceOver through a start and stop action. On a Mac the command "Start or Stop Talking" works as a tap; it has a menu item and, with L35b, its keys. |
-| 5 | Partial text appears as it arrives. Tentative text is drawn in `textSecondary`; only the final text can be sent. |
+| 5 | Partial text appears as it arrives, in the line over the field. Only a final result decides anything: when the recognition fails or takes longer than 4 seconds, the certain words go into the field with one sentence, and nothing is stopped, set or sent. |
 | 6 | A turn ends on release, on the second tap, after 60 seconds without speech, or at 5 minutes. At the limits the text so far is kept and the owner is told. |
 | 7 | An empty transcript sends nothing and shows "I did not hear anything". |
 | 8 | Sliding away or tapping Cancel discards the words and the audio. |
@@ -141,7 +164,7 @@ protocol AudioSessionController: Sendable {             // iOS: the audio sessio
 ### Sending
 | # | Rule |
 |---|---|
-| 9 | By default the final text is added to the composer, where the owner can edit it and tap Send. With `sendOnRelease` on it is sent when the final text is ready, and "Undo" is offered for 3 seconds before it leaves the device; if the composer already holds text, the words are added to it and nothing is sent. Text in review is the thread's unsent text of L09a: it is saved on the device at once and reaches the other device by R-096. Tentative text is never saved or synced. |
+| 9 | By default the final text is added to the composer, where the owner can edit it and tap Send. With `sendOnRelease` on it is sent when the final text is ready, and "Undo" is offered for 3 seconds before it leaves the device. Until then the words lie in a place of their own on this device, sealed like unsent text, and no other device sees them. What is sent is exactly the words of the turn. If the composer holds anything, or anything is typed, attached or comes from another device before they go, the words are added to it and nothing is sent. Return while listening ends the listening first. Text in review is the thread's unsent text of L09a: it is saved on the device at once and reaches the other device by R-096. Tentative text is never saved or synced. |
 | 10 | The text goes through the same function as typed text, with one new `clientOpId`. The block differs from a typed one only in `inputKind`. The daemon treats `spoken` like `typed`: owner origin, no taint, same run path. |
 | 11 | "Remember that", "from now on", "always" and "never" in a transcript reach L12's matcher like typed words. Pasted and quoted ranges in the same message stay excluded. |
 | 12 | Speech never approves anything. "Yes", "approve" or "send it" is a chat message. Approvals still need the card and Face ID or Touch ID. No approval, policy, limit, resume or purge control can be started by voice. Stopping by voice only takes away. |
@@ -150,27 +173,27 @@ protocol AudioSessionController: Sendable {             // iOS: the audio sessio
 ### Speaking
 | # | Rule |
 |---|---|
-| 14 | A reply is read aloud only on the device where the owner started that turn by speaking, when the setting allows it and the app is open and unlocked there. A background run is never read aloud, and the other device stays silent. |
-| 15 | Text is spoken by completed sentence as blocks arrive. A `message.block` that replaces earlier `message.delta` text never causes a sentence to be spoken twice. |
-| 16 | Markdown is turned into plain speech: headings and list items as sentences, links by their text, code as "code is on screen", tables as "a table with N rows is on screen". |
+| 14 | A reply is read aloud only on the device where the owner started that turn by speaking, when the setting allows it and the app is open and unlocked there. A background run is never read aloud, and the other device stays silent. Of a talk only the run that came of the spoken message is read. Without a field to be seen nobody listens and nothing is read. |
+| 15 | Text is spoken by sentence, and only out of a finished block that the daemon has stored, after its look for secrets. Each block of a message is read once. The running text is never read. |
+| 16 | Markdown is turned into plain speech: headings and list items as sentences, links by their text. Numbers of four or more digits, codes, code, tables, quoted text and addresses are never read, in any language. Each kind is named once in a reply: "There is a code in the text", "There is a table in the text". |
 | 17 | Cards are announced by kind and never read: "There is a draft to check", "An approval is waiting", "There is a digest", "Permissions need renewing", "There is a question", followed by the question's prompt only. A kind without its own sentence is "There is something to check". Recipients, message bodies, codes and amounts stay silent. |
-| 18 | "Headphones only" means a private route such as wired or wireless headphones. If that route goes away while speaking, speech stops at once and does not move to the loudspeaker. Where `privateRoute` cannot be told, the route counts as a loudspeaker. |
-| 19 | Pressing the button, tapping the message or "Stop speaking" ends speech within 200 ms. The run goes on. |
+| 18 | "Headphones only" means sound that only the owner hears. Headphones by wire count at once. Over Bluetooth or USB a loudspeaker says of itself what headphones say, so there an answer is read only after the owner has once said of this very device that they wear it; until then the text is shown, and one line asks. Any change of the route or of its data source while speaking stops the speech first; then it is asked who hears it there. A route that cannot be told counts as a loudspeaker. |
+| 19 | Pressing the button, tapping the message, "Stop speaking" or the setting "never" ends speech within 200 ms. The run goes on. |
 | 20 | If a system voice for the locale is missing, the reply stays on screen and one line says so. |
 
 ### Interruptions and failures
 | # | Case | Required result |
 |---|---|---|
 | 21 | The phone locks or the app leaves the foreground while listening | Recording stops at once. The final or stable text is saved as the thread's unsent text before the store closes. Nothing is sent, even with `sendOnRelease` on |
-| 22 | The phone locks while speaking | Speech stops and does not start again by itself |
+| 22 | The phone locks, the app leaves the foreground or protected data goes away while speaking | Speech stops at once and nothing of it is read later |
 | 23 | The button or intent is used on a locked phone | The phone asks to unlock first. The microphone does not start on the Lock Screen |
 | 24 | A call is in progress | The button is disabled with "Not available during a call" |
 | 25 | A call or alarm begins while listening | As case 21, but the text stays in the composer |
 | 26 | Another app takes the audio session | Stop, keep the text, show `interrupted` |
 | 27 | No connection to the host | Listening works. The message waits in the outbox and shows "Waiting to send" |
-| 28 | The connection drops after sending | The outbox resends with the same `clientOpId`; one message results. The reply is read aloud only if it arrives within 60 seconds and the app is still open on that thread |
+| 28 | The connection drops after sending | The outbox resends with the same `clientOpId`; one message results. The reply is read aloud only if the connection was gone for at most 60 seconds by the clock, whether or not anything changed meanwhile, and the app is still open on that thread. A message that waited longer than that to be sent is answered in silence |
 | 29 | The host is paused | The text is kept and the thread shows the paused state. Nothing is spoken as if it had worked |
-| 30 | The app crashes while listening | At most the words since the last stable update are lost. No audio file is left behind |
+| 30 | The app crashes while listening | At most the words since the last stable update are lost. The others stand in the field when the talk is opened again, and are not sent. No audio file is left behind |
 | 31 | The speech model is removed by the system | Back to rule 2 |
 | 32 | The microphone changes in mid-turn | Go on if the framework allows; otherwise treat as case 26 |
 
@@ -194,10 +217,33 @@ On a Mac a call in another app changes nothing unless the input device is lost, 
     daemon decides what stops. "Stop at the bakery" is an ordinary message, and so is a stop word with no active run.
     While the run waits on a question, "stop" and "cancel" still stop it, and a softer word of the list is the answer.
     Without a live link it is not queued: the thread says "Not stopped: no connection" and the word is dropped.
-38. **The composer's revision** (R-112). Dictated words are an edit of the unsent text and name the `rev` that was shown
-    when the words were added. On `conflict` the app fetches the newer text and adds the words after it, so neither is
-    lost. Send names the `composerRev` it was made from; only that revision is cleared, and words added on the other
+38. **The composer's revision** (R-112). When a turn is over its words are an edit of the unsent text, behind whatever
+    stands there by then, and name the `rev` that was shown when they were added. On a conflict both texts stay and the
+    owner is offered the other one, as with typed text (L09a), so neither is lost. Send names the `composerRev` it was made from; only that revision is cleared, and words added on the other
     device meanwhile stay. A message sent by `sendOnRelease` from an empty composer names none.
+39. **The settings are asked once and said, not looked for.** Under the reply to his first spoken turn on a device
+    one line asks once: "Read answers aloud when you speak to me?" with "With headphones", "Always" and "No".
+    After that a whole message, spoken or typed, that equals an entry of `shared/grammar/talk.<language>.json`
+    ("read your answers aloud", "stop reading aloud", "only with headphones", "send when I let go", "ask me
+    before sending", "speak slower", "speak faster") sets that setting on this device, answers with one line and
+    "Undo", and is not sent to a bot. A sentence that holds more than the entry is an ordinary message. These
+    change only how this device listens and speaks; none approves, sends or loosens anything, so rule 12 stands.
+    `speechLocale` is never asked: it is the device's language, and when his last three typed messages in the
+    thread were in another language that the device can transcribe, the button offers that language once in one
+    line. The settings are also one sentence with pills under "Talking" (DESIGN.md section 9), not a list of
+    switches.
+
+### Live talk (R-679)
+40. `LiveTalk` is beside `Talk` and uses the same `SpeechInput`, `SpeechOutput`, `AudioSessionController` and `TurnSink`.
+    Only one of the two has the microphone. The button of rules 1 to 13 works as before while no live talk is on.
+41. A sentence of the owner is over after 700 ms without a word, or after 2 seconds while it is loud around them. Its last
+    words are made certain first, for at most 4 seconds.
+42. `SoundRoom` listens and speaks with one engine, so that the system takes the voice of the bot out of what is heard.
+    Speech is made into memory and never into a file.
+43. After 4 seconds without an answer it says "One moment.", and after 45 seconds that it goes on also when the talk is
+    closed. Three minutes in which nobody speaks end it.
+44. `LiveTalk.firstWord` is the time from the last word of the owner to the first one of the answer. It has the pause of
+    rule 41 in it.
 
 ## Files
 | Path | Holds |
@@ -228,13 +274,15 @@ real name, number or address.
 | `InterruptionTests` | unit | cases 21, 22, 25, 26 and 32, and on a Mac sleep, a closed lid, a lost input device and the app no longer active: text kept, nothing sent, microphone released |
 | `TwoDeviceTalkTests` | integration | two clients on the scripted server: a reply to a turn spoken on one is not read aloud on the other; text in review on one arrives as unsent text on the other and neither text is lost; tentative text is never put |
 | `OfflineSpokenTests` | integration | cases 27 and 28: one message after reconnect |
-| `NoAudioLeavesTests` | integration | with a recording transport, no request holds audio data or an audio type during a full spoken turn |
+| `NoAudioLeavesTests` | integration | with a recording transport, a whole spoken turn asks for nothing and fills no field that the same turn typed does not, and its message is the one of `proto/fixtures/spoken-message.json`, which `daemon.spoken` gives to the real daemon |
 | `NoAudioOnDiskTests` | integration | containers hold no new audio file after normal, cancelled and crashed turns |
-| `BannedApiTests` | unit | a source scan finds no server-capable speech request, audio file writer or background audio mode in either app, and no audio import outside the three folders of "Files" |
-| `SentenceStreamTests` | unit | sentences are spoken once each when deltas are replaced by blocks |
+| `BannedApiTests` | unit | a source scan finds no server-capable speech request, audio file writer or background audio mode in either app, no audio import outside the three folders of "Files", and in those no network, file, log or settings call |
+| `SentenceStreamTests`, `ReplyReaderTests` | unit | what is never read, in several languages; each stored block once; only the run of the spoken message; 60 seconds by the clock |
 | `CardSilenceTests` | unit | for each of the 14 card kinds the spoken line has none of the card's canary values |
-| `RouteChangeTests` | unit | unplugging headphones stops speech and never uses the loudspeaker; an unknown route counts as a loudspeaker |
+| `RouteChangeTests` | unit | any change of the route or its data source stops speech first and never uses the loudspeaker; an unknown route counts as a loudspeaker; over Bluetooth nothing is read before the owner has said that they wear this device |
 | `PermissionTests` | integration | denied microphone, missing model, unsupported language: typing works and the reason is shown |
+| `SaidSettingsTests`, `AskedOnceTests` | unit, UI | Rule 39: each entry of the table as a whole message sets its setting, shows "Undo" and sends nothing; the same words inside a longer sentence are sent as a message; the question appears once on a device and never again after any answer; a thread in another language offers that language once |
+| `daemon.spoken` | whole daemon | The daemon as `modules.ts` starts it, with the client package as the caller and the fake provider: one sentence sent as `spoken` and as `typed` gives the same request to the provider and a run of the owner that is attended; "stop" as a whole spoken message cancels the running run and "stop at the bakery" does not; a spoken "approve" beside an open approval card decides nothing; a spoken card number is in no stored message and in no request |
 | `TalkAccessibilityTests` | integration | start, stop, cancel and send work with VoiceOver, Voice Control and the largest text, and on a Mac with the keyboard alone |
 
 ## Gate
@@ -274,6 +322,6 @@ real name, number or address.
 | Transcriber preset | the one that reports partial results with punctuation |
 | System voice | the best installed voice for the locale; the owner can pick another installed one |
 | Audio session while listening | record, other audio paused, resumed after the turn; on a Mac other audio is left alone |
-| A private route on a Mac | Bluetooth or wired headphones, as the system reports the output device; anything else is a loudspeaker |
+| A private route on a Mac | headphones by wire, as the system reports the output device; a Bluetooth device after the owner has said that they wear it; anything else is a loudspeaker |
 | A second press while text is in review | adds to the text, with a space, under rule 38 |
 | How the app has the list of stop words | generated into `XinuProtocol` from L03's one list, so app and daemon cannot differ |

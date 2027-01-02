@@ -1,0 +1,51 @@
+{
+  "example": 9,
+  "name": "Before and after",
+  "wish": "Show me the hallway before and after.",
+  "bot": "fixit",
+  "now": "2027-03-14T17:20",
+  "pictures": {
+    "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c": "The hallway in March last year",
+    "9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d": "The hallway last Sunday"
+  },
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000011",
+    "rev": 1,
+    "title": "The hallway",
+    "aside": "2 photos",
+    "asOf": 1805044800000,
+    "lead": "pair",
+    "blocks": [
+      {
+        "type": "media",
+        "id": "pair",
+        "kind": "before_after",
+        "pictures": [
+          {
+            "blob": "9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+            "caption": "Before",
+            "alt": "A dark hallway with cracks in the wall"
+          },
+          {
+            "blob": "9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d9d",
+            "caption": "After",
+            "alt": "The same hallway, painted, with a shelf and a plant"
+          }
+        ]
+      },
+      { "type": "columns", "id": "sums", "blocks": ["paint", "time"] },
+      { "type": "stat", "id": "paint", "label": "Paint and shelf", "value": 184, "unit": "EUR" },
+      { "type": "stat", "id": "time", "label": "Your time", "value": 2, "unit": "weekends" }
+    ],
+    "actions": [
+      {
+        "id": "others",
+        "label": "Other rooms",
+        "role": "quiet",
+        "does": { "ask": "Show me the other rooms we did." }
+      },
+      { "id": "open", "label": "Full size", "role": "soft", "does": { "local": { "op": "open" } } }
+    ]
+  }
+}

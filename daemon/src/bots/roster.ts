@@ -6,7 +6,8 @@ import type { BotList } from '../gateway/ports.ts';
 import { FIRST_BOT, primaryOf } from '../policy/settings.ts';
 import { type BotFile, readBot } from './bot-file.ts';
 import type { HomeRepo, HomeView } from './home-repo.ts';
-import { lookOf } from './look.ts';
+import { type SaidLook, lookOf } from './look.ts';
+import { savedPicture, smallOf } from './picture-refs.ts';
 import { type Rights, rightsOf } from './rights.ts';
 
 export interface Bot {
@@ -15,6 +16,8 @@ export interface Bot {
   file: BotFile | null;
   rights: Rights;
   state: BotRecord['state'];
+  /** Its picture for the small places. */
+  small: string | null;
 }
 
 /** Until the first commit is there, as the policy has it. */
@@ -58,9 +61,15 @@ export class Roster implements BotList {
     const file = this.#files(this.#home().view(r)).get(slug);
     if (file === undefined) return null;
     const rights = rightsOf(r, slug);
-    const state =
-      file === null || rights.spaces.length === 0 ? 'invalid' : file.archived ? 'archived' : 'active';
-    return { slug, file, rights, state };
+    if (file === null) return { slug, file, rights, state: 'invalid', small: null };
+    // One that was put away says so also when nothing that was signed for it counts any more.
+    const state = file.archived ? 'archived' : rights.spaces.length === 0 ? 'invalid' : 'active';
+    // Undo may restore only the text. Ownership can change without changing the cached commit.
+    const { picture, ...look }: SaidLook = file.look ?? {};
+    if (picture === undefined) return { slug, file, rights, state, small: null };
+    if (savedPicture(r, slug) !== picture)
+      return { slug, file: { ...file, look }, rights, state, small: null };
+    return { slug, file, rights, state, small: smallOf(r, picture) };
   }
   /** The primary one first, the others by name. */
   all(r: Reader): Bot[] {
@@ -79,11 +88,13 @@ export class Roster implements BotList {
    */
   look(r: Reader, slug: string): BotLook {
     const bot = this.find(r, slug);
-    if (bot !== null) return lookOf(slug, bot.file?.look);
+    if (bot !== null) return lookOf(slug, bot.file?.look, bot.small);
     const home = this.#home();
     const last = home.lastChange(r, filePath(slug));
     const text = last === null ? null : (home.sides(r, last.changeId).before?.read(filePath(slug)) ?? null);
-    return { ...lookOf(slug, (text === null ? null : fileOf(text))?.look), gone: true };
+    // Its last shape and colour stay with the thread. Removal released the picture.
+    const { shape, colour } = lookOf(slug, (text === null ? null : fileOf(text))?.look);
+    return { shape, colour, gone: true };
   }
 
   /** The bot, when something new may begin with it in this space. */
@@ -113,10 +124,10 @@ function fileOf(text: string): BotFile | null {
   }
 }
 
-export function recordOf({ slug, file, rights, state }: Bot): BotRecord {
+export function recordOf({ slug, file, rights, state, small }: Bot): BotRecord {
   const { spaces, primary } = rights;
   return {
     ...{ slug, name: file?.name ?? slug, state, primary, spaces },
-    look: lookOf(slug, file?.look),
+    look: lookOf(slug, file?.look, small),
   };
 }

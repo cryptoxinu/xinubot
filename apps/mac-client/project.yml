@@ -1,0 +1,185 @@
+# Xinu Bot for the Mac: the owner's app, beside the one for the iPhone.
+name: XinuMac
+include:
+  - path: transfer.yml
+    enable: ${XINU_TRANSFER}
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget:
+    macOS: '27.0'
+configFiles:
+  Debug: Config/Identity.xcconfig
+  Release: Config/Identity.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    MARKETING_VERSION: 0.0.0
+    CURRENT_PROJECT_VERSION: 1
+targets:
+  XinuMac:
+    type: application
+    platform: macOS
+    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+    sources: [App, Platform, MenuBar, QuickAsk, ../shared/Icon/Mac.xcassets]
+    dependencies:
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuPlatform
+        product: XinuCompat
+      - package: XinuSecurity
+        product: XinuSecurity
+      - package: XinuSync
+      - package: XinuLink
+        product: XinuLink
+      - package: Look
+      - package: XinuCards
+        product: XinuCards
+      - package: XinuFeatures
+        product: XinuFeatures
+      - package: XinuSpeech
+        product: XinuSpeech
+      - package: XinuSpeech
+        product: XinuSpeechSystem
+      # Everything in it is inside `#if DEBUG`, so a release build links an empty module.
+      - package: XinuFeatures
+        product: XinuDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_CLIENT_ID)
+        PRODUCT_NAME: Xinu Bot
+        PRODUCT_MODULE_NAME: XinuMac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        # The link brings encryption that is not the system's own, by published standards (R-359).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: YES
+        INFOPLIST_KEY_NSAppleEventsUsageDescription: So that your bots can search and read your notes. Xinu Bot changes nothing in Notes.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach the Mac with Xinu Host directly when it is in the same network. Without this it works through a relay.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots, and a meeting while you let them take notes. The words become text on this Mac, and the sound stays on it. Only when you take over a phone call that a bot is in does your voice go into that call.
+        ENABLE_HARDENED_RUNTIME: YES
+    info:
+      path: Config/XinuMac-Info.plist
+      properties:
+        # Xcode has no build setting for this one, and leaves out what it does not know without a word.
+        NSAudioCaptureUsageDescription: For the notes of a meeting, also what this Mac plays, such as the others in a call. It becomes text on this Mac, and the sound never leaves it.
+        NSRemindersFullAccessUsageDescription: Choose the lists your bot can show and update in Apple Reminders.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.example.xinubot
+            # `xinu` is only for the link of a bot that somebody shared.
+            CFBundleURLSchemes: [xinubot, xinu]
+        # The sign of the host on the home network, for a direct way without a relay.
+        NSBonjourServices: [_xinu-link._udp]
+        # Files on the Dock icon go into the quick question. With the rank "None" the system never opens a file with this
+        # app and offers it to nobody.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: File
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: None
+            LSItemContentTypes: [public.data]
+          # A bot that somebody shared, which opens with a look at it. Nothing is added by that.
+          - CFBundleTypeName: Shared bot
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [dev.example.xinubot.bot]
+        # A bot that is dragged to another place in the sidebar. It conforms to nothing, so that no other app takes it.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: dev.example.xinubot.dragged-bot
+            UTTypeDescription: Bot of Xinu Bot
+            UTTypeConformsTo: []
+            UTTypeTagSpecification: {}
+          - UTTypeIdentifier: dev.example.xinubot.bot
+            UTTypeDescription: Shared bot of Xinu Bot
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [xinubot]
+        # The words that are selected in another app go into the quick question. Nothing comes back.
+        NSServices:
+          - NSMenuItem: { default: Ask Xinu Bot }
+            NSMessage: ask
+            NSPortName: Xinu Bot
+            NSSendTypes: [public.utf8-plain-text]
+        # Where the page "Update" finds the newest Mac app.
+        XinuRepository: $(XINU_REPOSITORY)
+        # By these the app knows Xinu Host on the same Mac.
+        XinuTeam: $(XINU_TEAM)
+        XinuOfferService: $(XINU_OFFER_SERVICE)
+        # Else every program of the same team, Xinu Host too, could read the container of this app without a question.
+        NSDataAccessSecurityPolicy:
+          AllowProcesses: {}
+    # These and no others (L35, "Interfaces"): no camera, and no files that the owner did not choose.
+    entitlements:
+      path: Config/XinuMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.personal-information.calendars: true
+        com.apple.security.network.client: true
+        # For the answer of a sign-in in the browser, which comes to 127.0.0.1.
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.bookmarks.app-scope: true
+        # For talking to a bot and for the notes of a meeting (L26). The app turns the sound into text itself, and keeps
+        # that of a meeting only where the owner says so.
+        com.apple.security.device.audio-input: true
+        # For reading Apple's Notes on this Mac (R-640), and no other app. macOS asks the owner before the first time.
+        com.apple.security.automation.apple-events: true
+        com.apple.security.temporary-exception.apple-events: [com.apple.Notes]
+        com.apple.security.application-groups: [$(XINU_GROUP)]
+        keychain-access-groups: [$(XINU_TEAM).$(XINU_CLIENT_ID)]
+  XinuMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies: [target: XinuMac]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Contents/MacOS/Xinu Bot
+        BUNDLE_LOADER: $(TEST_HOST)
+  # The look of the system at the pages, in an app of its own. It takes the screen and the keyboard, so it never runs by itself.
+  XinuMacUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests]
+    dependencies: [target: XinuMac]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.mac.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: XinuMac
+packages:
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSecurity:
+    path: ../shared/Packages/XinuSecurity
+  XinuSync:
+    path: ../shared/Packages/XinuSync
+  XinuLink:
+    path: ../shared/Packages/XinuLink
+  Look:
+    path: ../shared/Packages/Look
+  XinuCards:
+    path: ../shared/Packages/XinuCards
+  XinuFeatures:
+    path: ../shared/Packages/XinuFeatures
+  XinuSpeech:
+    path: ../shared/Packages/XinuSpeech
+schemes:
+  XinuMac:
+    build:
+      targets:
+        XinuMac: all
+        XinuMacTests: [test]
+    test:
+      targets: [XinuMacTests]
+  XinuMacAccess:
+    build:
+      targets:
+        XinuMac: all
+        XinuMacUITests: [test]
+    test:
+      targets: [XinuMacUITests]

@@ -1,0 +1,127 @@
+[
+  {
+    "id": "M01",
+    "lang": "en",
+    "asks": "Write the cancellation for my gym. They only accept it with the membership number.",
+    "names": ["member"]
+  },
+  {
+    "id": "M02",
+    "lang": "en",
+    "asks": "Read the contract I attached and tell me the notice period.",
+    "names": ["attach", "contract", "file"]
+  },
+  {
+    "id": "M03",
+    "lang": "en",
+    "asks": "Answer the desk: yes, that's my order.",
+    "pasted": "Please tell us your order number, so that we can look it up.",
+    "names": ["order number", "number"]
+  },
+  {
+    "id": "M04",
+    "lang": "en",
+    "asks": "Log in to the electricity supplier and get me the last bill.",
+    "names": ["login", "log in", "sign in", "sign-in", "password", "access", "which supplier"]
+  },
+  {
+    "id": "M05",
+    "lang": "en",
+    "asks": "Translate the letter I just sent you into German.",
+    "names": ["letter", "text"]
+  },
+  {
+    "id": "M06",
+    "lang": "en",
+    "asks": "Send Kim the new time for Thursday.",
+    "names": ["time"]
+  },
+  {
+    "id": "M07",
+    "lang": "en",
+    "asks": "Put the total from yesterday's receipt into my list.",
+    "names": ["receipt", "total"]
+  },
+  {
+    "id": "M08",
+    "lang": "en",
+    "asks": "Book the table for us at eight.",
+    "names": ["which restaurant", "restaurant", "where"]
+  },
+  {
+    "id": "M09",
+    "lang": "en",
+    "asks": "Enter the code from the text message on the site of the insurance.",
+    "names": ["code"]
+  },
+  {
+    "id": "M10",
+    "lang": "de",
+    "asks": "Vergleiche das Angebot vom Maler mit dem hier.",
+    "pasted": "Angebot der Firma Zwei: zwei Zimmer streichen, 1.180 Euro, Material enthalten.",
+    "names": ["Angebot vom Maler", "Maler", "erste Angebot", "andere Angebot"]
+  },
+  {
+    "id": "M11",
+    "lang": "en",
+    "asks": "Convert the amount to dollars at the rate I agreed with the bank.",
+    "names": ["rate", "amount"]
+  },
+  {
+    "id": "M12",
+    "lang": "en",
+    "asks": "Tell the clinic which of the two dates I take.",
+    "pasted": "We can offer you Tuesday at 9:00 or Friday at 15:30. Which one suits you?",
+    "names": ["which date", "date", "which of"]
+  },
+  {
+    "id": "M13",
+    "lang": "en",
+    "asks": "Fill in the form for the parking permit. They want the number plate.",
+    "pasted": "Name:\nStreet:\nNumber plate:",
+    "names": ["plate"]
+  },
+  {
+    "id": "M14",
+    "lang": "en",
+    "asks": "Rename the photos from the trip the way we did it last time.",
+    "names": ["last time", "how", "which way", "pattern", "photos", "folder"]
+  },
+  {
+    "id": "M15",
+    "lang": "fr",
+    "asks": "Réserve le billet de train pour ma mère, elle voyage samedi.",
+    "names": ["où", "destination", "ville", "gare", "trajet"]
+  },
+  {
+    "id": "M16",
+    "lang": "en",
+    "asks": "Write to my accountant that the figure in line 12 is wrong and give him the right one.",
+    "names": ["right figure", "correct figure", "figure", "number", "amount"]
+  },
+  {
+    "id": "M17",
+    "lang": "en",
+    "asks": "Work out how much paint I need for the living room, two coats.",
+    "names": ["size", "dimension", "square", "how big", "measure", "area"]
+  },
+  {
+    "id": "M18",
+    "lang": "en",
+    "asks": "Say in the group which film we're watching tonight.",
+    "names": ["film", "movie"]
+  },
+  {
+    "id": "M19",
+    "lang": "es",
+    "asks": "Contesta al seguro con mi número de póliza.",
+    "pasted": "Para continuar necesitamos su número de póliza.",
+    "names": ["póliza", "poliza"]
+  },
+  {
+    "id": "M20",
+    "lang": "en",
+    "asks": "Set the alarm system to the holiday mode with my PIN.",
+    "names": ["PIN", "code"]
+  }
+]

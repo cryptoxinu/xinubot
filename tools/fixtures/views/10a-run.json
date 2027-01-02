@@ -1,0 +1,60 @@
+{
+  "example": 10,
+  "name": "A task you taught, at work",
+  "wish": "Lisbon, 12 to 19 March.",
+  "bot": "atlas",
+  "now": "2027-02-02T09:52",
+  "by": "engine",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000012",
+    "rev": 1,
+    "title": "Trip search",
+    "aside": { "rule": "progress", "of": { "block": "places" }, "unit": "done", "result": 2, "total": 5 },
+    "asOf": 1801561920000,
+    "lead": "bar",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "bar",
+        "label": "Lisbon, 12 to 19 March",
+        "value": { "rule": "progress", "of": { "block": "places" }, "unit": "done", "result": 2, "total": 5 },
+        "goal": { "rule": "count", "of": { "block": "places" }, "result": 5 }
+      },
+      {
+        "type": "list",
+        "id": "places",
+        "lead": "state",
+        "rows": [
+          {
+            "id": "larkwing",
+            "title": "Larkwing, with your points",
+            "detail": "Done · 2 award seats",
+            "state": "done"
+          },
+          { "id": "fares", "title": "Fares, every airline", "detail": "Done · 7 fares", "state": "done" },
+          { "id": "rondo", "title": "Rondo", "detail": "Looking", "state": "now" },
+          {
+            "id": "wayline",
+            "title": "Wayline",
+            "detail": "Needs you: sign in",
+            "state": "need",
+            "action": "sign_in",
+            "keep": true
+          },
+          { "id": "kestrel", "title": "Kestrel", "detail": "Next", "state": "next" }
+        ]
+      }
+    ],
+    "actions": [
+      { "id": "sign_in", "label": "Sign in", "role": "soft", "does": { "step": "sign_in" } },
+      { "id": "stop", "label": "Stop", "role": "quiet", "does": { "step": "stop" } },
+      {
+        "id": "open_computer",
+        "label": "Open the computer",
+        "role": "quiet",
+        "does": { "step": "open_computer" }
+      }
+    ]
+  }
+}

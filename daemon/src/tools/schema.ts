@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { JSONSchema, ToolSchema } from '../models/types.ts';
 import type { Tool } from './types.ts';
 
@@ -71,6 +72,19 @@ function shapeOf(field: Json, inside = false): string {
     : '';
 }
 
+/** An operation in one line: `create(title, at, note?)`. `shape` says what is inside a field. */
+export function usageOf(
+  operation: string,
+  schema: JSONSchema,
+  shape = (field: Json): string => shapeOf(field, true),
+): string {
+  const required = requiredOf(schema);
+  const fields = Object.entries(childrenOf(schema)).map(
+    ([name, field]) => `${name}${required.includes(name) ? '' : '?'}${shape(field)}`,
+  );
+  return `${operation}(${fields.join(', ')})`;
+}
+
 /**
  * One function for each tool: a required `op`, and the fields of every operation as optional ones. The exact shape is
  * checked in code, as models follow a flat schema better than a choice between several.
@@ -81,14 +95,12 @@ export function modelSchema(tool: Tool): ToolSchema {
   const fields: Record<string, Json[]> = {};
   const uses = ops.map((op) => {
     const schema = tool.operations[op]?.schema ?? {};
-    const required = requiredOf(schema);
-    const names = Object.entries(childrenOf(schema)).map(([name, whole]) => {
+    for (const [name, whole] of Object.entries(childrenOf(schema))) {
       const field = outside ? whole : brief(whole);
       const seen = (fields[name] ??= []);
       if (!seen.some((s) => canonicalJson(s) === canonicalJson(field))) seen.push(field);
-      return `${name}${required.includes(name) ? '' : '?'}${outside ? '' : shapeOf(whole)}`;
-    });
-    return `${op}(${names.join(', ')})`;
+    }
+    return usageOf(op, schema, (whole) => (outside ? '' : shapeOf(whole)));
   });
   const merged = Object.fromEntries(
     Object.entries(fields).map(([name, seen]) => [
@@ -118,7 +130,13 @@ export function modelSchema(tool: Tool): ToolSchema {
   };
 }
 
-const ajv = new Ajv({ strict: false, logger: false, allErrors: true });
+const RULES = { strict: false, logger: false, allErrors: true } as const;
+const ajv = new Ajv(RULES);
+/** For schemas that say so, which are those of servers (L28a). */
+export const DIALECT_2020 = 'https://json-schema.org/draft/2020-12/schema';
+let newer: Ajv2020 | null = null;
+const ajvOf = (schema: JSONSchema): Pick<Ajv, 'compile'> =>
+  schema['$schema'] === DIALECT_2020 ? (newer ??= new Ajv2020(RULES)) : ajv;
 const checks = new WeakMap<JSONSchema, ValidateFunction>();
 
 /** An object that says nothing about other fields takes none: what the owner approves is what the tool gets. */
@@ -141,7 +159,7 @@ export function argsFault(schema: JSONSchema, args: unknown): string | null {
   let check = checks.get(schema);
   if (check === undefined) {
     try {
-      check = ajv.compile(closed(schema));
+      check = ajvOf(schema).compile(closed(schema));
     } catch {
       return 'the schema of this tool cannot be read, so it cannot be called';
     }

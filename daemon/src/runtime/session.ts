@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import type { Labels, ThreadRecord } from '@xinu/proto';
+import type { Labels } from '@xinu/proto';
+import { BEGIN_RUNS } from '../bots/delegation/rights.ts';
+import { isBelow } from '../engine/links.ts';
+import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type { Clock } from '../ports.ts';
+import { automationForbidsTools } from '../policy/settings.ts';
+import type { Clock, Redactor } from '../ports.ts';
 import { type PrefixTexts, assemble } from '../prompt/assemble.ts';
 import type { Prefix, PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { threadRecord } from '../store/thread-record.ts';
 import { unionLabels } from '../store/tx.ts';
 import { jsonBlob, readJson } from '../tools/stored.ts';
+import type { Tool } from '../tools/types.ts';
 import { versioned } from './context.ts';
 import type { Entry } from './history.ts';
 
@@ -22,6 +28,8 @@ export interface Opening {
   words: OwnWords[];
   /** The notes, as the first entry when there are any, and what stays as it was. */
   entries: Entry[];
+  /** The whole of each text that was cut in them. The session has a reference to it. */
+  holds?: string[];
 }
 export interface OwnWords {
   at: number;
@@ -56,6 +64,7 @@ export interface SessionParts {
   store: () => Store;
   blobs: () => BlobStore;
   sources: () => PromptSources;
+  redactor?: () => Redactor;
   harness: string;
 }
 
@@ -89,7 +98,7 @@ export class Sessions {
   }
 
   /** Builds the prefix of a new session from the files as they are now, with the labels that the session begins with. */
-  async build(bot: string, space: string): Promise<BuiltPrefix> {
+  async build(bot: string, space: string, run?: Run): Promise<BuiltPrefix> {
     const { sources, harness, log } = this.#p;
     const s = sources();
     const [owner, identity, memory, indexes] = await Promise.all([
@@ -104,7 +113,15 @@ export class Sessions {
       ...{ memory: memory.memory, spaceIndex: memory.spaceIndex },
       ...{ skills: indexes.skills, connectors: indexes.connectors },
     };
-    const { prefix, over } = assemble({ tools: s.tools(bot), texts });
+    const withoutTools = run !== undefined && this.#p.store().readTx((r) => automationForbidsTools(r, run));
+    const { core, pinned } = s.tools(bot);
+    // Nobody passes on what was given to them, so they are not shown how (the executor refuses it as well).
+    const isGiven = run !== undefined && isBelow(run);
+    const may = ({ name }: Tool): boolean => !isGiven || !BEGIN_RUNS.has(name);
+    const { prefix, over } = assemble({
+      tools: withoutTools ? { core: [], pinned: [] } : { core: core.filter(may), pinned: pinned.filter(may) },
+      texts,
+    });
     if (over.length > 0) log().info('prompt.over', { bot, parts: over.join(), ...prefix.tokens });
     const labels = [owner, identity, memory, indexes].map((x) => x.labels).reduce(unionLabels);
     return { prefix, labels };
@@ -125,7 +142,10 @@ export class Sessions {
     const about = { origin: 'agent', labels: o.labels } as const;
     const prefix = jsonBlob(blobs(), o.prefix, about);
     prefix.put(t);
-    const opening = o.opening === undefined ? null : jsonBlob(blobs(), o.opening, about);
+    // It is made of what a run has in its memory, and a part of that may be in the vault since.
+    const begins =
+      this.#p.redactor?.().withoutWithheld(o.opening, { thread: o.threadId, inMemory: true }) ?? o.opening;
+    const opening = begins === undefined ? null : jsonBlob(blobs(), begins, about);
     opening?.put(t);
     t.prepare(
       `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, compacted_from,
@@ -166,13 +186,5 @@ function threadNo(r: Reader, threadId: string): number {
 export function threadUpdated(t: Tx, threadId: string): void {
   const r = t.prepare('SELECT * FROM threads WHERE id = ?').get([threadId]);
   if (r === undefined) throw new XinuError('not_found', 'no such thread');
-  const thread: ThreadRecord = {
-    ...{ id: String(r['id']), bot: String(r['bot']), space: String(r['space']), title: String(r['title']) },
-    ...{ sessionNo: Number(r['session_no']), labels: JSON.parse(String(r['labels'])) as Labels },
-    createdAt: Number(r['created_at']),
-    ...(r['model_choice'] === 'writing' ? { modelChoice: 'writing' } : {}),
-    ...(typeof r['private_to'] === 'string' ? { privateTo: r['private_to'] } : {}),
-    ...(typeof r['archived_at'] === 'number' ? { archivedAt: r['archived_at'] } : {}),
-  };
-  t.append({ type: 'thread.updated', threadId, payload: { thread } });
+  t.append({ type: 'thread.updated', threadId, payload: { thread: threadRecord(r) } });
 }

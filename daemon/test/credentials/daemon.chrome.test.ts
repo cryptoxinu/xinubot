@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xinu/proto';
+import { dataDir } from '../../src/store/datadir.ts';
+import { VAULT_KEEP } from '../../src/vault/keep.ts';
+import { openSites, testChrome } from '../support/browser-lab.ts';
+import { cardComes, cards, says } from '../support/browser-turns.ts';
+import { noChrome } from '../support/chrome-lab.ts';
+import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
+import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
+import { filesIn, finds, withTables } from '../support/spellings.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+const SHOP = 'https://shop.example.com';
+const NAME = 'canary-robin@example.com';
+const PASSWORD = 'canary-7312-Quill&x';
+/** Long enough that no other number in a file holds it by chance. */
+const CODE = '4815162342';
+const LOGIN = `<title>Login</title><form method=post action="/session">
+  <label>Mail <input name=mail type=email autocomplete=username></label>
+  <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`;
+const ASKS = `<title>Code</title><form method=post action="/code">
+  <label>Code <input name=otp inputmode=numeric autocomplete=one-time-code></label><button>Go on</button></form>`;
+
+/** All that outlives this moment: every file of the data folder, the profile of Chrome too, and every row. */
+const lies = (d: WholeDaemon, secret: string): string[] => [
+  ...finds(secret, filesIn(d.root)),
+  ...withTables(d.root, ({ tables, indexed }) => [...finds(secret, tables), ...indexed(secret)]),
+];
+
+/** The daemon with a Chrome and invented sites, and with the switch of the sites on. */
+async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: WholeDaemon) {
+  openSites(t);
+  const d = await wholeDaemon(t, turns, {
+    ...{ web, browser: testChrome(web) },
+    ...(again === undefined
+      ? {}
+      : { again: { root: again.root, secrets: Object.fromEntries(again.mac.secrets), mac: again.mac } }),
+  });
+  // After a restart nobody asks for this part by name: the run that waited goes on when it goes on.
+  if (again === undefined) assert.equal(await d.host.need('credentials'), 'ready');
+  return d;
+}
+const ASKS_TO: Turn = {
+  events: [{ tool_call: { name: 'sign_in', args: { op: 'sign_in', site: SHOP } } }, { stop: 'tool_calls' }],
+};
+/** The bot has asked, and the owner has the sheet of this card in front of them. */
+async function sheet(d: WholeDaemon) {
+  const { phone } = d;
+  const asked = await d.ask(await d.thread(), `Sign in to ${SHOP} please.`);
+  assert.equal(asked, 'needs_owner', textOf(d.script.seen.at(-1)).slice(-800));
+  // First whether this bot may have a login there, for nobody reads their words here. Then the card to sign in.
+  await d.approve();
+  // A Chrome is started only now.
+  await cardComes(d, 'sign_in', () => textOf(d.script.seen.at(-1)).slice(-800));
+  const card = String(cards(d, 'sign_in')[0]?.['id']);
+  const account = String(d.rows("SELECT id FROM accounts WHERE kind = 'site'")[0]?.['id']);
+  const change = async <T>(method: string, path: string, body: JsonObject = {}): Promise<T> =>
+    (await phone.change(method, path, body)) as unknown as T;
+  const begin = (from: string): Promise<StageAnswer> =>
+    change('POST', `/accounts/${account}/stage`, { card, from });
+  const put = (stage: StageAnswer, field: string, value: string): Promise<StageFieldAnswer> =>
+    change('POST', `/secrets/stage/${stage.stageId}/${field}`, { value });
+  /** The login is typed on the phone, and what it gives can be signed. */
+  const entered = async () => {
+    const a = await begin('sheet');
+    assert.deepEqual([a.address, a.fields], [`${SHOP}/`, ['username', 'password']]);
+    assert.deepEqual(await put(a, 'username', NAME), {});
+    const { token = '' } = await put(a, 'password', PASSWORD);
+    const { address, attempt } = a;
+    return (more: JsonObject = {}): Promise<FillAnswer> =>
+      change('POST', `/accounts/${account}/fill`, {
+        authority: phone.own({
+          ...{ kind: 'site_fill', account, address, attempt, token, keep: false },
+          ...more,
+        }) as unknown as JsonObject,
+      });
+  };
+  return {
+    account,
+    card,
+    change,
+    begin,
+    put,
+    entered,
+    run: String(d.rows('SELECT id FROM runs')[0]?.['id']),
+  };
+}
+const isIn = (d: WholeDaemon): unknown => d.rows('SELECT phase, outcome FROM sign_ins ORDER BY rowid').at(-1);
+
+test(
+  'daemon.credentials: a message, the login and a code from the phone, one signature, and the bot reads on',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    const sent: string[] = [];
+    web.set('/', () => ({ body: isThere ? '<title>Club</title><h1>Your orders</h1>' : LOGIN }));
+    web.set('/session', (_n, r) => {
+      sent.push(r.body);
+      return { body: ASKS };
+    });
+    web.set('/code', (_n, r) => {
+      isThere = new URLSearchParams(r.body).get('otp') === CODE;
+      return { body: isThere ? '<h1>Hello</h1>' : ASKS };
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, change, begin, put, entered, run } = await sheet(d);
+
+    // The owner thinks better of it, and begins again.
+    const first = await begin('sheet');
+    await change('DELETE', `/secrets/stage/${first.stageId}`);
+    await assert.rejects(put(first, 'username', NAME), { code: 'not_found' });
+
+    // A signature for another page ends the sign-in, and the right one comes too late then.
+    const wrong = await entered();
+    await assert.rejects(wrong({ address: `${SHOP}/other` }), { code: 'approval_mismatch' });
+    await assert.rejects(wrong(), { code: 'conflict' });
+    assert.equal(sent.length, 0);
+
+    const fill = await entered();
+    assert.equal((await fill()).why, 'needs_code');
+    const right = await put(await begin('code'), 'code', CODE);
+    // The site shows no name, so the owner looks at the page and says that it is them.
+    assert.equal(right.result?.why, 'to_confirm');
+    assert.equal(cards(d, 'sign_in')[0]?.['state'], 'open');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual({ ...(isIn(d) as object) }, { phase: 'over', outcome: 'ok' });
+    d.script.check();
+    assert.deepEqual(
+      sent.map((body) => new URLSearchParams(body).get('pass')),
+      [PASSWORD],
+    );
+    assert.equal(d.mac.stage.stages.size, 0);
+
+    // scan.recorded_run: not in what the model was told, not in the log, and in no file or row, however it is written.
+    const seen = new Map([
+      ['a request', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+      ['the log', d.lines.join('')],
+    ]);
+    assert.ok(!/"type":"image"/.test(seen.get('a request') ?? ''), 'no picture of it');
+    for (const secret of [PASSWORD, CODE])
+      assert.deepEqual([...finds(secret, seen), ...lies(d, secret)], [], 'while it runs');
+    assert.deepEqual(finds(NAME, seen), []);
+    await d.stop();
+    for (const secret of [PASSWORD, CODE])
+      assert.deepEqual(finds(secret, filesIn(d.root)), [], 'when all has ended');
+    // The same look finds what is there.
+    writeFileSync(join(d.root, 'kept.txt'), Buffer.from(PASSWORD).toString('base64'));
+    assert.notDeepEqual(finds(PASSWORD, filesIn(d.root)), []);
+  },
+);
+
+test(
+  'daemon.keep: a login that worked on the sheet is in the vault at "Ask me", and nowhere else',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    web.set('/', () => ({ body: isThere ? '<title>Club</title><h1>Your orders</h1>' : LOGIN }));
+    web.set('/session', () => {
+      isThere = true;
+      return { body: '<h1>Hello</h1>' };
+    });
+    VAULT_KEEP.open = true;
+    t.after(() => {
+      VAULT_KEEP.open = false;
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, change, entered, run } = await sheet(d);
+    const went = await (await entered())({ keep: true });
+    assert.equal(went.why, 'to_confirm');
+    assert.deepEqual(d.rows('SELECT id FROM vault_items'), [], 'not before it has worked');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    const kept = () => d.rows('SELECT kind, choice, places FROM vault_items').map((r) => ({ ...r }));
+    await until('the login in the vault', () => kept().length > 0);
+    assert.deepEqual(kept(), [
+      { kind: 'login', choice: 'ask', places: JSON.stringify([{ kind: 'site', origin: SHOP }]) },
+    ]);
+    await until('the helper forgets it', () => d.mac.stage.stages.size === 0);
+    const seen = new Map([
+      ['a request', d.script.seen.map((s) => JSON.stringify(s)).join('')],
+      ['the log', d.lines.join('')],
+    ]);
+    assert.deepEqual([...finds(PASSWORD, seen), ...lies(d, PASSWORD)], []);
+  },
+);
+
+test(
+  'daemon.killed: a daemon that dies while the site has the login sends it no second time, and the bot hears so',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let sent = 0;
+    const [arrived, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    web.set('/', { body: LOGIN });
+    web.set('/session', async () => {
+      sent += 1;
+      arrived.resolve();
+      await go.promise;
+      return { body: ASKS };
+    });
+    const d = await shop(t, web, [ASKS_TO]);
+    const { entered, run } = await sheet(d);
+    const answer = (await entered())().catch(() => undefined);
+    await arrived.promise;
+    // What a kill in this moment leaves behind. Whatever this daemon still writes is not a part of it.
+    const { database } = dataDir(d.root);
+    await d.store.snapshotInto(`${database}.crash`);
+    go.resolve();
+    await d.stop();
+    await answer;
+    for (const tail of ['-wal', '-shm']) rmSync(`${database}${tail}`, { force: true });
+    copyFileSync(`${database}.crash`, database);
+    rmSync(`${database}.crash`);
+
+    const next = await shop(t, web, [says('I do not know whether it worked.')], d);
+    const state = await next.settled(run, 'needs_owner');
+    const heard = next.script.seen.map((s) => textOf(s).slice(-600));
+    assert.equal(state, 'succeeded', [...next.script.faults, ...heard].join('\n---\n'));
+    assert.deepEqual({ ...(isIn(next) as object) }, { phase: 'over', outcome: 'unconfirmed' });
+    assert.match(textOf(next.script.seen.at(-1)), /nobody knows whether it worked/);
+    assert.equal(sent, 1);
+  },
+);
+
+test(
+  'daemon.profile: neither the name, the password nor the code is in a file of Chrome, also where a form sends itself',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    const sent: string[] = [];
+    // Each page has one plain field, and goes on by itself at the last character of what belongs there.
+    const asks = (title: string, to: string, input: string, length: number): string =>
+      `<title>${title}</title><form method=post action="${to}"><label>${title} <input ${input}></label><button>Go on</button></form>
+      <script>const i = document.querySelector('input');
+      i.addEventListener('input', () => { if (i.value.length === ${length}) i.form.requestSubmit() })</script>`;
+    web.set('/', () => ({
+      body: isThere
+        ? '<title>Club</title><h1>Your orders</h1>'
+        : asks('Sign in', '/name', 'name=mail type=text autocomplete=username', NAME.length),
+    }));
+    web.set('/name', (_n, r) => {
+      sent.push(r.body);
+      return {
+        body: `<title>Login</title><h1>Enter your password</h1><form method=post action="/session">
+          <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`,
+      };
+    });
+    web.set('/session', (_n, r) => {
+      sent.push(r.body);
+      return { body: asks('Code', '/code', 'name=otp type=text autocomplete=one-time-code', CODE.length) };
+    });
+    web.set('/code', (_n, r) => {
+      sent.push(r.body);
+      isThere = new URLSearchParams(r.body).get('otp') === CODE;
+      return { body: '<h1>Hello</h1>' };
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, account, change, put, run } = await sheet(d);
+    const { phone } = d;
+    const a = await change<StageAnswer>('POST', `/accounts/${account}/stage`, { card, from: 'sheet' });
+    let token = '';
+    for (const field of a.fields)
+      token = (await put(a, field, field === 'username' ? NAME : PASSWORD)).token ?? token;
+    const authority = phone.own({
+      ...{ kind: 'site_fill', account, address: a.address, attempt: a.attempt, token, keep: false },
+    }) as unknown as JsonObject;
+    const went = await change<FillAnswer>('POST', `/accounts/${account}/fill`, { authority });
+    assert.equal(went.why, 'needs_code');
+    const code = await change<StageAnswer>('POST', `/accounts/${account}/stage`, { card, from: 'code' });
+    assert.equal((await put(code, 'code', CODE)).result?.why, 'to_confirm');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual(
+      sent.map((body) => [...new URLSearchParams(body).values()]),
+      [[NAME], [PASSWORD], [CODE]],
+      'each went once',
+    );
+    for (const secret of [NAME, PASSWORD, CODE]) assert.deepEqual(lies(d, secret), [], 'while it runs');
+    // At its end Chrome writes down what it had open, with what was sent there.
+    await d.stop();
+    for (const secret of [NAME, PASSWORD, CODE])
+      assert.deepEqual(finds(secret, filesIn(d.root)), [], 'when all has ended');
+  },
+);
+
+test(
+  'daemon.profile_site: what the site itself does with the name or the code is its own, and the password is in no file even then',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    web.set('/', () => ({
+      body: isThere
+        ? '<title>Club</title><h1>Your orders</h1>'
+        : `<title>Sign in</title><form method=get action="/password"><label>Mail <input name=email type=email autocomplete=username></label><button>Go on</button></form>`,
+    }));
+    // The name stands in the address of the next page.
+    web.set('/password', {
+      body: `<title>Login</title><h1>Enter your password</h1><form method=post action="/session">
+        <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`,
+    });
+    // Its script copies the boxes of the code into a hidden field.
+    const box = '<input inputmode=numeric maxlength=1 aria-label=Digit>';
+    web.set('/session', {
+      body: `<title>Code</title><form method=post action="/code">${box.repeat(6)}<input type=hidden name=otp><button>Verify</button></form>
+        <script>const f = document.forms[0]; f.addEventListener('input', () => { f.otp.value = [...f.querySelectorAll('[maxlength]')].map((e) => e.value).join('') })</script>`,
+    });
+    const code = '738291';
+    web.set('/code', (_n, r) => {
+      isThere = new URLSearchParams(r.body).get('otp') === code;
+      return { body: '<h1>Hello</h1>' };
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, change, begin, put, entered, run } = await sheet(d);
+    assert.equal((await (await entered())()).why, 'needs_code');
+    assert.equal((await put(await begin('code'), 'code', code)).result?.why, 'to_confirm');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    await d.stop();
+    assert.deepEqual(finds(PASSWORD, filesIn(d.root)), []);
+    // Nothing of ours can keep these out, so what Chrome does with them is only told (rule o).
+    for (const [what, secret] of Object.entries({ name: NAME, code }))
+      t.diagnostic(
+        `${what} by the site itself: ${finds(secret, filesIn(d.root)).join(', ') || 'in no file'}`,
+      );
+  },
+);

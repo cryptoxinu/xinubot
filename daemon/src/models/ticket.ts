@@ -59,7 +59,11 @@ export class TicketDesk {
     if (this.broken(gate)) throw new Unsettled();
     const quote = this.#o.prices.quote(ref, cacheTtl);
     // Nothing is learned from a request of which no token was counted.
-    const held = quote.worst({ ...size, ratio: gate.ratio(ref) || null });
+    const held = quote.worst({
+      ...size,
+      requestBytes: size.requestBytes + (gate.frameBytes ?? 0),
+      ratio: gate.ratio(ref) || null,
+    });
     const { micro: worstCaseMicro, priceVersion } = held;
     const { requestBytes } = size;
     const id = await gate.before({ ref, attempt, requestBytes, worstCaseMicro, priceVersion });
@@ -77,6 +81,7 @@ export class TicketDesk {
   #stands({ req, target }: Made, quote: Quote): void {
     const { ref } = target;
     if (this.broken(req.attempts)) throw new Unsettled();
+    req.attempts.leaving?.(ref);
     const now = this.#o.chain.look(ref, req.policy, req);
     if ('why' in now) throw new Passed(now);
     if (settingsOf(now) !== settingsOf(target))

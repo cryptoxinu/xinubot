@@ -84,6 +84,13 @@ public func sha256Hex(_ data: some DataProtocol) -> String {
 
 public func sha256Hex(_ text: String) -> String { sha256Hex(Data(text.utf8)) }
 
+/// Whether the digests on a sheet name each term that is signed with it, and none twice. The others on it are of terms
+/// that stay as they were signed.
+public func namesItsTerms(_ digests: [String], _ terms: [String]) -> Bool {
+  let (named, signed) = (Set(digests), Set(terms.map { sha256Hex($0) }))
+  return named.count == digests.count && signed.count == terms.count && signed.isSubset(of: named)
+}
+
 /// The value of `actions.digest`.
 public func actionDigest(_ content: ActionContent) throws -> String {
   sha256Hex(try canonicalJson(content))
@@ -125,22 +132,79 @@ public func offerProofText(_ offer: PairingOffer) throws -> String {
 
 /// HMAC-SHA256 as base64url.
 public func hostTag(_ secret: Data, _ daemonKeyHash: String, _ offerId: String) throws -> String {
-  let text = try canonicalJson(
-    .object(["daemonKeyHash": .string(daemonKeyHash), "offerId": .string(offerId)]))
+  try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "offerId": .string(offerId)])
+}
+
+/// What a daemon that came back from a backup answers for a device whose secret it holds.
+public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String) throws -> String {
+  try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
+}
+
+/// What a new device answers to show that the person at it holds the recovery key (R-252). `macKey`: from that key.
+public func recoveryProof(
+  _ macKey: Data, challenge: String, daemonKeyHash: String, signPub: String
+) throws -> String {
+  try tag(
+    macKey,
+    over: [
+      "challenge": .string(challenge), "daemonKeyHash": .string(daemonKeyHash),
+      "signPub": .string(signPub),
+    ])
+}
+
+/// What this device answers to go on with its take after a lost line. `key`: the SHA-256 of the secret of that take.
+public func resumeProof(
+  _ key: Data, computer: String, takeId: String, gen: Int, fresh: String
+) throws -> String {
+  try tag(
+    key,
+    over: [
+      "computer": .string(computer), "fresh": .string(fresh), "gen": .integer(Int64(gen)),
+      "takeId": .string(takeId),
+    ])
+}
+
+private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
+  let text = try canonicalJson(.object(fields))
   let code = HMAC<SHA256>.authenticationCode(
     for: Data(text.utf8), using: SymmetricKey(data: secret))
   return base64url(Data(code))
 }
 
 public enum SignedBody: Sendable, Equatable {
+  case textWork(TextWorkOrder)
   case approval(ApprovalBody)
+  case series(SeriesApprovalBody)
   case grant(GrantBody)
   case owner(OwnerBody)
 }
 
 public enum SignedKind: String, Sendable, CaseIterable {
   case approval, grant, policy, limit, proposal, automation, purge, resume, folder, resolve
-  case release, device
+  case release, rollback, restart, device, mandate, takeover, export, call, answering, retire
+  case restore
+  case hostedNotice = "hosted_notice"
+  case approvalSeries = "approval_series"
+  case unlock, lock, pin
+  case houseRemove = "house_remove"
+  case houseNoHeat = "house_no_heat"
+  case houseAct = "house_act"
+  case houseChoice = "house_choice"
+  case houseCamera = "house_camera"
+  case houseCameraSound = "house_camera_sound"
+  case houseNetwork = "house_network"
+  case vaultSetup = "vault_setup"
+  case vaultChoice = "vault_choice"
+  case vaultDevice = "vault_device"
+  case vaultRekey = "vault_rekey"
+  case vaultShow = "vault_show"
+  case linkRelay = "link_relay"
+  case siteFill = "site_fill"
+  case phoneLine = "phone_line"
+  case healthKinds = "health_kinds"
+  case ownerPlace = "owner_place"
+  case codeSource = "code_source"
+  case planLeave = "plan_leave"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.
@@ -151,6 +215,8 @@ public func parseSignedBody(_ body: String, expected: [SignedKind]) throws -> Si
   }
   return switch kind {
   case .approval: .approval(try parseCanonical(body, as: ApprovalBody.self, whole: true))
+  case .approvalSeries:
+    .series(try parseCanonical(body, as: SeriesApprovalBody.self, whole: true))
   case .grant: .grant(try parseCanonical(body, as: GrantBody.self, whole: true))
   default: .owner(try parseCanonical(body, as: OwnerBody.self, whole: true))
   }
@@ -171,4 +237,12 @@ public func parseCanonical<T: Codable>(_ body: String, as type: T.Type, whole: B
     throw SigningError.notCanonical
   }
   return value
+}
+
+/// The id of a key: base64url of the SHA-256 of its public bytes. Nil when they are not a key's.
+public func keyId(of publicKey: String) -> String? {
+  guard let point = bytes(ofBase64url: publicKey), point.count == 65,
+    (try? P256.Signing.PublicKey(x963Representation: point)) != nil
+  else { return nil }
+  return base64url(Data(SHA256.hash(data: point)))
 }

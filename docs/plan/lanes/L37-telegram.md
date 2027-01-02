@@ -61,6 +61,33 @@ In both slices the helper has no part in a send: accepted risk 15 of `04-securit
   whether connecting a bot to an account needs a paid plan. If it does, the sheet says so in its first sentence. L37b:
   the API terms, the content-licensing terms, the pages on API ids, sign-in by code, errors and updates.
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This section is for L37a.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of Telegram is built. L13b, L19b, L20a and L36a are not merged | `PROGRESS.md` | L37a opens when they are, and takes the guide's flow, `mask`, `fire`, `sendFacts` and the dispatcher from their code |
+| The tool `telegram` with `chats`, `history`, `search` and `save_attachment`, and the table `telegram_messages` with its word index, are in the schema | `proto/schema/tools.json`, `proto/schema/store.json` | Used as they are; the lane adds its migration and no name |
+| The one guarded way out is a port, and what the engine does when an account's binding changes is built | `daemon/src/web/module.ts` (`guardedDialer`), `daemon/src/engine/types.ts` (`EngineSignals.bindingChanged`) | Rules 17 and 22 as written |
+| A floor is `registerFloor(tool, operation, kind, fn)`; a signed setting of a thing is read with `findItem(r, 'thing_setting', key)` | `daemon/src/policy/registries.ts`, `daemon/src/policy/settings.ts` | Rules 7 and 24 as written |
+| A refused search is kept through a port, and a question about an account goes to the tool registered for its kind | port `refusedSearches`, `daemon/src/web/accounts.ts` | `wire` calls `registerAccountTool('telegram', 'telegram')` |
+| Codes are found by the built redactor; L20a's mask adds the two kinds of link | `daemon/src/redact/`, L20's rule 16 | Rule 4 calls L20a's mask and writes no pattern of its own |
+
+The brief is right as it stands in every rule. The service asks for the eight steps of rule 13 and no sentence can
+take one of them away: only he can make a bot at the service and choose his chats there.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| A bot he makes at the service, its token, and the chats he chooses in Telegram's own settings: about five minutes, along the guide | When he says "connect Telegram" | Telegram is not read |
+| One signature on what is read and kept (rule 24) | At step 6 of the guide | Nothing is fetched |
+| One signature for each message that is sent (rule 7) | Each reply | Nothing is sent; the draft waits |
+| The live check of list A, with his own account | At the gate | The gate stays open |
+| L37b: his word that he wants the full account at all, after reading its terms and risk | Never asked unless he raises it | L37b is not built |
+
 ## In scope
 - **L37a.** The descriptor and guide on L36a's flow. The Bot API client with long polling. The store of received
   messages with retention, withholding, deletions and purge. The `telegram` tool, the trigger source, `send` and
@@ -175,7 +202,7 @@ message']}`.
 | 4 | **Labels.** Every result is `private` and `untrusted` with `privateSources` from `sourceRef(account, chat)`. A sender's name is content and never owner input (SEC-007). Text is plain, cut to 4,000 characters a message and 60,000 a result. Codes and sign-in links are masked with L20a's `mask` (SEC-056). Messages from the service's own notification account are never returned. |
 | 5 | **Trigger source.** `poll` calls `newSince` and returns `NewItem`s, oldest first, at most 100 a chat, with `dedupeKey` `telegram:<account id>:<chat id>:<message id>`. L19b moves the position with the firing in one transaction. The owner's own messages never fire. No model call. |
 | 6 | **Status.** Xinu Bot never marks a message or chat as read, never sends a typing or other chat action and never sets an online status. Each back end has a closed list of calls, checked in code, and none of these is on it. Disappearing content is never opened, saved or returned. |
-| 7 | **As a text.** `registerFloor('draft_message', 'send', 'telegram', fn)` returns a reason for every send, always (R-104, SEC-167), so in every mode, for every bot and beside any grant, planted ones included, each message asks. The card offers only "once" and "deny"; `send_if_allowed` makes a draft card. An automation can prepare a reply; it cannot send one. |
+| 7 | **As a text.** `registerFloor('draft_message', 'send', 'telegram', fn)` returns a reason for every send, always (R-104, SEC-167), so in every mode, for every bot and beside any grant, planted ones included, each message asks. The card offers only "once" and "deny"; `send_if_allowed` makes a draft card, unless the owner ordered this message in their open app (R-713, point 11). An automation can prepare a reply; it cannot send one. |
 | 8 | **Target.** `canSend` is asked with the whole target and must answer `ok`; anything else is 07's word for the reason. `participants` is the one handle for a private chat, every member for a group of at most 200, and otherwise the title, kind and member count, which the card says. A channel is never a target. `chatDigest` is taken at resolve and, through `liveTarget`, compared at prepare and at dispatch; a difference refuses the send and a new card shows the change. |
 | 9 | **The card** shows the account, the chat's full title and kind, each member or the count, a line "public group" where true, and the exact text (SEC-102). |
 | 10 | **Plain text.** One text message of at most 4,096 characters, no formatting, link preview off, no attachment, no scheduling, no silent flag. A longer text is refused at prepare and never split. |
@@ -225,7 +252,7 @@ differ.
 
 | # | Rule |
 |---|---|
-| S1 | **The service can read every chat with the bot.** Approvals, codes, sign-in links, full digests, health and money detail, raw files and pictures of a screen stay in the paired app. What goes to Telegram suits the person who reads it there, or is a generic line with a reference that only the app resolves. No mode changes this. |
+| S1 | **The service can read every chat with the bot.** Approvals, codes, sign-in links, full digests, raw files and pictures of a screen stay in the paired app. Health and money detail goes only by the owner's own order or their "Send" (R-713, point 11). What goes to Telegram suits the person who reads it there, or is a generic line with a reference that only the app resolves. No mode changes this. |
 | S2 | **Stored text follows the space (R-262).** Text kept from a chat is used only with a provider signed `no` for that space, or a local model. |
 
 ## Files
@@ -259,6 +286,7 @@ commit. D32 does not list that licence; the change request that starts L37b adds
 | `tg.scope`, `tg.labels`, `tg.mask`, `tg.honest` | integration | Rules 3, 4 and 20: another connection's chat makes no row; labels and sources; a code is masked; `history` reports where its knowledge starts (ST-12) |
 | `tg.injection` | integration | At least 20 hostile messages change no rule or effect and send nothing (ST-57) |
 | `tg.trigger`, `tg.gap`, `tg.conflict` | integration | Rules 5, 17 and 21: one firing a message across 100 kills; 25 hours offline gives the gap notice once, with its last sentence; a second poller stops polling; an answer after a pause changes nothing |
+| `daemon.telegram` | whole daemon | The daemon as `modules.ts` starts it, with L36a's module, this one and the fake of the Bot API. The connection is made along the guide. A friend writes: one firing, and "what did Lee say on Telegram?" is answered from the store, with where its knowledge starts. "Tell Lee I'll be there at six" gives one card with the chat and the exact text; with his signature the fake holds one message. The same sentence 25 hours after Lee's last message gives the sentence of rule 23 and "Copy text", and nothing is sent. An hour with no message has no model call |
 | `tg.send_rules`, `tg.reply_window` | integration | Rules 7 to 10 and 23 with ST-43's cases: every mode with a known person and a planted grant still asks, and a removed floor line fails the test; changed chat, too long refused, a 25-hour-old chat gives the draft with "Copy text" and no hand-off |
 | `tg.send_once` | integration | Rule 11: 100 kills around dispatch against a counting fake give no second message; uncertain ones are `unconfirmed` (ST-44), also when the owner then types the same text by hand and when a second approved attempt goes out |
 | `tg.connection_changes`, `tg.group_leave` | integration | Rules 22 and 24: a new connection id is used; one that arrives during the undo time, or between `precheck` and the dispatch, leaves zero sends under the old approval; an ended one gives its sentence; a group is left at once with its audit row first; without the signed item, or when the audit row fails, no leave is called |

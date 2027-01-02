@@ -1,9 +1,10 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { dropItem, primaryKeys } from '../policy/bot-items.ts';
+import { endItem, primaryKeys } from '../policy/bot-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import { FIRST_BOT, MODES, toolsUnset } from '../policy/settings.ts';
+import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { isToolName, withRights } from './bot-file.ts';
 import type { Actor, HomeFile, HomeRepo } from './home-repo.ts';
@@ -15,6 +16,7 @@ import { providersOf, writeAccounts, writeProviders } from './space-files.ts';
 const MAX_LIST = 100;
 
 export interface RightsParts {
+  clock: Clock;
   home: () => HomeRepo;
   roster: Roster;
   /** Whether this is a tool of ours that is looked up when it is asked for. */
@@ -87,14 +89,20 @@ export class RightsChange {
   #after(t: Tx, items: readonly ChangedItem[], deviceId: string): void {
     const primary = items.filter((i) => rightAt(i.key)?.right === 'primary').map((i) => i.key);
     if (primary.length > 1) wrong('primary', 'is one bot');
-    if (primary.length === 1) for (const key of primaryKeys(t)) if (key !== primary[0]) dropItem(t, key);
+    if (primary.length === 1)
+      for (const key of primaryKeys(t))
+        if (key !== primary[0]) endItem(t, key, { deviceId, at: this.#o.clock.now() });
     for (const { key } of items) {
       const at = rightAt(key);
-      // The next call of a tool is judged by the mode of the run.
-      if (at?.right === 'mode')
+      // The next call of a tool is judged by the mode of the run. What another bot began keeps to what that one gave it.
+      if (at?.right === 'mode') {
+        const { mode } = rightsOf(t, at.bot);
+        const wider = MODES.slice(MODES.indexOf(mode) + 1);
         t.prepare(
-          "UPDATE runs SET mode = ? WHERE bot = ? AND state IN ('queued', 'running', 'needs_owner')",
-        ).run([rightsOf(t, at.bot).mode, at.bot]);
+          `UPDATE runs SET mode = ?1 WHERE bot = ?2 AND state IN ('queued', 'running', 'needs_owner')
+           AND (link IS NULL OR mode IN (SELECT value FROM json_each(?3)))`,
+        ).run([mode, at.bot, JSON.stringify(wider)]);
+      }
     }
     this.#o.endRuns(t);
     this.copy(t, { kind: 'owner', deviceId });

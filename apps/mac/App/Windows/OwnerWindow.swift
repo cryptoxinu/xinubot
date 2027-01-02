@@ -41,7 +41,7 @@ final class OwnerWindow: OwnerPrompts {
   }
 
   /// False when the owner cancelled or failed; the reason does not matter to the caller.
-  private nonisolated static func authenticate(_ reason: String) async throws -> Bool {
+  nonisolated static func authenticate(_ reason: String) async throws -> Bool {
     // It may be ended from any thread.
     nonisolated(unsafe) let context = LAContext()
     return try await withTaskCancellationHandler {
@@ -67,6 +67,9 @@ final class OwnerWindow: OwnerPrompts {
 }
 
 extension OwnerQuestion {
+  private static func day(_ at: Date) -> String {
+    at.formatted(date: .abbreviated, time: .shortened)
+  }
   /// It follows "Xinu Host is trying to" in the sheet of macOS.
   var reason: String {
     switch self {
@@ -74,6 +77,24 @@ extension OwnerQuestion {
     case .resume: "resume Xinu Bot"
     case .start: "start Xinu Bot again"
     case .administrators(let names): "remember who may administer this Mac: \(listed(names))"
+    case .restore(let at): "replace this Mac's Xinu Bot with the backup of \(Self.day(at))"
+    case .restoreWithout(let files, let at):
+      "bring back the backup of \(Self.day(at)) without \(files == 1 ? "1 file" : "\(files) files")"
+    case .giveUpRestore: "stop the restore and go back to what was on this Mac before"
+    case .backUp(let folder, let newKey):
+      newKey
+        ? "back up to “\(folder)” and show a new recovery key"
+        : "back up to “\(folder)” from now on"
+    case .stopBackups: "turn the backups off"
+    case .deleteAside(let at):
+      "delete what was put aside on this Mac by the restore of \(Self.day(at))"
+    case .acceptRestore: "note that you have read what the restore changed"
+    case .keepBackup(let at): "keep the backup of \(Self.day(at))"
+    case .deleteBackup(let at): "delete the backup of \(Self.day(at))"
+    case .makeMac: "make a Mac for the bot"
+    case .resetMac: "set the bot's Mac back to how it was when it was made"
+    case .rewindMac: "set the bot's Mac back to before it last ran code of others"
+    case .deleteMac: "delete the bot's Mac with everything in it"
     case .switchOn(let namespace): "turn on \(namespaceTitle(namespace))"
     }
   }

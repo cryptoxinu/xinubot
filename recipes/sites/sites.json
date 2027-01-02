@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "sites": [
+    {
+      "names": ["Skyscanner"],
+      "origin": "https://www.skyscanner.net",
+      "link": "https://www.skyscanner.net/robots.txt",
+      "readOn": "2026-12-31",
+      "official": "https://developers.skyscanner.net/docs/intro"
+    },
+    {
+      "names": ["Kayak"],
+      "origin": "https://www.kayak.com",
+      "link": "https://www.kayak.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Deutsche Bahn", "bahn.de"],
+      "origin": "https://www.bahn.de",
+      "link": "https://www.bahn.de/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Trainline", "The Trainline"],
+      "origin": "https://www.thetrainline.com",
+      "link": "https://www.thetrainline.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Amtrak"],
+      "origin": "https://www.amtrak.com",
+      "link": "https://www.amtrak.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Sixt"],
+      "origin": "https://www.sixt.com",
+      "link": "https://www.sixt.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Hertz"],
+      "origin": "https://www.hertz.com",
+      "link": "https://www.hertz.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Enterprise", "Enterprise Rent-A-Car"],
+      "origin": "https://www.enterprise.com",
+      "link": "https://www.enterprise.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Rentalcars", "Rentalcars.com"],
+      "origin": "https://www.rentalcars.com",
+      "link": "https://www.rentalcars.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Booking.com"],
+      "origin": "https://www.booking.com",
+      "link": "https://www.booking.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Marriott"],
+      "origin": "https://www.marriott.com",
+      "link": "https://www.marriott.com/robots.txt",
+      "readOn": "2026-12-31"
+    },
+    {
+      "names": ["Hilton"],
+      "origin": "https://www.hilton.com",
+      "link": "https://www.hilton.com/robots.txt",
+      "readOn": "2026-12-31"
+    }
+  ]
+}

@@ -1,11 +1,39 @@
 import Foundation
+import HelperCore
 
 /// The one data folder of a release. Xinu Host and the Stop tool take it from here; `dataFolder` in the daemon's
 /// `main.ts` names the same one for a start without `--data`, and a test holds the two together.
 public enum DataRoot {
   static let path = ["Library", "Application Support", "XinuBot"]
-  public static var folder: URL {
-    path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
+  /// Where the setup made a volume for the data of this account, it lies in there, open or not (R-561).
+  public static var folder: URL { folder(DataVolume()) }
+
+  static func folder(_ volume: DataVolume?) -> URL {
+    volume?.place
+      ?? path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
+  }
+
+  /// Where a bot's Mac lies (R-561, point 4): on a volume of its own beside that of the data, and in the data folder of an
+  /// account that has no such volumes.
+  static func machines(of data: URL, volumes: URL = URL(filePath: DataVolume.base)) -> MachinePlace
+  {
+    let account = data.deletingLastPathComponent()
+    guard data.lastPathComponent == "data",
+      account.deletingLastPathComponent().standardizedFileURL.pathComponents
+        == volumes.standardizedFileURL.pathComponents
+    else { return MachinePlace(kind: .data, disk: data) }
+    let own = account.appending(path: "mac", directoryHint: .isDirectory)
+    guard FileManager.default.fileExists(atPath: own.path(percentEncoded: false)) else {
+      return MachinePlace(kind: .notMade, disk: nil)
+    }
+    return isClosed(own)
+      ? MachinePlace(kind: .closed, disk: nil) : MachinePlace(kind: .open, disk: own)
+  }
+
+  /// Until the volume is open, an empty folder of root holds its place.
+  private static func isClosed(_ data: URL) -> Bool {
+    var facts = stat()
+    return lstat(data.path(percentEncoded: false), &facts) == 0 && facts.st_uid != getuid()
   }
 
   /// What the daemon and every program it starts take for home, for temporary files and for caches. All of it lies

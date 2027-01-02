@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import type { MessageBlock } from '@xinu/proto';
+import { type TestContext, test } from 'node:test';
+import type { MessageBlock, Receipt } from '@xinu/proto';
 import { STOP_WORDS } from '@xinu/proto/stop-words';
 import { expectedBackAt } from '../../src/engine/module.ts';
 import { stopWordIn } from '../../src/engine/stop-words.ts';
@@ -83,6 +83,38 @@ test('pause.barrier', async (t) => {
     assert.equal(x.state(a.id), 'confirmed');
     assert.equal(x.service.done.length, 1);
   });
+  await t.test('an effect that listens to its signal has them too, and its result is recorded', async (t) => {
+    for (const how of ['pause', 'cancel'] as const)
+      for (const answers of [true, false]) {
+        const x = await engineStart(t);
+        const w = await atWork(x);
+        const a = await allowed(x, w);
+        let cutAt: number | null = null;
+        const answer = Promise.withResolvers<Receipt>();
+        let out = false;
+        const sent = w.ctx.effects.dispatch(a.id, (_, signal) => {
+          signal.addEventListener('abort', () => {
+            cutAt = x.clock.now();
+            answer.reject(new Error('aborted'));
+          });
+          out = true;
+          return answer.promise;
+        });
+        await until('the effect is out', () => out);
+        const from = x.clock.now();
+        const stopped = how === 'pause' ? x.e.pause(DEVICE) : x.e.cancel(w.run.id, 'owner');
+        await x.clock.advance(1999);
+        assert.equal(cutAt, null, `cut off by the ${how}`);
+        if (answers) answer.resolve({ level: 'submitted', ref: {}, at: x.clock.now() });
+        await rest();
+        await x.clock.advance(1);
+        await Promise.all([sent, stopped]);
+        // After a cancel it is looked up at once, and the service knows nothing of it; look-ups wait for a resume.
+        const cut = how === 'pause' ? 'unconfirmed' : 'failed';
+        assert.deepEqual([x.state(a.id), cutAt], answers ? ['confirmed', null] : [cut, from + 2000]);
+        await w.end();
+      }
+  });
   await t.test('nothing starts and nothing is dispatched after it', async (t) => {
     const x = await engineStart(t);
     setPolicy(x, 'undo_seconds', 0);
@@ -112,6 +144,43 @@ test('pause.barrier', async (t) => {
       x.audit.entries.map((e) => e.kind),
       ['pause', 'resume'],
     );
+  });
+});
+
+test('pause.of_an_update: what waits for the owner is still waiting on the new build, and only then', async (t) => {
+  const waiting = async (
+    t: TestContext,
+    by: string,
+  ): Promise<{ x: EngineTest; id: string; draft: string }> => {
+    const x = await engineStart(t);
+    const w = await atWork(x);
+    const { draftId } = await draftSend(x, w.ctx);
+    const until = x.clock.now() + 24 * 60 * 60_000;
+    await w.end({ state: 'needs_owner', needs: 'draft_review', ref: draftId, until });
+    const paused = x.e.pause(by);
+    await x.clock.advance(2000);
+    await paused;
+    return { x, id: w.run.id, draft: draftId };
+  };
+  for (const by of ['update', 'rollback'])
+    await t.test(by, async (t) => {
+      const { x, id, draft } = await waiting(t, by);
+      assert.equal(x.run(id).state, 'needs_owner');
+      await x.crash();
+      assert.equal(x.run(id).state, 'needs_owner');
+      await x.e.resume(by);
+      x.tx((tx) => x.e.signals.reviewEnded(tx, { ref: draft, state: 'discarded' }));
+      x.e.queue.pulse();
+      await until('it goes on', () => x.run(id).state === 'succeeded');
+    });
+  await t.test('the owner', async (t) => {
+    const { x, id } = await waiting(t, DEVICE);
+    assert.equal(x.run(id).state, 'cancelled');
+  });
+  await t.test('the owner in the middle of an update', async (t) => {
+    const { x, id } = await waiting(t, 'update');
+    await pause(x);
+    assert.equal(x.run(id).state, 'cancelled');
   });
 });
 

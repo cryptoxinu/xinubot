@@ -12,6 +12,7 @@ export type HomeKind =
   | 'sharing'
   | 'space_note'
   | 'tracker'
+  | 'template'
   | 'wiki'
   | 'bot'
   | 'soul'
@@ -20,7 +21,9 @@ export type HomeKind =
   | 'note'
   | 'journal'
   | 'skill'
-  | 'automation';
+  | 'automation'
+  | 'system'
+  | 'house';
 
 const SLUG = '[a-z0-9][a-z0-9-]{0,63}';
 /** The name `house` is kept for the house (`isBotSlug`). */
@@ -39,6 +42,7 @@ const KINDS: readonly [HomeKind, string, number?][] = [
   ['sharing', `spaces/${SLUG}/sharing\\.yaml`],
   ['space_note', `spaces/${SLUG}/notes/${NAME}\\.md`],
   ['tracker', `spaces/${SLUG}/trackers/${SLUG}\\.yaml`],
+  ['template', `spaces/${SLUG}/templates/${SLUG}/template\\.yaml`],
   ['wiki', `spaces/${SLUG}/wiki/WIKI\\.md`, 2000],
   ['bot', `bots/${BOT}/BOT\\.yaml`],
   ['soul', `bots/${BOT}/SOUL\\.md`, 2000],
@@ -48,10 +52,12 @@ const KINDS: readonly [HomeKind, string, number?][] = [
   ['journal', `bots/${BOT}/journal/\\d{4}-\\d{2}-\\d{2}\\.md`],
   ['skill', `(?:bots/${BOT}/)?skills/${SLUG}/${BELOW}`],
   ['automation', `bots/${BOT}/automations/${SLUG}/${BELOW}`],
+  ['system', `bots/${BOT}/systems/${SLUG}/${BELOW}`],
+  ['house', 'house/(?:rooms|connectors/own_[a-z0-9_]{1,28})\\.json'],
 ];
 const TABLE = KINDS.map(([kind, form, cap]) => ({ kind, form: new RegExp(`^${form}$`), cap }));
 /** The folders that hold such files. `rules/` belongs to the policy engine, whose copy of the policy it is. */
-export const HOME_FOLDERS = ['owner', 'spaces', 'bots', 'skills'] as const;
+export const HOME_FOLDERS = ['owner', 'spaces', 'bots', 'skills', 'house'] as const;
 
 const MAX_PATH = 400;
 export const MAX_TEXT = 500_000;
@@ -65,6 +71,9 @@ export function requirePath(path: string): HomeKind {
   if (kind === null) throw new XinuError('invalid_argument', 'this is no file of home/', { field: 'path' });
   return kind;
 }
+
+/** Null: only the limit that every file has. */
+export const capOf = (path: string): number | null => TABLE.find((k) => k.form.test(path))?.cap ?? null;
 
 /** Too long is refused and never cut. */
 export function requireLength(path: string, text: string): void {
@@ -116,6 +125,18 @@ function namesOf(path: string): [string, { name: string; isFile: boolean }][] {
     const name = parts.slice(0, i + 1).join('/');
     return [foldedName(name), { name, isFile: i === parts.length - 1 }];
   });
+}
+
+/** Gives a path the letters in which these write its folders, and the file itself, where they have them. */
+export function inLettersOf(there: Iterable<string>): (path: string) => string {
+  const names = new Map<string, string>();
+  for (const path of there)
+    for (const [key, { name }] of namesOf(path)) if (!names.has(key)) names.set(key, name);
+  return (path) =>
+    path.split('/').reduce((folder, part) => {
+      const name = folder === '' ? part : `${folder}/${part}`;
+      return names.get(foldedName(name)) ?? name;
+    }, '');
 }
 
 /** The folder that holds them all, or the one file. */

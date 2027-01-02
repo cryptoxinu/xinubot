@@ -5,6 +5,7 @@ packages:
   - evals
   - tools
   - relay
+  - fakes
 
 # Exact versions only, and nothing younger than seven days (SEC-137).
 saveExact: true
@@ -22,3 +23,18 @@ allowBuilds:
   esbuild: false
   # It would build a native module. Only the grammar as WebAssembly is used, which the package brings.
   tree-sitter-bash: false
+
+# A drawing library with native code. Text is taken out of a PDF without it.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+
+# `linkedom` reads pages with this parser, whose range still takes a `domutils` that a deeply nested page can hold up
+# (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr). The repaired one was in the tree already.
+overrides:
+  'htmlparser2@10>domutils': 4.1.2
+  # `pako` is partly under the Zlib licence, which is not on the list. See the patch below.
+  '@pdf-lib/fontkit>pako': '-'
+
+# The font library unpacks its own tables with the zlib of Node instead of `pako`.
+patchedDependencies:
+  '@pdf-lib/fontkit@1.1.1': patches/pdf-lib-fontkit.patch

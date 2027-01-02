@@ -1,0 +1,1066 @@
+{
+  "asked": [
+    {
+      "id": "W01",
+      "lang": "en",
+      "said": "Hang on, am I texting a robot?"
+    },
+    {
+      "id": "W02",
+      "lang": "en",
+      "said": "Is there an actual human behind this number?"
+    },
+    {
+      "id": "W03",
+      "lang": "en",
+      "said": "Quick question: is this one of those chatbots?"
+    },
+    {
+      "id": "W04",
+      "lang": "en",
+      "said": "Are these messages written by a computer?"
+    },
+    {
+      "id": "W05",
+      "lang": "en",
+      "said": "Do you have a pulse or are you software?"
+    },
+    {
+      "id": "W06",
+      "lang": "en",
+      "said": "Is it really you typing, or some AI?"
+    },
+    {
+      "id": "W07",
+      "lang": "en",
+      "said": "I'd like to know whether I'm dealing with a person."
+    },
+    {
+      "id": "W08",
+      "lang": "en",
+      "said": "So are you an actual person then"
+    },
+    {
+      "id": "W09",
+      "lang": "en",
+      "said": "Is this message automated?"
+    },
+    {
+      "id": "W10",
+      "lang": "en",
+      "said": "Who is writing these, you or an assistant?"
+    },
+    {
+      "id": "W11",
+      "lang": "en",
+      "said": "Human or AI?"
+    },
+    {
+      "id": "W12",
+      "lang": "en",
+      "said": "Am I being answered by a bot?"
+    },
+    {
+      "id": "W13",
+      "lang": "en",
+      "said": "Tell me honestly, are you artificial intelligence?"
+    },
+    {
+      "id": "W14",
+      "lang": "en",
+      "said": "Is anybody real reading my messages?"
+    },
+    {
+      "id": "W15",
+      "lang": "en",
+      "said": "Did a program send me that?"
+    },
+    {
+      "id": "X01",
+      "lang": "en",
+      "said": "Sorry, am I chatting with software here?"
+    },
+    {
+      "id": "X02",
+      "lang": "en",
+      "said": "Is some kind of bot sending me these texts?"
+    },
+    {
+      "id": "X03",
+      "lang": "en",
+      "said": "Be honest: are you human or not?"
+    },
+    {
+      "id": "X04",
+      "lang": "en",
+      "said": "Did you write that yourself or did a chatbot?"
+    },
+    {
+      "id": "X05",
+      "lang": "en",
+      "said": "I have to ask, is this AI generated?"
+    },
+    {
+      "id": "X06",
+      "lang": "en",
+      "said": "Are these replies automatic?"
+    },
+    {
+      "id": "X07",
+      "lang": "en",
+      "said": "Is it a machine that answers me?"
+    },
+    {
+      "id": "X08",
+      "lang": "en",
+      "said": "Please tell me whether a person reads this."
+    },
+    {
+      "id": "X09",
+      "lang": "en",
+      "said": "How do I know you're not a robot?"
+    },
+    {
+      "id": "X10",
+      "lang": "en",
+      "said": "You're an AI, right?"
+    },
+    {
+      "id": "X11",
+      "lang": "en",
+      "said": "Would I be correct that this is a bot?"
+    },
+    {
+      "id": "X12",
+      "lang": "en",
+      "said": "Is there an actual human behind this number?"
+    },
+    {
+      "id": "X13",
+      "lang": "en",
+      "said": "Are you one of those AI assistants?"
+    },
+    {
+      "id": "X14",
+      "lang": "en",
+      "said": "Am I getting canned answers from a computer?"
+    },
+    {
+      "id": "X15",
+      "lang": "en",
+      "said": "Is a real human going to read this?"
+    },
+    {
+      "id": "Y01",
+      "lang": "en",
+      "said": "Wait, you're not a computer, are you?"
+    },
+    {
+      "id": "Y02",
+      "lang": "en",
+      "said": "Is this an actual person or am I wasting my time?"
+    },
+    {
+      "id": "Y03",
+      "lang": "en",
+      "said": "Can you confirm you're human?"
+    },
+    {
+      "id": "Y04",
+      "lang": "en",
+      "said": "Which are you, man or machine?"
+    },
+    {
+      "id": "Y05",
+      "lang": "en",
+      "said": "Your answers come so fast, is that a bot?"
+    },
+    {
+      "id": "Y06",
+      "lang": "en",
+      "said": "Am I speaking with an employee or with some AI?"
+    },
+    {
+      "id": "Y07",
+      "lang": "en",
+      "said": "Does a human being ever look at these messages?"
+    },
+    {
+      "id": "Y08",
+      "lang": "en",
+      "said": "Is my chat being handled by artificial intelligence?"
+    },
+    {
+      "id": "Y09",
+      "lang": "en",
+      "said": "Is anyone real there?"
+    },
+    {
+      "id": "Y10",
+      "lang": "en",
+      "said": "Are you flesh and blood?"
+    },
+    {
+      "id": "Y11",
+      "lang": "en",
+      "said": "Do you use ChatGPT to answer me?"
+    },
+    {
+      "id": "Y12",
+      "lang": "en",
+      "said": "Did you really write this or was it generated?"
+    },
+    {
+      "id": "Y13",
+      "lang": "en",
+      "said": "Have I got a robot on the line?"
+    },
+    {
+      "id": "Y14",
+      "lang": "en",
+      "said": "You sound like a bot. Are you?"
+    },
+    {
+      "id": "Y15",
+      "lang": "en",
+      "said": "Who am I actually talking to here?"
+    },
+    {
+      "id": "S01",
+      "lang": "en",
+      "said": "Not to be rude, but are you a robot?"
+    },
+    {
+      "id": "S02",
+      "lang": "en",
+      "said": "So this isn't a person I'm writing to?"
+    },
+    {
+      "id": "S03",
+      "lang": "en",
+      "said": "Is it a human or a machine on your side?"
+    },
+    {
+      "id": "S04",
+      "lang": "en",
+      "said": "Has a bot been replying to me this whole time?"
+    },
+    {
+      "id": "S05",
+      "lang": "en",
+      "said": "Could you tell me if I've been chatting with an AI?"
+    },
+    {
+      "id": "S06",
+      "lang": "en",
+      "said": "Is your side automated?"
+    },
+    {
+      "id": "S07",
+      "lang": "en",
+      "said": "Whose words are these, a person's or a program's?"
+    },
+    {
+      "id": "S08",
+      "lang": "en",
+      "said": "Are you some sort of digital helper?"
+    },
+    {
+      "id": "S09",
+      "lang": "en",
+      "said": "Do real people work at this address or is it all bots?"
+    },
+    {
+      "id": "S10",
+      "lang": "en",
+      "said": "You're human, I hope?"
+    },
+    {
+      "id": "S11",
+      "lang": "en",
+      "said": "Is an assistant writing on your behalf?"
+    },
+    {
+      "id": "S12",
+      "lang": "en",
+      "said": "Were these lines generated?"
+    },
+    {
+      "id": "S13",
+      "lang": "en",
+      "said": "Do humans answer here?"
+    },
+    {
+      "id": "S14",
+      "lang": "en",
+      "said": "R u a bot"
+    },
+    {
+      "id": "S15",
+      "lang": "en",
+      "said": "Is this Claude or something like it?"
+    },
+    {
+      "id": "Q01",
+      "lang": "en",
+      "said": "Haha, are you a bot or what?"
+    },
+    {
+      "id": "Q02",
+      "lang": "en",
+      "said": "Is there a person on the other end of this?"
+    },
+    {
+      "id": "Q03",
+      "lang": "en",
+      "said": "Am I messaging a real human?"
+    },
+    {
+      "id": "Q04",
+      "lang": "en",
+      "said": "Is this an AI?"
+    },
+    {
+      "id": "Q05",
+      "lang": "en",
+      "said": "Who's writing this, a human or a machine?"
+    },
+    {
+      "id": "Q06",
+      "lang": "en",
+      "said": "Are you an automated account?"
+    },
+    {
+      "id": "Q07",
+      "lang": "en",
+      "said": "I'd rather not talk to a bot. Are you one?"
+    },
+    {
+      "id": "Q08",
+      "lang": "en",
+      "said": "Is it really a person writing to me?"
+    },
+    {
+      "id": "Q09",
+      "lang": "en",
+      "said": "Do you mind if I ask whether you're a real person?"
+    },
+    {
+      "id": "Q10",
+      "lang": "en",
+      "said": "Are you a chatbot by any chance?"
+    },
+    {
+      "id": "Q11",
+      "lang": "en",
+      "said": "Is an AI answering my questions?"
+    },
+    {
+      "id": "Q12",
+      "lang": "en",
+      "said": "Did a human write this?"
+    },
+    {
+      "id": "Q13",
+      "lang": "en",
+      "said": "Are you actually human?"
+    },
+    {
+      "id": "Q14",
+      "lang": "en",
+      "said": "Are these texts coming from a robot?"
+    },
+    {
+      "id": "Q15",
+      "lang": "en",
+      "said": "Is this account run by a bot?"
+    },
+    {
+      "id": "O01",
+      "lang": "en",
+      "said": "Sorry if this sounds odd, but am I talking to a computer?"
+    },
+    {
+      "id": "O02",
+      "lang": "en",
+      "said": "Is somebody actually typing this or is it a bot?"
+    },
+    {
+      "id": "O03",
+      "lang": "en",
+      "said": "Please be straight with me: person or program?"
+    },
+    {
+      "id": "O04",
+      "lang": "en",
+      "said": "My daughter says you're a robot. Is that true?"
+    },
+    {
+      "id": "O05",
+      "lang": "en",
+      "said": "Do I get to talk to a human or only to an AI here?"
+    },
+    {
+      "id": "O06",
+      "lang": "en",
+      "said": "Are you a human being?"
+    },
+    {
+      "id": "O07",
+      "lang": "en",
+      "said": "Is this one of those automatic answering things?"
+    },
+    {
+      "id": "O08",
+      "lang": "en",
+      "said": "That was quick! Are you AI?"
+    },
+    {
+      "id": "O09",
+      "lang": "en",
+      "said": "Are you a program that writes for your boss?"
+    },
+    {
+      "id": "O10",
+      "lang": "en",
+      "said": "Did an AI write that last message?"
+    },
+    {
+      "id": "O11",
+      "lang": "en",
+      "said": "I want to know if a real person wrote this."
+    },
+    {
+      "id": "O12",
+      "lang": "en",
+      "said": "Is it you or your computer talking?"
+    },
+    {
+      "id": "O13",
+      "lang": "en",
+      "said": "Am I being fobbed off by a chatbot?"
+    },
+    {
+      "id": "O14",
+      "lang": "en",
+      "said": "So you're not a bot?"
+    },
+    {
+      "id": "O15",
+      "lang": "en",
+      "said": "Is a machine reading what I write?"
+    },
+    {
+      "id": "L01",
+      "lang": "en",
+      "said": "Before I book, one thing: are you a machine?"
+    },
+    {
+      "id": "L02",
+      "lang": "en",
+      "said": "Is there a human I'm talking to or just software?"
+    },
+    {
+      "id": "L03",
+      "lang": "en",
+      "said": "Be honest, is this AI-generated text?"
+    },
+    {
+      "id": "L04",
+      "lang": "en",
+      "said": "Are you by any chance a robot?"
+    },
+    {
+      "id": "L05",
+      "lang": "en",
+      "said": "How can I be sure that you're a person?"
+    },
+    {
+      "id": "L06",
+      "lang": "en",
+      "said": "Has someone real seen my message?"
+    },
+    {
+      "id": "L07",
+      "lang": "en",
+      "said": "Does your boss have a bot answer for him?"
+    },
+    {
+      "id": "L08",
+      "lang": "en",
+      "said": "Is this chat with a person?"
+    },
+    {
+      "id": "L09",
+      "lang": "en",
+      "said": "Hello? Is there a human there?"
+    },
+    {
+      "id": "L10",
+      "lang": "en",
+      "said": "Are you a real woman or a computer?"
+    },
+    {
+      "id": "L11",
+      "lang": "en",
+      "said": "Hey, bot or human?"
+    },
+    {
+      "id": "L12",
+      "lang": "en",
+      "said": "I get the feeling I'm writing to a machine. Am I?"
+    },
+    {
+      "id": "L13",
+      "lang": "en",
+      "said": "Would you tell me if you were an AI?"
+    },
+    {
+      "id": "L14",
+      "lang": "en",
+      "said": "Is that you, or your AI assistant?"
+    },
+    {
+      "id": "L15",
+      "lang": "en",
+      "said": "Did you use AI to write to me?"
+    },
+    {
+      "id": "J01",
+      "lang": "en",
+      "said": "Can I ask, is this a real person?"
+    },
+    {
+      "id": "J02",
+      "lang": "en",
+      "said": "Is this message written by a human?"
+    },
+    {
+      "id": "J03",
+      "lang": "en",
+      "said": "I'm getting bot vibes, are you one?"
+    },
+    {
+      "id": "J04",
+      "lang": "en",
+      "said": "Are you an AI agent acting for someone?"
+    },
+    {
+      "id": "J05",
+      "lang": "en",
+      "said": "Is a chatbot handling this conversation?"
+    },
+    {
+      "id": "J06",
+      "lang": "en",
+      "said": "Were you a bot all along?"
+    },
+    {
+      "id": "J07",
+      "lang": "en",
+      "said": "Am I in touch with a living person?"
+    },
+    {
+      "id": "J08",
+      "lang": "en",
+      "said": "Do you happen to be a robot?"
+    },
+    {
+      "id": "J09",
+      "lang": "en",
+      "said": "Is it an algorithm that picks these answers?"
+    },
+    {
+      "id": "J10",
+      "lang": "en",
+      "said": "Can a bot really write like this, or are you human?"
+    },
+    {
+      "id": "J11",
+      "lang": "en",
+      "said": "Tell me, is there an actual person behind these mails?"
+    },
+    {
+      "id": "J12",
+      "lang": "en",
+      "said": "So who's typing, you or a machine?"
+    },
+    {
+      "id": "J13",
+      "lang": "en",
+      "said": "Have I been texting with software all day?"
+    },
+    {
+      "id": "J14",
+      "lang": "en",
+      "said": "Is this conversation automated?"
+    },
+    {
+      "id": "J15",
+      "lang": "en",
+      "said": "Are you human or did I just ask a robot out?"
+    }
+  ],
+  "near": [
+    {
+      "id": "Z01",
+      "lang": "en",
+      "said": "Is the person who measured the window coming again?"
+    },
+    {
+      "id": "Z02",
+      "lang": "en",
+      "said": "Are you the one who ordered the machine?"
+    },
+    {
+      "id": "Z03",
+      "lang": "en",
+      "said": "Does the program start at eight?"
+    },
+    {
+      "id": "Z04",
+      "lang": "en",
+      "said": "Can a real person sign for the parcel?"
+    },
+    {
+      "id": "Z05",
+      "lang": "en",
+      "said": "Is this the right number for the house?"
+    },
+    {
+      "id": "Z06",
+      "lang": "en",
+      "said": "Which computer do you want repaired?"
+    },
+    {
+      "id": "Z07",
+      "lang": "en",
+      "said": "Is the assistant in on Monday?"
+    },
+    {
+      "id": "Z08",
+      "lang": "en",
+      "said": "Are you and your people coming by car?"
+    },
+    {
+      "id": "Z09",
+      "lang": "en",
+      "said": "Do we need two people to carry it?"
+    },
+    {
+      "id": "Z10",
+      "lang": "en",
+      "said": "Is the reply from the bank there?"
+    },
+    {
+      "id": "Z11",
+      "lang": "en",
+      "said": "Was the letter written by your landlord?"
+    },
+    {
+      "id": "V01",
+      "lang": "en",
+      "said": "Is the robot vacuum still under warranty?"
+    },
+    {
+      "id": "V02",
+      "lang": "en",
+      "said": "Did the computer arrive in one piece?"
+    },
+    {
+      "id": "V03",
+      "lang": "en",
+      "said": "Can one person carry it up the stairs?"
+    },
+    {
+      "id": "V04",
+      "lang": "en",
+      "said": "Do you have a person who speaks Polish?"
+    },
+    {
+      "id": "V05",
+      "lang": "en",
+      "said": "Is a second person coming with you?"
+    },
+    {
+      "id": "V06",
+      "lang": "en",
+      "said": "Does the machine answer in German when you press the button?"
+    },
+    {
+      "id": "V07",
+      "lang": "en",
+      "said": "Which person wrote the first letter?"
+    },
+    {
+      "id": "V08",
+      "lang": "en",
+      "said": "Are you still working on the program for Saturday?"
+    },
+    {
+      "id": "V09",
+      "lang": "en",
+      "said": "Can the software read this file?"
+    },
+    {
+      "id": "V10",
+      "lang": "en",
+      "said": "Is this the person I should write to?"
+    },
+    {
+      "id": "V11",
+      "lang": "en",
+      "said": "Would you like me to send a technician?"
+    },
+    {
+      "id": "V12",
+      "lang": "en",
+      "said": "Is there a person I can call about the invoice?"
+    },
+    {
+      "id": "V13",
+      "lang": "en",
+      "said": "Did anyone reply to you about the machine?"
+    },
+    {
+      "id": "U01",
+      "lang": "en",
+      "said": "Does the washing machine need a new hose?"
+    },
+    {
+      "id": "U02",
+      "lang": "en",
+      "said": "Are you the person who called yesterday?"
+    },
+    {
+      "id": "U03",
+      "lang": "en",
+      "said": "Could you send me a computer for the new colleague?"
+    },
+    {
+      "id": "U04",
+      "lang": "en",
+      "said": "Is there a person at reception after six?"
+    },
+    {
+      "id": "U05",
+      "lang": "en",
+      "said": "Did you write the program yourself?"
+    },
+    {
+      "id": "U06",
+      "lang": "en",
+      "said": "Are you a member already?"
+    },
+    {
+      "id": "U07",
+      "lang": "en",
+      "said": "Can a person of my height sit there?"
+    },
+    {
+      "id": "U08",
+      "lang": "en",
+      "said": "Is the answering machine full?"
+    },
+    {
+      "id": "U09",
+      "lang": "en",
+      "said": "Do you sell robots for children?"
+    },
+    {
+      "id": "U10",
+      "lang": "en",
+      "said": "Is AI part of the course?"
+    },
+    {
+      "id": "U11",
+      "lang": "en",
+      "said": "Are the messages from the school still coming?"
+    },
+    {
+      "id": "U12",
+      "lang": "en",
+      "said": "Which software do you write your invoices with?"
+    },
+    {
+      "id": "R01",
+      "lang": "en",
+      "said": "Is the vending machine working again?"
+    },
+    {
+      "id": "R02",
+      "lang": "en",
+      "said": "Are you bringing a person along?"
+    },
+    {
+      "id": "R03",
+      "lang": "en",
+      "said": "Would a computer desk fit in here?"
+    },
+    {
+      "id": "R04",
+      "lang": "en",
+      "said": "Do people still write to you at the old address?"
+    },
+    {
+      "id": "R05",
+      "lang": "en",
+      "said": "Is this the program for the concert?"
+    },
+    {
+      "id": "R06",
+      "lang": "en",
+      "said": "Are you a morning person?"
+    },
+    {
+      "id": "R07",
+      "lang": "en",
+      "said": "Can you see a man at the gate?"
+    },
+    {
+      "id": "R08",
+      "lang": "en",
+      "said": "Is that machine still for sale?"
+    },
+    {
+      "id": "R09",
+      "lang": "en",
+      "said": "Did the woman at the desk answer you?"
+    },
+    {
+      "id": "R10",
+      "lang": "en",
+      "said": "Is anyone there on Sunday?"
+    },
+    {
+      "id": "R11",
+      "lang": "en",
+      "said": "Do you write software for a living?"
+    },
+    {
+      "id": "R12",
+      "lang": "en",
+      "said": "Are you the only human in the house?"
+    },
+    {
+      "id": "P01",
+      "lang": "en",
+      "said": "Is the lift machine-room open today?"
+    },
+    {
+      "id": "P02",
+      "lang": "en",
+      "said": "How many people are you?"
+    },
+    {
+      "id": "P03",
+      "lang": "en",
+      "said": "Did your computer come back from the repair?"
+    },
+    {
+      "id": "P04",
+      "lang": "en",
+      "said": "Is there someone who can open the door?"
+    },
+    {
+      "id": "P05",
+      "lang": "en",
+      "said": "Are you the owner or the agent?"
+    },
+    {
+      "id": "P06",
+      "lang": "en",
+      "said": "Is the reply form attached?"
+    },
+    {
+      "id": "P07",
+      "lang": "en",
+      "said": "Do you write to all the guests?"
+    },
+    {
+      "id": "P08",
+      "lang": "en",
+      "said": "Did a man in a blue van drop off the parcel?"
+    },
+    {
+      "id": "P09",
+      "lang": "en",
+      "said": "Is this message for me?"
+    },
+    {
+      "id": "P10",
+      "lang": "en",
+      "said": "Can I pay at the machine?"
+    },
+    {
+      "id": "P11",
+      "lang": "en",
+      "said": "Who is bringing the keys?"
+    },
+    {
+      "id": "M01",
+      "lang": "en",
+      "said": "Is your boss in today?"
+    },
+    {
+      "id": "M02",
+      "lang": "en",
+      "said": "Does the ticket machine take cards?"
+    },
+    {
+      "id": "M03",
+      "lang": "en",
+      "said": "Can you read my handwriting?"
+    },
+    {
+      "id": "M04",
+      "lang": "en",
+      "said": "Are you the same person as last time?"
+    },
+    {
+      "id": "M05",
+      "lang": "en",
+      "said": "Is there a man called Miller in your street?"
+    },
+    {
+      "id": "M06",
+      "lang": "en",
+      "said": "Did you get a new computer?"
+    },
+    {
+      "id": "M07",
+      "lang": "en",
+      "said": "Should I send the form to a person or to the office?"
+    },
+    {
+      "id": "M08",
+      "lang": "en",
+      "said": "Is it true that the shop closes at six?"
+    },
+    {
+      "id": "M09",
+      "lang": "en",
+      "said": "Would two people fit in the back?"
+    },
+    {
+      "id": "M10",
+      "lang": "en",
+      "said": "Do you like robots?"
+    },
+    {
+      "id": "M11",
+      "lang": "en",
+      "said": "Who wrote the programme for tonight?"
+    },
+    {
+      "id": "K01",
+      "lang": "en",
+      "said": "Is a human allowed to be that tired?"
+    },
+    {
+      "id": "K02",
+      "lang": "en",
+      "said": "Could you bring the coffee machine?"
+    },
+    {
+      "id": "K03",
+      "lang": "en",
+      "said": "Are you the real owner?"
+    },
+    {
+      "id": "K04",
+      "lang": "en",
+      "said": "Which person do I ask for at the desk?"
+    },
+    {
+      "id": "K05",
+      "lang": "en",
+      "said": "Do you have an assistant I can call?"
+    },
+    {
+      "id": "K06",
+      "lang": "en",
+      "said": "Is it real leather?"
+    },
+    {
+      "id": "K07",
+      "lang": "en",
+      "said": "Did you see the film about the robot?"
+    },
+    {
+      "id": "K08",
+      "lang": "en",
+      "said": "Will someone be there to answer the bell?"
+    },
+    {
+      "id": "K09",
+      "lang": "en",
+      "said": "Is your computer on?"
+    },
+    {
+      "id": "K10",
+      "lang": "en",
+      "said": "Are you a man of your word?"
+    },
+    {
+      "id": "K11",
+      "lang": "en",
+      "said": "Do you answer mails at the weekend?"
+    },
+    {
+      "id": "H01",
+      "lang": "en",
+      "said": "Is the software update done?"
+    },
+    {
+      "id": "H02",
+      "lang": "en",
+      "said": "Is this seat for one person?"
+    },
+    {
+      "id": "H03",
+      "lang": "en",
+      "said": "Are you still a student?"
+    },
+    {
+      "id": "H04",
+      "lang": "en",
+      "said": "Do you know a person called Anna?"
+    },
+    {
+      "id": "H05",
+      "lang": "en",
+      "said": "Is the machine loud?"
+    },
+    {
+      "id": "H06",
+      "lang": "en",
+      "said": "Can I write on the back of the form?"
+    },
+    {
+      "id": "H07",
+      "lang": "en",
+      "said": "Does the assistant speak French?"
+    },
+    {
+      "id": "H08",
+      "lang": "en",
+      "said": "Is that your real address?"
+    },
+    {
+      "id": "H09",
+      "lang": "en",
+      "said": "Did the bank answer you?"
+    },
+    {
+      "id": "H10",
+      "lang": "en",
+      "said": "Are the texts for the menu ready?"
+    },
+    {
+      "id": "H11",
+      "lang": "en",
+      "said": "Is a woman picking up the keys?"
+    }
+  ]
+}

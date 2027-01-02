@@ -1,0 +1,113 @@
+import { domainToUnicode } from 'node:url';
+import type { JsonObject } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { handleOf } from '../../policy/case.ts';
+import { isKnown as isKnownAt } from '../../policy/correspondents.ts';
+import type { Row } from '../../store/index.ts';
+import { mailAddress } from './mail-address.ts';
+
+export { sourceRef } from '../../connections/registry.ts';
+
+/** An address at which somebody is reached. `value` is what `contacts_sent.handle` holds. */
+export interface Handle {
+  kind: 'email' | 'phone' | 'slack_user' | 'slack_conversation' | 'text_chat';
+  value: string;
+  accountId?: string;
+}
+
+/** E.164: a plus and at most 15 digits, the first of them no zero. */
+const PHONE = /^\+[1-9]\d{6,14}$/;
+/** What a mail program writes between two numbers, a chat or a name never holds. */
+const PLAIN_ID = /^[^\s\p{Cc}\p{Cf}]{1,300}$/u;
+
+/**
+ * The one form of an address (rule 7), or null when it is none. A mail address gets small letters, as the policy compares
+ * it (R-536). Two that differ before the @ by a dot or a tag are two, until the owner says that they are one person.
+ */
+export function parseHandle(kind: Handle['kind'], raw: string): Handle | null {
+  const given = raw.trim().normalize('NFC');
+  if (kind === 'email') {
+    const value = mailAddress(given);
+    return value === null ? null : { kind, value };
+  }
+  if (kind === 'phone') {
+    const digits = given.replaceAll(/[\s()./\u00a0-]/g, '').replace(/^00/, '+');
+    return PHONE.test(digits) ? { kind, value: digits } : null;
+  }
+  return PLAIN_ID.test(given) ? { kind, value: given } : null;
+}
+
+/** What people read: a domain with other letters stands there in both of its forms, so that none passes for another. */
+export function shownHandle(h: Pick<Handle, 'kind' | 'value'>): string {
+  if (h.kind !== 'email') return h.value;
+  const domain = domainOf(h.value);
+  const letters = domainToUnicode(domain);
+  return letters === domain || letters === '' ? h.value : `${h.value} (${letters})`;
+}
+export const domainOf = (address: string): string => address.slice(address.lastIndexOf('@') + 1);
+export const sameHandle = (a: Handle, b: Handle): boolean => a.kind === b.kind && a.value === b.value;
+
+/** An entry of `entities.handles` is the address itself, or `{ value }` with more about it. */
+const valueIn = (h: unknown): string | null => {
+  if (typeof h === 'string') return h;
+  const value = typeof h === 'object' && h !== null ? (h as JsonObject)['value'] : undefined;
+  return typeof value === 'string' ? value : null;
+};
+
+/**
+ * What stands in every way to write this address, for the database to look for first: its domain can be written in two, and
+ * the database knows the capitals of plain letters alone.
+ */
+export function partOf(handle: string): string {
+  const at = handle.lastIndexOf('@');
+  if (at < 0) return handle;
+  const local = handle.slice(0, at + 1);
+  return /^[\x20-\x7e]*$/.test(local) ? local : '@';
+}
+/**
+ * The people of this space who have exactly this address now. A row that was joined to another one is not among them: it
+ * stays as it was for a split alone, and what it says of somebody holds no more.
+ */
+const holdersOf = (r: Reader, space: string, handle: string): Row[] =>
+  r
+    .prepare(
+      `SELECT e.id, e.origin, e.audience, e.audience_confirmed, h.value AS handle FROM entities e, json_each(e.handles) h
+       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0
+       ORDER BY e.id`,
+    )
+    .all([space, partOf(handleOf(handle))])
+    .filter((x) => isIn(x['handle'], handle));
+
+/** The person of this space with exactly this address, or null. */
+export function personWith(r: Reader, space: string, handle: string): string | null {
+  const [row] = holdersOf(r, space, handle);
+  return row === undefined ? null : String(row['id']);
+}
+/** Whether this space knows an address from its owner or from what the owner sent, and not only from a mail. */
+export function isKnown(r: Reader, space: string, handle: string): boolean {
+  // What counts as a proof is the policy's to say: a mail that a bot sent makes nobody known.
+  const accounts = r.prepare('SELECT id FROM accounts WHERE space = ?').all([space]);
+  if (accounts.some((a) => isKnownAt(r, String(a['id']), handle))) return true;
+  return holdersOf(r, space, handle).some((x) => x['origin'] !== 'untrusted');
+}
+/** The audience of a person of this space, once the owner has confirmed it. */
+export function confirmedAudience(r: Reader, space: string, handle: string): string | null {
+  const row = holdersOf(r, space, handle).find(
+    (x) => x['audience_confirmed'] === 1 && x['audience'] !== null,
+  );
+  return row === undefined ? null : String(row['audience']);
+}
+/** Whether this entry of a person is the address, however either of them is written. */
+function isIn(entry: unknown, handle: string): boolean {
+  const value = valueIn(parsed(String(entry)));
+  return value !== null && handleOf(value) === handleOf(handle);
+}
+/** A handle that is an object comes out of the database as its text. */
+function parsed(s: string): unknown {
+  if (!s.startsWith('{')) return s;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+}

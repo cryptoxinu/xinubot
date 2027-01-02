@@ -87,7 +87,10 @@ function once(client: Client, at: Cursor, signal: AbortSignal, to: Follower): Pr
   const headers = signedHeaders({ ...pairing, epoch: '' }, 'GET', path);
   const url = new URL(path, connection.url);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(url, { headers, perMessageDeflate: false, handshakeTimeout: 10_000 });
+  const ws = new WebSocket(url, {
+    ...{ headers, perMessageDeflate: false, handshakeTimeout: 10_000 },
+    ...connection.dial(),
+  });
   return new Promise((resolve, reject) => {
     let open = false;
     let quiet: NodeJS.Timeout | undefined;

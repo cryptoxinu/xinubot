@@ -1,0 +1,72 @@
+{
+  "phone": {
+    "scalar": "_TIYRFoJo5QbWfSOSvZACu6gsLDaEnoKxJGjf3T04k8",
+    "point": "BCWrIFILjUgEwh_xW2lTtWE0kyRukYl62punAf5EyoGY5nIdy7oVmaysKpSDLcoYDkYO3_tyRlydZ9SpAhZ6KnM",
+    "deviceId": "dev_01JZ0000000000000000000001"
+  },
+  "cases": [
+    {
+      "name": "an approval",
+      "sender": "GywGs0lpH_QhG2dawg_ixFg9gnTkHPnqSe5kZLlC2QY",
+      "nonce": "fkevFY6dtU_F5JAp",
+      "body": {
+        "kind": "approval",
+        "title": "Mara asks for your OK",
+        "body": "Pay 18.40 EUR at shop.example",
+        "url": "xinubot://thread/thr_01JZ0000000000000000000001/card/crd_01JZ0000000000000000000002",
+        "cardId": "crd_01JZ0000000000000000000002",
+        "actionId": "act_01JZ0000000000000000000003",
+        "badge": 2
+      },
+      "sealed": {
+        "v": 1,
+        "id": "00000000-0000-4000-8000-000000000000",
+        "epk": "BLh13Zy--Jr11G97PqvFgCXzw3WRJhkyhRRVDXv1h-ttbIs5u-fDpA-U97OCXoQ1iXT6mkks-dpHZz0S77_hvr0",
+        "nonce": "fkevFY6dtU_F5JAp",
+        "box": "CVLGB5HYsyxdA5nZArT-7GZim7kYRnXssOYh4JKeAvVt2kamBkamVN_uToNNZpqZOM-ezlPmxXND7veUI6iiRKYuq9cCSCaVSgJ8Ug152fkJMhL-x5g217uFjAM0pqZ3jRtmfTXeX3qKJX5vgQWu49PhQlyyRGI5UkmOdd970-YJ815w8_chWJqfZ-eRX72xSWoOBnmd07WYNKvKZ0USzr1C_He_q4RIffA7vR-VPx6NxtTv3mxds5RoV50daBBfuYT7X6GrzLJa-5qjXC7bkSy-kl5zL7qFD_jqZvUZvvMIMShvMBr7zCub2IxwKg5l76I09dQzibS8DWg8lwnTzgc2eefSyTBpkpT0cmFH0iwr08VLT7-meh4hfijhQwzi70tE-woU"
+      }
+    },
+    {
+      "name": "words of every kind",
+      "sender": "fa6w1Ud2m7D4vNkO_WMgnO4X59xz_9YpqbxkTGgwVLU",
+      "nonce": "ZU4sh9eCDL6xtbVQ",
+      "body": {
+        "kind": "answer",
+        "title": "Größe 🌊",
+        "body": "שלום — \"quoted\" \\ and more",
+        "url": "xinubot://thread/thr_01JZ0000000000000000000001",
+        "badge": 0
+      },
+      "sealed": {
+        "v": 1,
+        "id": "00000001-0000-4000-8000-000000000000",
+        "epk": "BCZdLDJWVOeCDvvuAQU5IwD5inkrdfqcJYQbUYY5e1Ns64v7Eyub5ZKe5cdk344SLWxC0BnRVqIPIQR8ahoaFHI",
+        "nonce": "ZU4sh9eCDL6xtbVQ",
+        "box": "sXB4VoXy65tsDUElv8NygYsz07PbDcgNrKjif0fvpCBrL5UjTXlgJ3Ir1BkG7tidr3A5Um1xlzAc71qeHl4vbrFQ5nsR0UVMSnRv1DCuGEhv5XPSh40lRWZwo1C2SESfHFtuHewY_kbMjjdYgCL2Iy-laiKTWbSY37tYgb--lrG3KInd0HP5RjfCIU0X9VHkvaitvE9HMShoNmYneQf6JRD8j-6neEla7Q"
+      }
+    },
+    {
+      "name": "notices to take away",
+      "sender": "9B_BZzhvagxIun_ClAMxKm-UgynF4-vz5wxG8eN0wzw",
+      "nonce": "6InTC4VCHozIMNFf",
+      "body": {
+        "kind": "withdraw",
+        "title": "",
+        "body": "",
+        "url": "",
+        "badge": 1,
+        "ids": [
+          "crd_01JZ0000000000000000000002",
+          "thr_01JZ0000000000000000000001"
+        ]
+      },
+      "sealed": {
+        "v": 1,
+        "id": "00000002-0000-4000-8000-000000000000",
+        "epk": "BDJQI_qs1LzzRSzjM_xrzpat4OZ1_h4qAQrH2UvxAqnFLjYKuV5CrfcvY0--wmPjJ4qlBt4KyxbxXZ2_I1RmIHM",
+        "nonce": "6InTC4VCHozIMNFf",
+        "box": "XvlL5_oNABjDa-Vt5ZqncmEUjLx-vZFSJ5h5VhXPQ84jFC7qM8es1YaHrFAUtxFLraLCRzHzh_j8p--k9wHzIKyz8p7okOd6wL9QhJ4jlaf-KthU4dEneycdERC2gm8f0RmZRauoZx7Q6BUauUD70jYvZzQfIvTiWtJaY2wU8Qldh9hQjeWXoeTGkAYrtZUQZetVGL8"
+      }
+    }
+  ]
+}

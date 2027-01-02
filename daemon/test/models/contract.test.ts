@@ -67,6 +67,20 @@ const calls = (events: ModelEvent[]) => events.filter((e) => e.type === 'tool_ca
 const body = (lab: Lab, n: number): JsonObject =>
   JSON.parse(lab.server.calls()[n]?.body ?? '{}') as JsonObject;
 
+test('contract.usage: a silent Anthropic turn pays only for the prompt', async (t) => {
+  const lab = await route(t, 'anthropic', [
+    { events: [{ text: '' }, { usage: { input: 123, output: 0 } }, { stop: 'end' }] },
+  ]);
+  const events = await lab.ask({ chain: MAIN });
+  const bill = events.find((e) => e.type === 'usage');
+  assert.deepEqual(
+    [textOf(events), bill?.estimated, bill?.usage.output, bill?.costMicro],
+    ['', false, 0, 246],
+  );
+  lab.script.check();
+  lab.gate.check();
+});
+
 for (const wire of WIRES) {
   test(`contract.streaming: ${wire}`, async (t) => {
     const turns: Turn[] = [{ events: [{ text: 'Ein Gruß, 你好, in pieces', chunks: 4 }, { stop: 'end' }] }];
@@ -128,8 +142,13 @@ for (const wire of WIRES) {
     const second = await lab.ask({ chain: MAIN, tools, messages });
     assert.equal(textOf(second), 'Both are done');
     const sent = lab.server.calls()[1]?.body ?? '';
-    assert.ok(sent.indexOf('files listed') < sent.indexOf('mail failed'), sent);
-    assert.ok(sent.indexOf('mail failed') < sent.indexOf('and?'), sent);
+    const places = ['files listed', 'mail failed', 'and?'].map((words) => sent.indexOf(words));
+    assert.ok(!places.includes(-1), sent);
+    assert.deepEqual(
+      places,
+      places.toSorted((a, b) => a - b),
+      sent,
+    );
     lab.script.check();
   });
 
@@ -420,9 +439,12 @@ test('render.stable_bytes: the same request is the same bytes a hundred times, w
       const tools = [i % 2 === 0 ? tool('files') : turned, tool('a')];
       await lab.ask({ chain: MAIN, tools, system: [{ text: 'sys', cacheMark: true }] });
     }
+    lab.script.check();
+    assert.equal(lab.server.calls().length, 100, wire);
     assert.equal(new Set(lab.server.calls().map((r) => r.body)).size, 1, wire);
     const { body: sent = '' } = lab.server.calls()[0] ?? {};
-    assert.ok(sent.indexOf('The tool files') < sent.indexOf('The tool a'));
+    const [files, a] = [sent.indexOf('The tool files'), sent.indexOf('The tool a')];
+    assert.ok(files >= 0 && files < a, wire);
   }
 });
 

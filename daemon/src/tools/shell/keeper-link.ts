@@ -20,8 +20,8 @@ export interface KeeperParts {
   keeper?: readonly [program: string, ...more: string[]];
 }
 
-/** `look`: who belongs to the job. `term`: asks each of them to end. `end`: ends them, and answers who is left. */
-export type Order = 'look' | 'term' | 'end';
+/** `look`: who belongs to the job. `peek`: what those of the last look use now. `term`: asks each of them to end. `end`: ends them, and answers who is left. */
+export type Order = 'look' | 'peek' | 'term' | 'end';
 
 /** The daemon's side of the keeper of one job (`keeper.ts`). */
 export class KeeperLink {

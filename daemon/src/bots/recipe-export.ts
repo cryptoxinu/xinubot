@@ -2,6 +2,12 @@ import type { BotRecipe, Json, JsonObject, RecipeFile } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
+import { readTask } from '../tasks/schema/check.ts';
+import { taskToShare } from '../tasks/share/out.ts';
+import type { PlainTask } from '../tasks/share/plain-task.ts';
+import { textOf } from '../tasks/teach/files.ts';
+import { REMOVED } from '../vault/chip.ts';
+import { STAND_INS } from '../vault/file-text.ts';
 import { frontOf, withFront } from './front-matter.ts';
 import { originsOf } from './home-log.ts';
 import { type HomeKind, kindOf } from './home-paths.ts';
@@ -17,7 +23,11 @@ export interface Removed {
 }
 
 /** Kinds of files that never leave with a bot (rule 27). */
-const NEVER: Partial<Record<HomeKind, string>> = { journal: 'journal', corrections: 'correction' };
+const NEVER: Partial<Record<HomeKind, string>> = {
+  ...{ journal: 'journal', corrections: 'correction' },
+  // What it may read was given to a chat here.
+  system: 'system',
+};
 
 /**
  * A bot as a file for another installation: its texts of one space, and of what it may do the names of its tools alone.
@@ -25,7 +35,16 @@ const NEVER: Partial<Record<HomeKind, string>> = { journal: 'journal', correctio
  */
 export function recipeOf(
   r: Reader,
-  o: { bot: Bot; space: string; view: HomeView; includeNotes: boolean; now: number; redactor: Redactor },
+  o: {
+    bot: Bot;
+    space: string;
+    view: HomeView;
+    includeNotes: boolean;
+    now: number;
+    redactor: Redactor;
+    /** Whether the talk that asks may know of this file. One that it may not is left out, and nothing says so. */
+    mayHear: (path: string) => boolean;
+  },
 ): { recipe: BotRecipe; removed: Removed[] } {
   const { bot, space, view } = o;
   const { file, rights, slug } = bot;
@@ -37,9 +56,10 @@ export function recipeOf(
   /** The skills that another space has, each counted once, with every file of it. */
   const elsewhere = new Set<string>();
   const texts = new Map<string, string>();
-  for (const path of view.list(root)) {
+  for (const path of view.list(root).filter(o.mayHear)) {
     const kind = kindOf(path);
-    const text = view.read(path);
+    // What the vault holds of the owner is not even named to others.
+    const text = view.read(path)?.replace(STAND_INS, REMOVED) ?? null;
     if (kind === null || text === null || kind === 'bot') continue;
     if (kind === 'skill') {
       const main = mainFileOf(path);
@@ -72,12 +92,35 @@ export function recipeOf(
     leave(why);
     return [];
   });
-  const skills = folders('skills').map(([name, files]) => ({
-    name,
-    files: files.map((f) => (f.path === 'SKILL.md' ? { ...f, text: skillPlain(f.text) } : f)),
-  }));
+  const skills = folders('skills').flatMap(([name, files]) => {
+    const json = files.find((f) => f.path === 'task.json')?.text;
+    if (json === undefined)
+      return [
+        {
+          name,
+          files: files.map((f) => (f.path === 'SKILL.md' ? { ...f, text: skillPlain(f.text) } : f)),
+        },
+      ];
+    // What the owner taught goes as a task that travels, or not at all (SEC-380).
+    const made = taskFrom(r, json, { space, redactor: o.redactor, at: o.now });
+    if (typeof made === 'string') {
+      leave(made);
+      return [];
+    }
+    if (made.left.length > 0) leave('task_part', made.left.length);
+    return [
+      {
+        name,
+        files: [
+          { path: 'SKILL.md', text: skillPlain(textOf(made.task, space)) },
+          { path: 'task.json', text: jobText(made.task as unknown as Json) },
+        ],
+      },
+    ];
+  });
   const automations = folders('automations').flatMap(([job, files]) => {
     const made = jobFrom(files.find((f) => f.path === 'automation.json')?.text, job, space);
+    if (made === null) return [];
     if (typeof made === 'string') {
       leave(made);
       return [];
@@ -105,7 +148,7 @@ export function recipeOf(
     ...{ skills, automations, plugins: [], gettingStarted: '' },
     ...(allow.length === 0 ? {} : { tools: allow }),
   };
-  const { value, hits } = o.redactor.redactJson(whole as unknown as Json, 'provider');
+  const { value, hits } = o.redactor.redactJson(whole as unknown as Json, 'provider', { thread: null });
   for (const h of hits) leave('secret', h.count);
   return {
     recipe: value as unknown as BotRecipe,
@@ -114,8 +157,8 @@ export function recipeOf(
 }
 export const recipeText = (r: BotRecipe): string => jobText(r as unknown as Json);
 
-/** A note that says nothing of its space may be of either. */
-function whyNoteStays(text: string, space: string): string | null {
+/** Why a note may not leave, or null. One that says nothing of its space may be of either. */
+export function whyNoteStays(text: string, space: string): string | null {
   try {
     const front = frontOf(text);
     if (front['space'] !== space) return 'other_space';
@@ -129,8 +172,18 @@ function skillPlain(text: string): string {
   return withFront(plain, ['allowed-tools'], undefined);
 }
 
+/** The task as it may travel, or why it stays. */
+function taskFrom(r: Reader, json: string, o: Parameters<typeof taskToShare>[2]): PlainTask | string {
+  try {
+    return taskToShare(r, readTask(json), o);
+  } catch (e) {
+    if (!(e instanceof XinuError)) throw e;
+    const { reason } = e.details ?? {};
+    return typeof reason === 'string' ? reason : 'unreadable';
+  }
+}
 /** The job, or why it stays. */
-function jobFrom(text: string | undefined, slug: string, space: string): JsonObject | string {
+function jobFrom(text: string | undefined, slug: string, space: string): JsonObject | string | null {
   let job: Json;
   try {
     job = JSON.parse(text ?? '') as Json;
@@ -138,6 +191,10 @@ function jobFrom(text: string | undefined, slug: string, space: string): JsonObj
     return 'unreadable';
   }
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return 'unreadable';
+  // Code has made it for something of this installation, so it is nothing of the bot.
+  if (job['provenance'] === 'system') return null;
+  // It says when, and with which words of the owner, a task of theirs is done.
+  if (job['task'] !== undefined) return 'routine_of_task';
   const spaces = spacesIn(job);
   return spaces.every((s) => s === space) ? (plainJob({ ...job, slug }, space) as JsonObject) : 'other_space';
 }

@@ -39,6 +39,8 @@ export function subjectOfSend(target: JsonObject): Subject[] {
   if (t.channel === 'slack') return [{ kind: 'conversation', account, conversation: t.conversation }];
   if (t.channel === 'text')
     return t.participants.length === 1 ? [{ kind: 'contact', account, handle: t.participants[0] ?? '' }] : [];
+  // A post is for everybody who reads it.
+  if (t.channel === 'x') return [];
   const people = [...t.to, ...t.cc, ...t.bcc].sort();
   const contact: Subject[] =
     people.length === 1 ? [{ kind: 'contact', account, handle: people[0] ?? '' }] : [];
@@ -56,8 +58,10 @@ const FACTS: Readonly<Record<string, readonly NeededFact[]>> = {
   ...{ computer: [], web_fetch: ['address'] },
 };
 
-export function fixtureSubjects(): void {
-  for (const [tool, needs] of Object.entries(FACTS)) registerFacts(tool, '*', needs);
+/** `brought`: tools whose facts the daemon under test states itself. */
+export function fixtureSubjects(brought: readonly string[] = []): void {
+  for (const [tool, needs] of Object.entries(FACTS))
+    if (!brought.includes(tool)) registerFacts(tool, '*', needs);
   for (const tool of ['fixture_send', 'fixture_card_send'])
     registerSubjectRule(tool, 'send', null, subjectOfSend);
   registerSubjectRule('fixture_open', 'open', null, (t) => [

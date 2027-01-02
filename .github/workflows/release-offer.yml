@@ -1,0 +1,114 @@
+name: release-offer
+
+# The second half of a release, and the owner starts it once both apps were tried by hand (docs/operations/drills.md, drill
+# 5). `scripts/owner-setup.sh <commit> finish <owner/name> <tag>` hands both records in. It looks at everything anew, and
+# authorizes the private copy only when every requirement of lane L33, rule 19, passes.
+on:
+  workflow_dispatch:
+    inputs:
+      hand_trials:
+        description: What was tried by hand on the signed draft (ST-69), as JSON
+        required: true
+      rooms:
+        description: The environments and rules of this repository as an administrator sees them, as JSON
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-offer
+  cancel-in-progress: false
+
+jobs:
+  # The very files that release-mac.yml has signed for this tag and commit.
+  signed:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.which.outputs.run }}
+    steps:
+      - id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/release-mac.yml/runs" \
+            -f event=workflow_dispatch -f branch="$GITHUB_REF_NAME" -f head_sha="$GITHUB_SHA" -f status=success \
+            --jq '[.workflow_runs[].id] | max // empty')
+          [[ $run =~ ^[0-9]+$ ]] || { echo '::error::no run of release-mac has signed this tag and passed'; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # Every requirement of lane L33, rule 19, on one line each, and here none may be missing.
+  release_check:
+    outputs:
+      fingerprint: ${{ steps.files.outputs.fingerprint }}
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: signed
+    runs-on: xcode-27
+    timeout-minutes: 70
+    permissions:
+      # Draft access requires push permission. The evidence step also reads checks and run logs.
+      contents: write
+      checks: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SIGNED_BY: ${{ needs.signed.outputs.run }}
+        run: bash scripts/read-draft.sh "$SIGNED_BY"
+      - id: files
+        run: |
+          set -euo pipefail
+          echo "fingerprint=$(shasum -a 256 "$RUNNER_TEMP/seen" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup
+      # What a Mac sees of both signed apps. It has no secret, and it asks Apple's own programs. It is made here and not in a job
+      # of its own: evidence counts for a day, and "Re-run failed jobs" would keep what another job had made.
+      - run: node evals/update/evidence-mac.ts "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA" >/dev/null 2>&1
+      # What it cannot ask is missing afterwards, and the check then names it.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SIGNED_BY: ${{ needs.signed.outputs.run }}
+        run: >-
+          node evals/update/evidence-asked.ts "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          "$GITHUB_REPOSITORY" "$SIGNED_BY" >/dev/null 2>&1
+      # Both records come out of the file of the event, so that no log shows them.
+      - run: |
+          jq -j '.inputs.hand_trials' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/evidence/st69.json"
+          jq -j '.inputs.rooms' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/evidence/rooms.json"
+      - run: >-
+          scripts/release-check.sh "$RUNNER_TEMP/out" "$RUNNER_TEMP/evidence" "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          "$GITHUB_REPOSITORY"
+
+  # The last step records which files may be copied. It has neither images nor a write token.
+  offer:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: release_check
+    environment: offer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - env:
+          FINGERPRINT: ${{ needs.release_check.outputs.fingerprint }}
+        run: |
+          [[ $FINGERPRINT =~ ^[0-9a-f]{64}$ ]] || exit 1
+          printf '%s\n' "$FINGERPRINT" > "$RUNNER_TEMP/approved"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: approved
+          path: ${{ runner.temp }}/approved
+          if-no-files-found: error
+          overwrite: true

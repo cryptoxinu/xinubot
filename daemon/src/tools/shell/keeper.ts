@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { macSystem } from './mac-system.ts';
-import { type Answer, type Proc, isMark, membersOf, signalMember, sweep } from './members.ts';
+import { type Answer, type Proc, isMark, membersAgain, membersOf, signalMember, sweep } from './members.ts';
 
 /**
  * The keeper of one job: a small program of ours beside the sandbox, that no job can reach. It finds and ends what
@@ -30,8 +30,15 @@ if (record !== null) {
   renameSync(`${record}.new`, record);
 }
 
+let [all, last]: [number, Proc[]] = [0, []];
 const say = (members: Proc[]): void => {
-  process.stdout.write(`${JSON.stringify({ all: system.ids().length, members } satisfies Answer)}\n`);
+  last = members;
+  process.stdout.write(`${JSON.stringify({ all, members } satisfies Answer)}\n`);
+};
+/** With the count of all processes, for which each of them is asked. */
+const sayAll = (members: Proc[]): void => {
+  all = system.ids().length;
+  say(members);
 };
 const finish = (): void => {
   sweep(system, SWEEP_MS);
@@ -45,11 +52,12 @@ process.stdout.on('error', () => undefined);
 for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(name, finish);
 createInterface({ input: process.stdin })
   .on('line', (order) => {
-    if (order === 'end') return say(sweep(system, SWEEP_MS));
+    if (order === 'end') return sayAll(sweep(system, SWEEP_MS));
+    if (order === 'peek') return say(membersAgain(system, last));
     const members = membersOf(system);
     if (order === 'term') for (const p of members) signalMember(system, p, 'SIGTERM');
-    say(members);
+    sayAll(members);
   })
   .on('close', finish);
 // The first answer also shows that the system answers.
-say([]);
+sayAll([]);

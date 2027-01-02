@@ -18,6 +18,8 @@ export const TWO: ModelRef = { provider: 'two', model: 'main' };
 export interface Two extends Lab {
   first: string;
   second: string;
+  /** Gives the limit of a sign-in its name. */
+  name(profile: string, allowance: string): void;
 }
 /** `one` speaks Anthropic's format and has the model `strong`; `two` is a compatible endpoint with `main`. */
 export async function twoProviders(
@@ -38,5 +40,12 @@ export async function twoProviders(
   for (const p of ['one', 'two']) for (const space of ['personal', 'work']) lab.allow(space, p);
   lab.price('one', 'strong', dayPrice('strong'));
   lab.price('two', 'main', dayPrice('main'));
-  return Object.assign(lab, { first, second });
+  const name = (profile: string, allowance: string): void => {
+    lab.f.store?.tx((tx) =>
+      tx
+        .prepare("UPDATE accounts SET config = json_set(config, '$.provider.allowance', ?) WHERE id = ?")
+        .run([allowance, profile]),
+    );
+  };
+  return Object.assign(lab, { first, second, name });
 }

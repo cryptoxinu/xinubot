@@ -15,7 +15,7 @@ interface Receiver {
   id: string;
   send: (c: TrustChange) => Promise<void>;
   /** What it has answered, so that a change goes to it once while it stays attached. */
-  told: Set<string>;
+  told: Map<string, TrustChange>;
   tail: Promise<void>;
 }
 
@@ -27,9 +27,12 @@ export class StoredTrustFeed implements TrustFeed {
   readonly #store: () => Store;
   readonly #clock: Clock;
   readonly #log: Logger;
+  /** A receiver has heard of a key that may count from now on. */
+  readonly #onKeys: () => void;
   readonly #receivers = new Map<string, Receiver>();
 
-  constructor(o: { store: () => Store; clock: Clock; log: Logger }) {
+  constructor(o: { store: () => Store; clock: Clock; log: Logger; onKeys?: () => void }) {
+    this.#onKeys = o.onKeys ?? (() => undefined);
     this.#store = o.store;
     this.#clock = o.clock;
     this.#log = o.log;
@@ -47,7 +50,7 @@ export class StoredTrustFeed implements TrustFeed {
 
   attach(id: string, send: (c: TrustChange) => Promise<void>): Promise<void> {
     // A second connection of the same receiver starts from nothing, and the first gets no more.
-    const r: Receiver = { id, send, told: new Set(), tail: Promise.resolve() };
+    const r: Receiver = { id, send, told: new Map(), tail: Promise.resolve() };
     this.#receivers.set(id, r);
     return this.#tell(r);
   }
@@ -80,24 +83,46 @@ export class StoredTrustFeed implements TrustFeed {
   }
 
   async #deliver(r: Receiver): Promise<void> {
+    let hasKeys = false;
     for (;;) {
       const fresh = this.#store()
         .readTx(trustList)
         .filter((c) => !r.told.has(keyOf(c)));
-      if (fresh.length === 0) return;
+      if (fresh.length === 0) {
+        if (hasKeys) this.#onKeys();
+        return;
+      }
       for (const c of fresh) {
         if (this.#receivers.get(r.id) !== r) throw new XinuError('tool_failed', 'the receiver is gone');
+        // While the one before it was on its way, the owner can have been asked about the device once more.
+        if (
+          c.kind === 'device_vouched' &&
+          !this.#store()
+            .readTx(vouched)
+            .some((v) => keyOf(v) === keyOf(c))
+        )
+          continue;
         const late = (): Error => new XinuError('timeout', 'the receiver did not answer');
         await withDeadline(this.#clock, ANSWER_MS, r.send(c), late);
-        r.told.add(keyOf(c));
+        r.told.set(keyOf(c), c);
+        if (c.kind === 'device_enrol') sayAgain(r, c.deviceId);
+        hasKeys ||=
+          ['device_enrol', 'device_vouched'].includes(c.kind) ||
+          (c.kind === 'key_retired' && c.activates !== undefined);
       }
     }
   }
 }
 
+/** For a node an enrolment is the first that it hears of a device, so whose that is has to be said after it. */
+function sayAgain(r: Receiver, deviceId: string): void {
+  for (const [key, c] of r.told)
+    if (c.kind === 'device_vouched' && c.deviceId === deviceId) r.told.delete(key);
+}
+
 const keyOf = (c: TrustChange): string => canonicalJson(c as unknown as Json);
 
-/** First whatever takes trust away, then the keys that another key enrolled, oldest first. */
+/** First whatever takes trust away, then the keys that another key enrolled, oldest first, and whose they are. */
 export function trustList(r: Reader): TrustChange[] {
   const retired = r
     .prepare(
@@ -138,5 +163,21 @@ export function trustList(r: Reader): TrustChange[] {
       owner: JSON.parse(String(k['owner'])) as OwnerSigned,
       offer: JSON.parse(String(k['offer'])) as PairingOffer,
     }));
-  return [...retired, ...devices, ...grants, ...enrolled];
+  return [...retired, ...devices, ...grants, ...enrolled, ...vouched(r)];
 }
+
+/**
+ * After its keys: at Xinu Host each enrolment through another device begins with the question whose it is, also of one
+ * that was paired there or before anybody noted who let it in. So this is said of all that count here (R-541). Of one that
+ * is being let in once more it waits: Xinu Host can have the new key, and ask, before it stands here.
+ */
+const vouched = (r: Reader): TrustChange[] =>
+  r
+    .prepare(
+      `SELECT id, ifnull(vouched_at, 0) AS at FROM devices WHERE state = 'enrolled' AND is_owners = 1
+         AND id NOT IN (SELECT json_extract(n.value, '$.deviceId') FROM meta m, json_each(m.value) n
+           WHERE m.key = 'enrol_notes')
+       ORDER BY vouched_at, id`,
+    )
+    .all()
+    .map(({ id, at }): TrustChange => ({ kind: 'device_vouched', deviceId: String(id), at: Number(at) }));

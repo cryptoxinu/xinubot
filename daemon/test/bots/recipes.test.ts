@@ -11,7 +11,7 @@ import { codeIs } from '../support/temp-store.ts';
 const exported = async (b: BotsTest, slug: string): Promise<BotRecipe> => {
   const w = await b.atWork({ thread: b.thread('work', slug) });
   const said = await b.admin(w, 'export', { bot: slug, includeNotes: true });
-  const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, said.path), 'utf8');
+  const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, 'files', said.path), 'utf8');
   await w.end();
   return JSON.parse(text) as BotRecipe;
 };

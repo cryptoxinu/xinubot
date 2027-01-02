@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { isOn } from '../features/switches.ts';
 import type { Logger } from '../log.ts';
 import type { ModelRef } from '../models/types.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
@@ -20,8 +22,12 @@ const read = (...path: string[]): string => readFileSync(join(import.meta.dirnam
 
 /** Recall keeps to its own 150 ms. This is no wait for it, only the end of one by a module that hangs. */
 const RECALL_MS = 5_000;
-/** The most that the owner's rules for a job may take (R-388). */
-export const TASK_TOKENS = 700;
+/** The most that the note about the tasks of a run itself may take (R-388). */
+export const NOTE_TOKENS = 700;
+/** The most that the rules may take which come with work that another run has given (R-376). They are never cut. */
+export const GIVEN_TOKENS = 4_000;
+/** The most that the owner's rules for a job may take. */
+export const TASK_TOKENS = NOTE_TOKENS + GIVEN_TOKENS;
 /** The reason of a run that ended because its rules could not be had. */
 export const NO_RULES = 'task_rules';
 
@@ -44,27 +50,47 @@ type Role = (typeof ROLES)[number];
  * The models that the owner's provider entries give a role, those of one space when it is named, oldest entry first. The first `primary` one talks; those of
  * other providers take over when it fails, then the `background` ones.
  */
-export function modelsInForce(store: Store, space?: string): BotModel | null {
-  // An entry that the owner did not sign names no model (SH-14).
-  const entries = store
-    .readTx((r) => itemsInForce(r, 'provider_entry'))
+export const modelsInForce = (store: Store, space?: string): BotModel | null =>
+  store.readTx((r) => modelsSetUp(r, space) ?? firstNamed(r, space));
+/**
+ * Of a space whose entries give no model a role, the first that they name: which one answers is Automatic's to say
+ * (R-563), and this only stands in its place where that part of the daemon is off.
+ */
+function firstNamed(r: Reader, space?: string): BotModel | null {
+  const [first] = signedModelEntries(r, space).flatMap(({ slug, models }) =>
+    models.length > 0
+      ? models.map(({ model }) => ({ provider: slug, model: model ?? 'automatic' }))
+      : [{ provider: slug, model: 'automatic' }],
+  );
+  return first === undefined ? null : { primary: first, fallback: [] };
+}
+/** Whether the owner has signed models for a space and given none of them a role. */
+export function isLeftToAutomatic(r: Reader, space: string): boolean {
+  const entries = signedModelEntries(r, space);
+  return entries.length > 0 && !entries.some((e) => e.models.some((m) => ROLES.some((x) => x === m.role)));
+}
+interface ModelEntry {
+  slug: string;
+  models: { model?: string; role?: string }[];
+}
+/** Those of model providers, oldest first. An entry that the owner did not sign names no model (SH-14). */
+const signedModelEntries = (r: Reader, space?: string): ModelEntry[] =>
+  itemsInForce(r, 'provider_entry')
     .filter((e) => e.trust === 'in_force' && (space === undefined || e.key.startsWith(`${space}/`)))
-    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
+    .flatMap(({ value }) => {
+      const v = value as { slug?: string; kind?: string; models?: ModelEntry['models'] } | null;
+      return v?.kind !== 'model' || v.slug === undefined ? [] : [{ slug: v.slug, models: v.models ?? [] }];
+    });
+export function modelsSetUp(r: Reader, space?: string): BotModel | null {
   const found: Record<Role, ModelRef[]> = { primary: [], writing: [], background: [] };
-  for (const { value } of entries) {
-    const v = value as {
-      slug?: string;
-      kind?: string;
-      models?: { model?: string; role?: string }[];
-    } | null;
-    if (v?.kind !== 'model' || v.slug === undefined) continue;
-    for (const { model, role } of v.models ?? []) {
+  for (const { slug, models } of signedModelEntries(r, space))
+    for (const { model, role } of models) {
       const known = ROLES.find((x) => x === role);
       if (known === undefined || model === undefined) continue;
-      const there = found[known].some((x) => x.provider === v.slug && x.model === model);
-      if (!there) found[known].push({ provider: v.slug, model });
+      const there = found[known].some((x) => x.provider === slug && x.model === model);
+      if (!there) found[known].push({ provider: slug, model });
     }
-  }
   const [primary, ...others] = found.primary;
   if (primary === undefined) return null;
   const [writing] = found.writing;
@@ -90,7 +116,13 @@ interface Deps {
 /** One default bot and empty files, until other modules bring the parts that they own (`promptPart`). */
 export function builtInSources(d: Deps): PromptSources {
   const own: PromptSources = {
-    tools: () => ({ core: d.tools.all().filter((t) => t.load === 'always'), pinned: [] }),
+    tools: (bot) => ({
+      core: d.tools
+        .all()
+        .filter((t) => t.load === 'always' && t.isOffered?.() !== false)
+        .filter(({ feature }) => feature === undefined || d.store().readTx((r) => isOn(r, feature, bot))),
+      pinned: [],
+    }),
     owner: () => Promise.resolve({ profile: '', standing: '', labels: NONE }),
     bot: (_, space) => {
       const model = modelsInForce(d.store(), space);
@@ -100,7 +132,11 @@ export function builtInSources(d: Deps): PromptSources {
     },
     memory: () => Promise.resolve({ memory: '', spaceIndex: '', labels: NONE }),
     indexes: () => Promise.resolve({ skills: '', connectors: '', labels: NONE }),
-    volatile: () => Promise.resolve({ task: '', skills: '', recall: '', openLoops: '', labels: NONE }),
+    volatile: () =>
+      Promise.resolve({
+        ...{ task: '', mandate: '', skills: '', recall: '', openLoops: '' },
+        ...{ capture: '', house: '', meeting: '', ways: '', labels: NONE },
+      }),
     opening: () => Promise.resolve({ text: '', labels: NONE, throughTseq: -1 }),
     kept: () => Promise.resolve({ text: '', labels: NONE }),
   };
@@ -124,7 +160,12 @@ export function builtInSources(d: Deps): PromptSources {
 
   /** What one owner gives of a part. Of the volatile ones, none can keep a turn waiting. */
   const ask = async (part: keyof PromptSources, o: ReturnType<typeof given>[number], a: unknown[]) => {
-    if (!d.isOn(o.module)) return {};
+    if (!d.isOn(o.module)) {
+      // Nobody is asked in the name of a bot that nobody knows: without its models there is no turn.
+      if (o.fields.includes('model'))
+        throw new Error(`${o.module} is off, and with it the models of each bot`);
+      return {};
+    }
     const asked = Promise.resolve(o.fn(...(a as never[])) as Record<string, unknown>);
     if (part !== 'volatile') return asked;
     return withDeadline(d.clock, RECALL_MS, asked, () => new XinuError('timeout', 'it took too long'));
@@ -195,8 +236,14 @@ const EMPTY: Readonly<Record<string, unknown>> = {
     skills: '',
     connectors: '',
     task: '',
+    mandate: '',
     recall: '',
     openLoops: '',
+    capture: '',
+    house: '',
+    meeting: '',
+    ways: '',
+    accounts: '',
     text: '',
     labels: NONE,
     throughTseq: -1,

@@ -1,0 +1,105 @@
+{
+  "wish": "Pick me five shares to hold for ten years. Play money first.",
+  "words": ["invest", "portfolio", "stocks", "money", "worth", "gain", "trend", "history", "performance"],
+  "view": {
+    "title": "Paper picks",
+    "lead": "worth",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "worth",
+        "label": "Worth today, on paper",
+        "value": { "rule": "sum", "of": { "block": "five", "field": "worth" } },
+        "unit": "EUR",
+        "change": {
+          "rule": "change",
+          "of": { "block": "since", "field": "Your five" },
+          "as": "percent",
+          "unit": "%"
+        },
+        "note": "since 1 December"
+      },
+      {
+        "type": "text",
+        "id": "why",
+        "strong": "Why these.",
+        "text": "You said you would rather sleep than watch. So: steady companies, little debt, rising sales."
+      },
+      {
+        "type": "chart",
+        "id": "since",
+        "kind": "area",
+        "x": ["2026-12-01", "2027-01-01", "2027-02-01", "2027-03-01", "2027-03-11"],
+        "series": [
+          { "name": "Your five", "values": [10000, 10146, 10322, 10272, 10412.6] },
+          { "name": "The market", "values": [10000, 9925, 9942, 10098, 10180], "quiet": true }
+        ],
+        "unit": "EUR"
+      },
+      {
+        "type": "list",
+        "id": "five",
+        "title": "The five",
+        "lead": "letters",
+        "rows": [
+          {
+            "id": "HLDN",
+            "letters": "HLDN",
+            "title": "Halden Tools",
+            "detail": "Sells to trades, not trends",
+            "end": "+11.2%",
+            "cells": { "gain": 11.2, "worth": 2668.8 }
+          },
+          {
+            "id": "BRWT",
+            "letters": "BRWT",
+            "title": "Brightwater Grid",
+            "detail": "Dull, regulated, and it pays",
+            "end": "+6.4%",
+            "cells": { "gain": 6.4, "worth": 2340.8 }
+          },
+          {
+            "id": "CRVD",
+            "letters": "CRVD",
+            "title": "Corvid Systems",
+            "detail": "The one bet on growth",
+            "end": "+3.9%",
+            "cells": { "gain": 3.9, "worth": 2078 }
+          },
+          {
+            "id": "TSSL",
+            "letters": "TSSL",
+            "title": "Tessel Foods",
+            "detail": "People eat in any year",
+            "end": "+1.3%",
+            "cells": { "gain": 1.3, "worth": 1824.2 }
+          },
+          {
+            "id": "QLLN",
+            "letters": "QLLN",
+            "title": "Quillon Health",
+            "detail": "Down on a fine. I would wait",
+            "end": "−6.2%",
+            "cells": { "gain": -6.2, "worth": 1500.8 }
+          }
+        ],
+        "action": "by_gain"
+      }
+    ],
+    "actions": [
+      {
+        "id": "by_gain",
+        "label": "By gain",
+        "role": "quiet",
+        "does": { "local": { "op": "sort", "block": "five", "field": "-gain" } }
+      },
+      {
+        "id": "quarter",
+        "label": "Tell me each quarter",
+        "role": "soft",
+        "does": { "ask": "Tell me each quarter how the five are doing." }
+      }
+    ],
+    "fixed": [{ "kind": "paper" }]
+  }
+}

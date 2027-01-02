@@ -1,0 +1,19 @@
+name: Xinu Host, unsigned
+description: Builds the release of Xinu Host with everything in it, checks its contents, and packs it for signing
+inputs:
+  version:
+    description: The version that the app states
+    default: 0.0.0
+  build:
+    description: Its build number
+    default: '1'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        BUILD: ${{ inputs.build }}
+      run: |
+        scripts/build-host.sh "$RUNNER_TEMP/host" "$VERSION" "$BUILD"
+        tar -C "$RUNNER_TEMP/host" -cf "$RUNNER_TEMP/host-unsigned.tar" 'Xinu Host.app'

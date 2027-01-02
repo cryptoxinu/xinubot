@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
 import { type TestContext, test } from 'node:test';
 import type { WebSocket } from 'ws';
+import type { HouseFrame } from '@xinu/proto';
 import type { Device } from '../../src/gateway/devices.ts';
 import { PresenceBook } from '../../src/gateway/presence.ts';
 import { Streams } from '../../src/gateway/stream.ts';
 import { idMaker } from '../../src/ids.ts';
-import { MAX_ITEM_BYTES } from '../../src/store/index.ts';
+import { MAX_ITEM_BYTES, openOf } from '../../src/store/index.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { HeldSocket } from '../support/held-socket.ts';
 import { paired } from '../support/paired.ts';
 import { until } from '../support/scripted-client.ts';
 
@@ -53,6 +55,7 @@ test('stream.join_has_no_hole: what is committed during a replay arrives once', 
 test('stream.slow_client: text is dropped first, then the socket closes, and nobody else waits', async (t) => {
   const { g, phone, add } = await paired(t);
   const mac = await add('mac');
+  const asked = g.host.store.head().seq;
   const thread = g.thread();
   await phone.sync();
   await mac.sync();
@@ -88,8 +91,8 @@ test('stream.slow_client: text is dropped first, then the socket closes, and nob
   assert.ok(phone.cursor < mac.cursor);
   await phone.resume();
   await until(() => phone.cursor === mac.cursor);
-  // From the enrolment of the Mac on, of which only the phone is told.
-  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > 4);
+  // Of the enrolment of the Mac, and of the question whose it is, only the phone is told.
+  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > asked);
   assert.ok(same(phone).length > 300);
   assert.deepEqual(same(phone), same(mac));
 });
@@ -127,6 +130,46 @@ test('stream.deltas: joined for 50 ms or 1 KB, never stored, and gone once the b
   await until(() => phone.cursor === g.host.store.head().seq);
   assert.equal(texts().length, 2);
   assert.ok(!JSON.stringify(g.rows('SELECT payload FROM events')).includes('papaya'));
+});
+
+test('stream.restart: text that does not count any more goes from each device at once, also what still waited', async (t) => {
+  const { g, phone } = await paired(t);
+  const [thread, id] = [g.thread(), idMaker(g.clock)('msg')];
+  await phone.sync();
+  await phone.connect();
+  event(g);
+  await until(() => phone.frames().length > 0);
+  const told = (): unknown[] => phone.frames('message.delta').map(({ frame }) => frame['payload']);
+  delta(g, thread, "I'd rather", id);
+  await g.clock.advance(50);
+  await until(() => told().length === 1);
+  delta(g, thread, ' not', id);
+  g.host.port('deltas').restart({ threadId: thread, messageId: id });
+  await until(() => told().length === 2);
+  assert.deepEqual(told()[1], { messageId: id, blockIndex: 0, text: '', restart: true });
+  await g.clock.advance(100);
+  assert.equal(told().length, 2, 'what had not gone out does not follow it');
+  assert.ok(!JSON.stringify(g.rows('SELECT payload FROM events')).includes('restart'));
+});
+
+test('stream.commit_order: a live stream gets a commit and what a hook of it writes', async (t) => {
+  const { g, phone } = await paired(t);
+  await phone.sync();
+  await phone.connect();
+  await until(() => phone.frames().length > 0);
+  const paused = { type: 'system.paused', payload: { by: 'owner' } } as const;
+  const from = g.host.store.head().seq;
+  g.host.store.tx((tx) => {
+    tx.append(paused);
+    openOf(tx).afterCommit.push(() => g.host.store.tx((t2) => t2.append(paused)));
+  });
+  await g.clock.advance(100);
+  await until(() => phone.cursor >= from + 2);
+  const seqs = phone.frames().map(({ frame }) => Number(frame['seq']));
+  assert.deepEqual(
+    seqs.filter((n) => n > from),
+    [from + 1, from + 2],
+  );
 });
 
 test('stream.first_frame: due in five seconds, signed with the key of the device', async (t) => {
@@ -254,30 +297,6 @@ test('stream.states_in_a_gap: what comes live during the gap has its own limit, 
   assert.deepEqual(Object.keys(phone.state()).sort(), [...keys].sort());
 });
 
-/** A socket that says a frame is out only when the test takes it. */
-class HeldSocket extends EventEmitter {
-  readonly sent: { text: string; done: () => void }[] = [];
-  bufferedAmount = 0;
-  closed: number | null = null;
-
-  send(text: string, done: () => void): void {
-    this.bufferedAmount += Buffer.byteLength(text);
-    this.sent.push({ text, done });
-  }
-
-  /** Takes what was handed over until now, and nothing that follows from it. */
-  take(): void {
-    for (const { text, done } of this.sent.splice(0)) {
-      this.bufferedAmount -= Buffer.byteLength(text);
-      done();
-    }
-  }
-
-  close(code: number): void {
-    this.closed = code;
-  }
-}
-
 /** A stream over such a socket, from `after` on. */
 function over(t: TestContext, g: FakeGateway, id: string, after: number) {
   const presence = new PresenceBook({ clock: () => g.clock, canApprove: () => false });
@@ -320,6 +339,27 @@ test('stream.states_in_a_gap: a state counts until the socket has taken it, and 
   assert.equal(other.socket.closed, null, 'nine megabytes, never more than one of them waiting');
 });
 
+test('stream.two_places: two questions for the place that wait for one socket both arrive', async (t) => {
+  const { g, phone } = await paired(t);
+  for (let i = 0; i < 160; i++) event(g, 'y'.repeat(100_000));
+  const { socket, streams } = over(t, g, phone.id, 0);
+  const asks = ['one', 'two'].map((askId) => ({
+    ...{ askId, runId: `run_${askId}`, purpose: 'weather', revision: 1, until: 9e12 },
+  }));
+  for (const payload of asks) streams.ask(phone.id, { type: 'place.asked', payload } as never);
+  const isAsk = ({ text }: { text: string }): boolean => text.includes('"place.asked"');
+  assert.equal(socket.sent.some(isAsk), false, 'the socket is still busy with something else');
+  const came: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    came.push(...socket.sent.filter(isAsk).map(({ text }) => text));
+    socket.take();
+  }
+  assert.deepEqual(
+    came.map((text) => (JSON.parse(text) as { payload: { askId: string } }).payload.askId),
+    ['one', 'two'],
+  );
+});
+
 test('stream.shutdown: the sockets are closed with 1001', async (t) => {
   const { g, phone } = await paired(t);
   await phone.connect();
@@ -340,11 +380,55 @@ test('inbox.after_reconnect: right within two seconds, with no push', async (t) 
   await phone.resume();
   await until(() => phone.cursor === g.host.store.head().seq);
   const inbox = await phone.call('GET', '/inbox');
-  assert.ok(performance.now() - began < 2000);
+  const took = performance.now() - began;
+  sayMetric(t, 'inbox.after_reconnect', took);
+  assert.ok(took < 2000);
   assert.deepEqual((inbox['cards'] as { id: string }[]).map((c) => c.id).sort(), [...cards].sort());
   const told = phone
     .applied()
     .filter((e) => e.type === 'inbox.changed')
     .at(-1)?.payload;
   assert.deepEqual(told, { counts: inbox['counts'], badge: inbox['badge'] });
+});
+
+test('house.camera_look, stream.look: a look goes to the one device, of its pictures only the newest waits, and nothing of it comes after its end', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  for (const d of [phone, mac]) {
+    await d.sync();
+    await d.connect();
+  }
+  event(g);
+  await until(() => phone.frames().length > 0 && mac.frames().length > 0);
+  phone.presence('active');
+  const deltas = g.host.port('deltas');
+  await until(() => deltas.lookScreen(phone.id) !== undefined);
+  const screen = deltas.lookScreen(phone.id);
+  assert.ok(screen);
+  const look = (n: number, piece: Pick<HouseFrame, 'picture' | 'sound' | 'over'>): void =>
+    screen.show({ look: 'look-1', n, ...piece });
+  phone.ws?.pause();
+  // Far more than any buffer of the system between the two takes.
+  const big = 'A'.repeat(512 * 1024);
+  let n = 0;
+  while (n < 200) {
+    look(++n, { picture: `${big}${n}` });
+    look(++n, { sound: `voice ${n}` });
+    if (n % 20 === 0) await turn();
+  }
+  look(++n, { over: 'closed' });
+  event(g, 'after the look');
+  phone.ws?.resume();
+  await until(() => phone.cursor === g.host.store.head().seq);
+  assert.equal(phone.closed, null, 'pictures never end the socket');
+  const got = phone.frames('house.frame').map((f) => f.frame['payload'] as unknown as HouseFrame);
+  assert.deepEqual(got.at(-1), { look: 'look-1', n, over: 'closed' });
+  assert.equal(got.filter((f) => f.over !== undefined).length, 1);
+  assert.ok(got.length < n / 2, 'most were left out');
+  assert.deepEqual(
+    got.map((f) => f.n),
+    got.map((f) => f.n).sort((a, b) => a - b),
+    'and none came late',
+  );
+  assert.deepEqual(mac.frames('house.frame'), []);
 });

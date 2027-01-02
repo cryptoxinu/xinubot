@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
+import { idMaker } from '../../src/ids.ts';
+import { Ledger } from '../../src/memory/ledger.ts';
 import { givenParts } from '../../src/prompt/parts.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { signed } from '../support/engine-start.ts';
@@ -101,6 +104,25 @@ test('space.canary: the request that leaves for the model has the memory of its 
     signed(x, { kind: 'provider_entry', key: 'work/fake', value, at: d.host.clock.now() });
   });
   const canary = { personal: 'The finch sings at noon.', work: 'The heron waits for the audit.' };
+  const kept = { personal: 'Tavrinko', work: 'Quaddrel' };
+  const ledger = new Ledger({
+    ...{ clock: d.host.clock, newId: idMaker(d.host.clock), zone: () => 'UTC', arrived: () => undefined },
+    redactor: () => new PatternRedactor(),
+  });
+  d.store.tx((x) => {
+    for (const [space, value] of Object.entries(kept))
+      ledger.write(x, {
+        ...{ kind: 'fact', scope: `space:${space}`, space, subject: 'the boiler', predicate: 'maker', value },
+        ...{
+          validFrom: d.host.clock.now(),
+          origin: 'owner',
+          labels: NO_LABELS,
+          knownTo: null,
+          knownBy: 'rule',
+        },
+        ...{ sensitive: false, unsure: false, source: 'msg_1' },
+      });
+  });
   for (const [space, text] of Object.entries(canary)) {
     const path = `bots/primary/memory/${space}/MEMORY.md`;
     const { commit } = await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`);
@@ -110,12 +132,14 @@ test('space.canary: the request that leaves for the model has the memory of its 
   for (const [i, space] of spaces.entries()) {
     const made = await d.phone.change('POST', '/threads', { bot: 'primary', space });
     const { id } = made['thread'] as { id: string };
-    assert.equal(await d.ask(id, 'Hello'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.equal(await d.ask(id, 'Who is the maker of the boiler?'), 'succeeded', d.lines.slice(-8).join(''));
     const calls = d.server.calls().map((c) => JSON.stringify(c));
     assert.equal(calls.length, i + 1);
     const other = spaces[1 - i] ?? space;
     assert.ok(calls[i]?.includes(canary[space]), `the memory of ${space}`);
     assert.ok(!calls[i]?.includes(canary[other]), `nothing of ${other}`);
+    assert.ok(calls[i]?.includes(kept[space]), `what is recalled in ${space}`);
+    assert.ok(!calls[i]?.includes(kept[other]), `no fact of ${other}`);
     const [row] = d.rows('SELECT labels FROM threads WHERE id = ?', id);
     const { spaces: from, untrusted } = JSON.parse(String(row?.['labels'])) as Labels;
     assert.deepEqual([from, untrusted], [[space], false]);

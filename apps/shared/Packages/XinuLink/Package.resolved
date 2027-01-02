@@ -1,0 +1,23 @@
+{
+  "originHash" : "11db85a91a13607f35536c88d6c5d27d9db6277a6940a99989b8f3c9483d421b",
+  "pins" : [
+    {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/groue/GRDB.swift.git",
+      "state" : {
+        "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
+        "version" : "7.12.1"
+      }
+    },
+    {
+      "identity" : "iroh-ffi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/n0-computer/iroh-ffi.git",
+      "state" : {
+        "revision" : "ea9c213ac66d898a4c650c8ae6194ad2a6ed8ccb"
+      }
+    }
+  ],
+  "version" : 3
+}

@@ -136,3 +136,28 @@ test('files.reference: what nothing shows and nobody uploaded is read by nobody'
   );
   assert.equal((await phone.raw('GET', `/blobs/${sha256}`)).status, 404);
 });
+
+test('files.rest: a device that has the beginning of a file gets the rest, signed for as the whole', async (t) => {
+  const { phone, add } = await paired(t);
+  const mac = await add('mac');
+  // Longer than one piece of the store.
+  const words = 'a line that broke '.repeat(20_000);
+  const all = Buffer.from(words);
+  await upload(phone, words);
+  const path = `/blobs/${sha256Hex(all)}`;
+  const from = (range: string, d = phone): ReturnType<ScriptedDevice['raw']> =>
+    d.raw('GET', path, null, { headers: { range } });
+  for (const n of [0, 1000, 65_536, 200_000, all.length - 1]) {
+    const rest = await from(`bytes=${n}-`);
+    assert.deepEqual(
+      [rest.status, rest.signed, rest.bytes.equals(all.subarray(n))],
+      [206, true, true],
+      `${n}`,
+    );
+    assert.equal(rest.headers['content-range'], `bytes ${n}-${all.length - 1}/${all.length}`);
+  }
+  for (const range of ['bytes=0-5', `bytes=${all.length}-`, 'bytes=-5'])
+    assert.equal((await from(range)).status, 400, range);
+  // Who may not read it learns nothing by asking for a part.
+  for (const range of ['bytes=5-', 'bytes=-5']) assert.equal((await from(range, mac)).status, 404, range);
+});

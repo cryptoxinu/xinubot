@@ -35,13 +35,10 @@ export class StorageQuotas implements Quotas {
     if (full === this.#full.has(kind)) return;
     if (full) this.#full.add(kind);
     else this.#full.delete(kind);
+    const text = `The room for ${NAMES[kind]} is used up. Remove some to go on.`;
     this.#e.store.tx((t) => {
-      this.#e.health.report(t, `quota.${kind}`, full ? 'degraded' : 'ok');
-      if (full)
-        putNotice(t, {
-          code: 'quota_full',
-          text: `The room for ${NAMES[kind]} is used up. Remove some to go on.`,
-        });
+      this.#e.health.report(t, `quota.${kind}`, full ? 'degraded' : 'ok', full ? text : undefined);
+      if (full) putNotice(t, { code: 'quota_full', text });
     });
   }
 }

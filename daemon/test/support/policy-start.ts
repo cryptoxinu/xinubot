@@ -10,21 +10,28 @@ import type {
   JsonObject,
   SignedAuthority,
   Labels,
+  MandateBody,
   MessageBlock,
   OwnerBody,
   RouteId,
+  TextBlock,
 } from '@xinu/proto';
-import { botsModule } from '../../src/bots/module.ts';
+import { type BotsOptions, botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
-import type { Action, Run, RunContext } from '../../src/engine/types.ts';
+import type { Action, HostProbe, Run, RunContext } from '../../src/engine/types.ts';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
+import { OwnerSignedBodies } from '../../src/gateway/owner-signed.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
+import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
+import type { SecondLook } from '../../src/policy/second-look.ts';
+import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
   type Decision,
@@ -41,9 +48,12 @@ import { Tools } from '../../src/tools/registry.ts';
 import type { Health } from '../../src/works.ts';
 import { type Call, fixtureSpecs, fixtureSubjects } from '../fakes/fixture-tools.ts';
 import { Counting } from './counting.ts';
-import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.ts';
+import { type AtWork, type EngineTest, GB, atWork, queueRun, rest } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { takeOut } from './joins.ts';
+import { signEveryday, signSheet } from './mandates.ts';
+import { quickStore } from './quick-store.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from './signer.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
@@ -66,6 +76,9 @@ export class FakeLabels implements LabelStore {
     if (l.untrusted) now.sources.push({ stepId, tool: 'fixture_read', label: 'untrusted' });
     this.threads.set(threadId, now);
   }
+  inherit(t: Tx, threadId: string, from: string): void {
+    this.add(t, threadId, this.read(from).labels, '');
+  }
   startSession(_t: Tx, threadId: string, carried: Labels): void {
     this.threads.set(threadId, { labels: carried, sources: [] });
   }
@@ -81,8 +94,10 @@ interface Decide {
   by?: Signer;
   /** Changes of the body before it is signed. */
   body?: Partial<ApprovalBody>;
-  /** Changes of the grant that is signed with it; null sends none. */
+  /** Changes of the grant, or of the new term, that is signed with it; null sends none. */
   grant?: Partial<GrantBody> | null;
+  /** Changes of the sheet that "From now on" signs. */
+  sheet?: Partial<MandateBody>;
   deviceId?: string;
 }
 
@@ -92,6 +107,8 @@ export interface PolicyTest {
   labels: FakeLabels;
   worker: ScriptedWorker;
   service: Counting;
+  /** What the Mac has free, as the engine is told. */
+  host: Awaited<ReturnType<HostProbe['sample']>>;
   newId: ReturnType<typeof idMaker>;
   /** The device that signs unless a test says another. */
   phone: Signer;
@@ -106,6 +123,8 @@ export interface PolicyTest {
   start(): Promise<void>;
   /** `meanwhile`: on the database that the old process left, before the next one opens it. */
   crash(meanwhile?: (db: DatabaseSync) => void): Promise<void>;
+  /** `crash`, with work on the files while nothing has them open. */
+  crashWith(files: () => void | Promise<void>): Promise<void>;
   health(): Health[];
   thread(space?: string, bot?: string): string;
   say(threadId: string, text: string | MessageBlock[], by?: Signer): string;
@@ -113,8 +132,25 @@ export interface PolicyTest {
   action(id: string): Action;
   /** A run that this one asked for, in a thread of its own. */
   child(of: string): string;
-  /** A run whose worker does what the test does. Its columns are set before it starts. */
-  atWork(o?: { thread?: string } & Record<string, SqlValue>): Promise<AtWork>;
+  /**
+   * A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it.
+   * `words`: what began it, typed unless `heard` says how the app heard it, or the message as it is kept. `proof`: how it
+   * was shown that they did, as `messages.proof` has it. `itself`: it began by itself, and the words are those of the
+   * routine or the program.
+   */
+  atWork(
+    o?: {
+      thread?: string;
+      device?: string;
+      words?: string | MessageBlock[];
+      proof?: string;
+      heard?: NonNullable<TextBlock['heard']>;
+      itself?: 'automation' | 'system';
+      mode?: string;
+    } & Record<string, SqlValue | MessageBlock[]>,
+  ): Promise<AtWork>;
+  /** The same for work that a time began: nobody watches it, and the owner has said nothing in it. */
+  onTime(thread?: string): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
   judge(ctx: { run: Run }, call: Call, more?: Partial<ProposedAction>): Promise<Decision>;
@@ -133,6 +169,8 @@ export interface PolicyTest {
   grantRow(id: string): { state: string; reason: SqlValue; uses: number };
   /** A policy item in force, as after a change that this device confirmed. */
   item(kind: string, key: string, value: Json | null, by?: Signer): void;
+  /** The owner has signed "run everything" for this bot, unless that is in force already. */
+  everything(bot: string): void;
   /** Makes these handles known at the account. */
   known(account: string, ...handles: string[]): void;
   context(s?: Signer, signed?: OwnerBody): CallContext;
@@ -177,20 +215,45 @@ export async function policyStart(
   t: TestContext,
   o: {
     wire?: (h: Host) => void;
+    /** A gateway among `more` brings the check of what the owner signs. */
+    signed?: 'by the gateway';
     more?: (DaemonModule | ModuleEntry)[];
     /** `real`: the module of the bots with its files, in place of a list. */
     bots?: (() => BotRecord[]) | 'real';
     /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
     tools?: (dir: DataDir) => DaemonModule[];
+    /** The last ones, which need the data folder of this test. */
+    late?: (dir: DataDir) => DaemonModule[];
+    /** Modules that need the folder and nothing of the tools. */
+    beside?: (dir: DataDir) => DaemonModule[];
+    /** Which build this is, the starters that it has, and the room that it finds. */
+    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf' | 'free'>>;
+    /** The data folder of an earlier one, with all that is in it. */
+    dir?: DataDir;
+    /** Plays the model that reads an order of the owner. */
+    readOwner?: ReadOwner;
+    /** Plays the second model that looks at an act before it goes. */
+    secondLook?: SecondLook;
   } = {},
 ): Promise<PolicyTest> {
-  const f = fakeStart(t);
+  const f = fakeStart(t, { dir: o.dir, open: quickStore });
   const labels = new FakeLabels();
   const worker = new ScriptedWorker();
   const service = new Counting();
+  const free: PolicyTest['host'] = { loadPerCore: 0, freeDiskBytes: 100 * GB };
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
+  let hasAccounts = o.dir !== undefined;
+  const putAccounts = (t: Tx): void => {
+    if (hasAccounts) return;
+    hasAccounts = true;
+    for (const [name, kind] of ACCOUNTS)
+      t.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'work', ?, ?, 'ok', 0, 1, 1, 1, '{}', ?)`,
+      ).run([accountId(name), kind, name, clock.now()]);
+  };
   /** Of the core tools the real bots want no more than this, where the real ones are not there. */
   const workspaces = fakeModule('workspaces', {
     wire: (h) => {
@@ -204,13 +267,22 @@ export async function policyStart(
       host = h;
       if (o.tools === undefined) h.provide('labels', labels);
       h.provide('worker', worker);
-      h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 100 * GB }) });
+      h.provide('hostProbe', { sample: () => Promise.resolve({ ...free }) });
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
+      const hostApproval = () => h.optional('hostApproval');
+      if (o.signed === undefined) h.provide('ownerSigned', new OwnerSignedBodies({ clock, hostApproval }));
       if (o.bots === 'real') {
         if (o.tools === undefined) h.provide('toolRegistry', new Tools());
       } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
+    },
+    reconcile(h) {
+      // The stores of the tests begin as if there were none.
+      if (h.optional('policyHost') !== null) h.store.tx((t) => t.prepare('DELETE FROM host_heard').run());
+      // The real bots write them into their first commit, and are a core module: they do so as soon as they work.
+      if (o.bots === 'real') h.store.tx(putAccounts);
+      return Promise.resolve();
     },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
@@ -230,21 +302,44 @@ export async function policyStart(
   const start = async (): Promise<void> => {
     running = await f.start([
       fakes,
-      { module: policyModule({ dir: f.dir }), whenPaused: true },
+      {
+        module: policyModule({
+          dir: f.dir,
+          ...(o.readOwner === undefined ? {} : { readOwner: o.readOwner }),
+          ...(o.secondLook === undefined ? {} : { secondLook: o.secondLook }),
+        }),
+        whenPaused: true,
+      },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
-      ...(o.bots === 'real' ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }] : []),
+      ...(o.bots === 'real'
+        ? [
+            {
+              module: botsModule({ dir: f.dir, version: () => '1.0.0', ...o.ships }),
+              whenPaused: true as const,
+            },
+          ]
+        : []),
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
+      ...(o.late?.(f.dir) ?? []),
+      ...(o.beside?.(f.dir) ?? []),
     ]);
     await rest();
   };
 
   const p: PolicyTest = {
-    ...{ f, clock, labels, worker, service, port, read, tx, start, newId },
+    ...{ f, clock, labels, worker, service, host: free, port, read, tx, start, newId },
     ...{ mail: accountId('mail'), slack: accountId('slack'), server: accountId('server') },
     ...{ texts: accountId('texts'), phone: newSigner(newId('dev')) },
-    async crash(meanwhile) {
+    crash: (meanwhile) =>
+      p.crashWith(() => {
+        if (meanwhile === undefined) return;
+        const db = new DatabaseSync(f.dir.database);
+        meanwhile(db);
+        db.close();
+      }),
+    async crashWith(files) {
       // The old process is gone: nothing of it may write or call any more.
       const e = engine();
       e.stopping = true;
@@ -253,11 +348,9 @@ export async function policyStart(
       f.abandon();
       running = null;
       await rest();
-      if (meanwhile !== undefined) {
-        const db = new DatabaseSync(f.dir.database);
-        meanwhile(db);
-        db.close();
-      }
+      // Nor does it wake again. Else each kill leaves one more that tries its closed database for ever.
+      clock.forget();
+      await files();
       await start();
     },
     health: () => running?.health() ?? [],
@@ -297,26 +390,67 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), mode, ...set } = runOf;
+      const {
+        thread = p.thread(),
+        device = p.phone.deviceId,
+        words = 'Go on',
+        heard,
+        proof,
+        itself,
+        mode,
+        ...set
+      } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
-            ...{ deviceId: p.phone.deviceId, clientOpId: `op${++ops}`, threadId: thread },
-            blocks: typed('Go on'),
+            ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
+            blocks:
+              typeof words !== 'string'
+                ? words
+                : heard === undefined
+                  ? typed(words)
+                  : [{ type: 'text', text: words, inputKind: 'spoken', heard }],
+            ...(proof === undefined ? {} : { proof }),
           });
+          if (itself !== undefined) {
+            // Give takeOut the seed message too. Left pending, it would join the program's run as an order (R-699).
+            t.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([made.runId, made.messageId]);
+            t.putMessage({
+              ...{ threadId: thread, runId: made.runId, role: 'system', source: itself, origin: 'system' },
+              blocks: typeof words === 'string' ? typed(words) : words,
+            });
+            t.prepare('UPDATE runs SET source = ? WHERE id = ?').run([itself, made.runId]);
+          }
           for (const [column, value] of Object.entries(set))
-            t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([value ?? null, made.runId]);
+            t.prepare(`UPDATE runs SET ${column} = ? WHERE id = ?`).run([
+              (value as SqlValue | undefined) ?? null,
+              made.runId,
+            ]);
           return made;
         });
+        if (itself !== undefined) takeOut(p, p.run(runId));
         engine().notify(thread);
         return runId;
       });
-      // The planner sets the mode when the run starts.
+      // The planner sets the mode when the run starts. The widest one counts as long as the owner's signature on it does.
       if (mode !== undefined)
         tx((t) => t.prepare('UPDATE runs SET mode = ? WHERE id = ?').run([mode, w.run.id]));
+      if (mode === 'run_everything') p.everything(w.run.bot);
       return w;
     },
+    onTime: (thread = p.thread()) =>
+      atWork(p as unknown as EngineTest, () => {
+        const id = queueRun({ ...p, e: { newId } } as unknown as EngineTest, { thread });
+        tx((t) =>
+          t
+            .prepare(
+              'UPDATE runs SET (bot, space) = (SELECT bot, space FROM threads WHERE id = ?) WHERE id = ?',
+            )
+            .run([thread, id]),
+        );
+        engine().notify(thread);
+      }),
     device(name, more = {}) {
       const s = newSigner(newId('dev'));
       tx((t) => enrol(t, s, { at: clock.now(), ...more }));
@@ -399,18 +533,27 @@ export async function policyStart(
         ...((offer?.earlier.length ?? 0) === 0 ? {} : { despite: offer?.earlier.map((e) => e.id) ?? [] }),
         ...d.body,
       };
-      const wanted =
-        (decision === 'task' || decision === 'always') && d.grant !== null && offer?.grant !== undefined;
-      const grant = wanted && {
-        ...offer.grant,
-        ...(decision === 'task' ? { scope: 'task' as const, runId: a.runId } : {}),
-        ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
-        ...d.grant,
-      };
+      const isSigned = d.grant !== null && offer !== null;
+      const grant = isSigned &&
+        decision === 'task' &&
+        offer.grant !== undefined && {
+          ...offer.grant,
+          ...{ scope: 'task' as const, runId: a.runId },
+          ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
+          ...d.grant,
+        };
+      const sheet = isSigned && decision === 'always' && offer.selection;
       tx((t) =>
         port('decision').decide(t, {
           ...{ deviceId, actionId, decision, authority: by.authority('approval', body) },
           ...(grant === false ? {} : { grant: by.authority('grant', grant) }),
+          ...(sheet === false || sheet === undefined
+            ? {}
+            : {
+                selection: signSheet(by, sheet, {
+                  ...{ now, term: d.grant ?? {}, sheet: d.sheet ?? {} },
+                }),
+              }),
         }),
       );
     },
@@ -441,15 +584,22 @@ export async function policyStart(
         .map((e) => e.payload as JsonObject),
     grant({ tool, operation, subject, ...more }, by = p.phone) {
       const now = clock.now();
+      const { bot = 'primary', space = 'work', scope } = more;
+      const mandateId = read((r) => everydayOf(r, bot, space))?.id ?? newId('mnd');
       const body: GrantBody = {
         ...mint({
           ...{ grantId: newId('grt'), tool, operation, subject, bot: 'primary', space: 'work' },
           ...{ binding: 'account' in subject ? 1 : 0, epoch: read(epochOf), notAfter: now + 10 * 24 * HOUR },
         }),
         ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
+        ...(scope === 'task' ? {} : { mandateId }),
         ...more,
       };
-      tx((t) => putGrant(t, port('audit'), by.authority('grant', body), body, now));
+      tx((t) => {
+        putGrant(t, port('audit'), by.authority('grant', body), body, now);
+        if (scope === 'task') return;
+        signEveryday(t, p.phone, { mandateId, bot, space, now, newId });
+      });
       return body.grantId;
     },
     grantRow(id) {
@@ -477,8 +627,12 @@ export async function policyStart(
           });
       });
     },
+    everything(bot) {
+      const mode = 'run_everything';
+      if (read((r) => modeOf(r, bot)) !== mode) p.item('bot_permission', `${bot}.mode`, mode);
+    },
     known: (account, ...handles) =>
-      tx((t) => handles.forEach((h) => port('contactsSent').record(t, account, h, clock.now()))),
+      tx((t) => handles.forEach((h) => port('contactsSent').record(t, account, h, clock.now(), 'owner'))),
     context: (s = p.phone, signed) => ({
       ...{ deviceId: s.deviceId, kind: 'phone', epoch: read(epochOf) },
       ...(signed === undefined ? {} : { signed }),
@@ -488,9 +642,16 @@ export async function policyStart(
       if (h === undefined) throw new Error(`nobody serves ${id}`);
       const { params = {}, query = {}, body } = q;
       const prepared = await h.prepare?.({ params, query, body }, c);
-      const { response } = tx((t) => h.handle(t, { params, query, body }, c, prepared));
+      let answer: { response: unknown };
+      try {
+        answer = tx((t) => h.handle(t, { params, query, body }, c, prepared));
+      } catch (e) {
+        await h.undo?.(prepared, c);
+        throw e;
+      }
+      const { response } = answer;
       await h.after?.(response, c);
-      return response as T;
+      return (h.present === undefined ? response : tx((t) => h.present?.(t, response, c))) as T;
     },
     signedRoute(id, body, more = {}) {
       const { by = p.phone, params = {}, grants, beside } = more;
@@ -514,12 +675,9 @@ export async function policyStart(
   };
 
   await start();
+  if (o.dir !== undefined) return p;
   tx((t) => {
-    for (const [name, kind] of ACCOUNTS)
-      t.prepare(
-        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-         VALUES (?, 'work', ?, ?, 'ok', 0, 1, 1, 1, '{}', ?)`,
-      ).run([accountId(name), kind, name, clock.now()]);
+    putAccounts(t);
     enrol(t, p.phone, { at: clock.now() });
   });
   return p;

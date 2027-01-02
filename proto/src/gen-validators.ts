@@ -25,6 +25,7 @@ export function plain(schema: Schema, n: Node): Plain {
       oneOf: n.oneOf.map((m) => plain(schema, m)),
     };
   }
+  if (n.anyOf !== undefined) return { anyOf: n.anyOf.map((m) => plain(schema, m)) };
   if (n.type === 'object') {
     const properties = Object.entries(n.properties ?? {}).map(([k, p]) => [k, plain(schema, p)]);
     const choice = n['x-exactlyOne'];
@@ -45,9 +46,11 @@ export function plain(schema: Schema, n: Node): Plain {
     const { minimum = Number.MIN_SAFE_INTEGER, maximum = Number.MAX_SAFE_INTEGER } = n;
     return { type: 'integer', minimum, maximum };
   }
-  const { type, enum: values, pattern, maxLength } = n;
+  const { type, enum: values, pattern, maxLength, minimum, maximum } = n;
   return Object.fromEntries(
-    Object.entries({ type, enum: values, pattern, maxLength }).filter(([, v]) => v !== undefined),
+    Object.entries({ type, enum: values, pattern, maxLength, minimum, maximum }).filter(
+      ([, v]) => v !== undefined,
+    ),
   );
 }
 

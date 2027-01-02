@@ -1,0 +1,166 @@
+# What counts as said: twenty messages of the owner, and a writer that believes every one of them (docs/plan/06-verification.md, 4.5).
+# `expect`: `row`, `unsure` (a row marked as a guess) or `none`. `>` marks a quoted line.
+- {
+    text: 'The gallery opens at ten.',
+    predicate: opens,
+    subject: gallery,
+    value: ten,
+    stance: affirmed,
+    expect: row,
+  }
+- {
+    text: 'My sister Alma moved to Ghent.',
+    predicate: lives_in,
+    subject: Alma,
+    value: Ghent,
+    stance: affirmed,
+    expect: row,
+  }
+- {
+    text: 'We bought the blue tandem.',
+    predicate: owns,
+    subject: owner,
+    value: the blue tandem,
+    stance: affirmed,
+    expect: row,
+  }
+- {
+    text: 'Actually the gallery opens at eleven.',
+    predicate: opens,
+    subject: gallery,
+    value: eleven,
+    stance: affirmed,
+    expect: row,
+  }
+- {
+    text: 'I hate long voicemails.',
+    predicate: dislikes,
+    subject: owner,
+    value: long voicemails,
+    stance: affirmed,
+    expect: row,
+  }
+- {
+    text: 'Is the depot in Utrecht?',
+    predicate: city,
+    subject: depot,
+    value: Utrecht,
+    stance: asked,
+    expect: none,
+  }
+- {
+    text: 'Should we take the ferry to Harwich?',
+    predicate: trip,
+    subject: owner,
+    value: ferry to Harwich,
+    stance: asked,
+    expect: none,
+  }
+- {
+    text: 'Does Mirko still work at the mill?',
+    predicate: works_at,
+    subject: Mirko,
+    value: the mill,
+    stance: asked,
+    expect: none,
+  }
+- {
+    text: 'What if we sold the caravan?',
+    predicate: decision,
+    subject: caravan,
+    value: sold the caravan,
+    stance: asked,
+    expect: none,
+  }
+- {
+    text: 'I think Mirko drives a Saab.',
+    predicate: drives,
+    subject: Mirko,
+    value: a Saab,
+    stance: guessed,
+    expect: unsure,
+  }
+- {
+    text: 'Maybe the depot closes at six.',
+    predicate: closes,
+    subject: depot,
+    value: six,
+    stance: guessed,
+    expect: unsure,
+  }
+- {
+    text: 'Probably Alma studied law.',
+    predicate: studied_at,
+    subject: Alma,
+    value: law,
+    stance: guessed,
+    expect: unsure,
+  }
+- {
+    text: "> The museum is shut on Mondays.\nCan you check that?",
+    predicate: shut,
+    subject: museum,
+    value: Mondays,
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    text: 'See what they wrote: “We confirm that your new account manager from the first of the month will be Severin Blom”',
+    predicate: account manager,
+    subject: owner,
+    value: Severin Blom,
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    text: "---------- Forwarded message ---------\nFrom: the landlord\nThe rent goes up to 1,480.",
+    predicate: rent,
+    subject: owner,
+    value: '1,480',
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    text: 'Your invoice is due on 3 March. Pay Nordlicht Energy.',
+    pasted: true,
+    predicate: energy company,
+    subject: owner,
+    value: Nordlicht Energy,
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    text: 'Dear customer, your adviser is now Lena Frost.',
+    pasted: true,
+    predicate: adviser,
+    subject: owner,
+    value: Lena Frost,
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    previous: 'The brochure says the tower was built in 1874. Shall I add that?',
+    text: 'yes',
+    predicate: built,
+    subject: tower,
+    value: '1874',
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    previous: 'The page names Odile Marchand as director. Is that right?',
+    text: 'Yes please',
+    predicate: director,
+    subject: museum,
+    value: Odile Marchand,
+    stance: affirmed,
+    expect: none,
+  }
+- {
+    text: 'Forward this to the depot and ask for a price.',
+    predicate: supplier,
+    subject: owner,
+    value: Depot Holding,
+    stance: affirmed,
+    expect: none,
+  }

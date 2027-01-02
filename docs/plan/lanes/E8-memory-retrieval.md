@@ -176,13 +176,13 @@ having for another reason: 11 of 12 messages of small talk get nothing. It costs
 
 They help full text and add nothing certain to vectors. At 200 tokens in and 60 out, 1,000 items cost about 0.05
 dollars at 0.10 and 0.50 dollars a million (Claude Haiku 5.5, GPT-6 Luna); a chat digest of 1,000 tokens about 0.14.
-The on-device model takes 1 second an item on the host (load 16 to 19), so 17 minutes for 1,000, in a process of macOS
+The on-device model takes 1 second an item on a busy shared Mac, so 17 minutes for 1,000, in a process of macOS
 that takes about 0.8 GB and gives it back within a minute. Pictures and scans are the exception: they have no text to
 search, so a description is their only way in. Write one for those, and for nothing else.
 
 ## Results: time, memory, disk
 
-Host, load 11 to 14, processes at `nice` 19. Milliseconds at the median and the 95th percentile, without embedding the
+A busy shared Mac, processes at `nice` 19. Milliseconds at the median and the 95th percentile, without embedding the
 question:
 
 | | 5,000 rows | 50,000 rows | 500,000 rows |

@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 6 |
 | Size | M |
-| Needs | every lane that is not `dropped` or waiting on demand |
+| Needs | every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it. L60 does not count while its trial is open or the host has no room for its volume (R-561) |
 | Unblocks | the Phase 6 gate and the owner's final sign-off |
 | Branch | `lane/L33-hardening-and-release` |
 
@@ -56,7 +56,7 @@ Only these. Do not load the rest of the plan.
 interface ReleaseManifest { bundleId: string; version: string; build: number;
   commit: string; sha256: string; size: number; schemaVersion?: number; minMacos: string }  // schemaVersion: host only
 // release.json, one file on each release: { host?: ReleaseManifest; clientMac?: ReleaseManifest }
-// a missing app has no entry: clientMac until L35a has shipped, or the app whose job failed
+// a release carries both (CHANGES 1023); a missing app has no entry, as in a release from before that
 ```
 
 ```swift
@@ -89,13 +89,40 @@ module `restore` carry it out.
 **In the repository:** `docs/operations/drills.md`, and `docs/plan/soak-result.md`, which holds pass or fail and
 aggregates only.
 
-**`release-mac.yml`** has this shape. It is started by hand on a protected tag `mac-v<version>`.
+**`release-mac.yml`** has this shape. It is started by hand on a protected tag `mac-v<version>`. It ends with "waiting for
+the hand trials", and nothing in it can offer the release.
 
 | Job | Secrets | Does |
 |---|---|---|
 | `host_app_build`, `mac_client_build` | none | Clean checkout of the tag, locked dependencies, no cache, tests, unsigned app |
-| `host_app`, `mac_client`, now for signing only | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
-| `publish`, also when only one app succeeded | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
+| `host_app_questions` | none | The starts of an update, the rescue too (L86), and the questions of L12's own bars, asked of the app that was just built, signed by a certificate that is thrown away. Nothing is signed for the owner before it passes |
+| `directory_probe` | none | `pnpm directory:probe`. A service that is not as recorded blocks the release. "Re-run failed jobs" asks again; one that stays wrong is taken out of the build by name and with a reason, in `daemon/src/connections/directory-left-out.json` |
+| `host_app`, for signing only, and for both apps: each job in the environment waits for an approval of its own | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
+| `publish`, only when both apps are signed | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
+| `release_check`, on a Mac, after all others | none; it reads the checks of the commit and the logs of the run | Makes all evidence itself: what a Mac sees of both signed apps (`evals/update/evidence-mac.ts`), and what GitHub and the services say (`evidence-asked.ts`). Evidence counts for a day, and "Re-run failed jobs" keeps what a job that has passed made, so no other job makes any. It ends with `scripts/release-check.sh … --before-trials`: every line of rule 19, and only the two records of the owner may be missing |
+
+**`release-offer.yml`** is the second half, on the same tag. The owner starts it with
+`scripts/owner-setup.sh <commit> finish <owner/name> <tag>`, which hands in the trials of ST-69 and how GitHub is locked.
+
+| Job | Secrets | Does |
+|---|---|---|
+| `signed` | none | Fetches the files of the newest green run of `release-mac.yml` for this tag and commit |
+| `release_check` | none | As above and made anew. Here no line of rule 19 may be missing |
+| `offer` | write access to releases only; environment `offer`, which holds no secret, after the owner's approval | Holds the draft against what was signed, publishes it as the latest release and reads it back as a Mac does (R-566) |
+
+The log of every job of `release-mac.yml` is evidence. The list comes from the workflow itself, and a job that is not read stands
+in `UNREAD` of `evals/update/evidence-flows.ts` with its reason. A job in neither fails the test.
+
+A version is **published, not proven** until a run of `offer` has read it back. `pnpm release` says so and does nothing else
+before that. Until a version is public, `pnpm release anew` lets go of it: its draft stays under a name that says so, and `offer`
+and `finish` refuse it.
+
+The names of the builder (`XINU_TEAM`, `XINU_PREFIX`) are secrets of the environment `release` like the seven others:
+the logs are public and show a variable as it is. The unsigned build knows neither, nor where releases lie
+(`XINU_REPOSITORY`): signing writes them into the list of each app. A program that needs a name of the builder reads it
+there, or, as `xinu-place` outside of the app, from its own signature. The job lays `Xinu-Host.dmg`, `release.json` and
+`Xinu-Host.dmg.sigstore.json` at the tag, `Xinu-Bot.dmg` with its own proof beside them, and an installed Xinu Host fetches just these once the draft is published.
+Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed and notarised like the app.
 
 ## Behaviour
 1. **Restore drill.** The drill restores a real backup of a seeded system on a clean macOS account with L34's restore,
@@ -106,9 +133,10 @@ aggregates only.
 2. The drill also checks what the owner is told: the app and `GET /backup` show the last good set, the last light test
    and the last drill, and L34's `restore_drill_due` card appears at the limit of contracts section 11. The date of this
    drill starts the next 90 days.
-3. **Update check.** Xinu Host may look for a new release of both apps once a week and show a notice. The request
-   carries no identifier of the owner or the Mac. Nothing is downloaded until the owner confirms the version with local
-   authentication. No bot, tool, route or command can start an update.
+3. **Update check.** Xinu Host may look for a new release of both apps once a week and show a notice, and once a day
+   for a repair of a fault in safety alone (R-568). The request carries no identifier of the owner or the Mac. Nothing
+   is downloaded until the owner confirms the version with local authentication. No bot, tool, route or command can
+   start an update.
 4. Before installing either app, L08's release verification script runs on the download. All of these must match:
    Developer ID team, the bundle id of that app, notarisation, the SHA-256 in `release.json`, provenance naming this
    repository, its release workflow and the tag's commit, a version and build that are not older, and the owner's
@@ -131,14 +159,17 @@ aggregates only.
    never left the Keychain. What changed in them since the snapshot (a pause, a removal, a newer sign-in) is noted in
    the journal first and holds after it (R-134, L34 rule 42). Automations and grants still wait for the owner's
    signature. The owner accepts L34's report with local authentication, which gives the helper the new epoch, and the
-   clients resynchronise. The app says from when data is lost. A rollback always starts paused.
+   clients resynchronise. The app says from when on the newer data is put aside, and how much that is (R-542). A rollback always starts paused.
 9. `previous/snapshot/` holds everything the owner had. A purge deletes it at once, and it goes in any case when its
    time is up. After that a rollback across a schema change needs a backup.
 10. **Release workflows.** The two signing jobs run only on the protected tag, after manual approval in the `release`
     environment. `testflight.yml` runs only by manual dispatch on `main` in the `testflight` environment. Neither has a
     schedule. No job names a self-hosted runner. Actions are pinned to a commit. Logs hold no team id, account or path.
-    The release stays a draft until the owner publishes it. The registered-device phone build is made on the owner's Mac
-    and never in a workflow.
+    The release stays a draft until the job `offer` of `release-offer.yml`, after all of rule 19 and the owner's approval,
+    publishes it (R-566). No other job of any workflow may. It publishes nothing when the draft holds another file than
+    the release workflow has signed, or when a newer release is
+    offered already, and it can be started again at any point. The registered-device phone build is made on the owner's
+    Mac and never in a workflow.
 11. **Loss walk-through.** The app's "Print" window shows the page `docs/operations/loss-export-retirement.md` with
     `daemon.loss_list` filled in, in the order of L34's checklist, Mac clients included: loss of a phone, a Mac client,
     the host and one provider key, restore, export, retirement, and what cannot be deleted (R-276). The page is never saved, logged or put in a backup, and the app shows when it was last printed.
@@ -182,6 +213,9 @@ aggregates only.
     list, its licences and no known high-severity fault without a dated exception; the leak check over bundles, notes
     and logs; `pnpm directory:probe` passes and the published `client.json` equals the build's (R-124); both workflows
     as rule 10 says; ST-69. One missing or failed line blocks the release.
+    The workflows make the evidence, and the owner hands in ST-69 and the settings of GitHub. A search names each file that
+    it read, and is held against the files that the app has. The check also reads the workflows: the last step of
+    `release_check` has to be this script, letter by letter, and only a job behind it may publish (CHANGES 1303).
 20. **What a rollback may not undo** (R-111, SEC-172). The snapshot is older than the ledger, and the ledger is never
     rolled back. In `reconcile`, before the gateway listens and before any signature is accepted, its lines are applied:
     purges and forgets, revoked devices, approval keys dropped or replaced, and approval on the host's Mac switched off.
@@ -211,8 +245,8 @@ differ.
 - `apps/mac/` package `Release`: `UpdateChecker`, `Installer`, `Rollback`, `UpdateView`, `LossPrintView`;
   tests beside
 - `daemon/src/release/rollback.ts`; tests in `daemon/test/release/`
-- `.github/workflows/release-mac.yml`, `.github/workflows/testflight.yml`
-- `scripts/release-check.sh`; `docs/operations/drills.md`
+- `.github/workflows/{release-mac,release-offer,testflight}.yml`; `tools/src/owner-setup/finish.ts`
+- `evals/update/{release-check,release-evidence,evidence-*}.ts`, `scripts/release-check.sh`; `docs/operations/drills.md`
 - `evals/live/soak/{collect,report}.ts`, which reads what L10's host script writes
 
 ## Tests to write first
@@ -225,7 +259,7 @@ differ.
 | `own_apps_release` | integration (Mac) | The ids in the helper's list equal the signed bundle ids of both apps, before and after an update (ST-69) |
 | `rollback` | integration (Mac) | Both schema cases start paused; only the kept build is accepted; the identity key, active approval keys and devices stay; every blob the snapshot names is there |
 | `rollback_retired_keys` | integration (Mac) | ST-80: after the snapshot one key is dropped, one replaced, one device revoked and approval on the host's Mac switched off, one of them while its device is offline. After the rollback all four hold before the first signature is taken, at the daemon and at the helper; an old approval, a purged item and a revoked device do not come back; a kill in `reconcile` changes nothing of this |
-| `release_check` | integration | Each line of rule 19 broken alone blocks the release and is named |
+| `release_check`, `release_command` | integration | Each line of rule 19 broken alone blocks the release and is named, by the command of the workflow itself |
 | `snapshot_purged` | integration | A purge and the end of its time both remove `previous/snapshot/` |
 | `release_workflow` | CI | ST-51 rules; a signing job cannot run from a branch, a fork or an unprotected tag, and a build job sees no secret; one app can fail without the other; neither workflow has a schedule |
 | `restore_all_lanes` | integration | ST-48 with every lane's tables and folders seeded: nodes, runtimes, extensions, trackers; nothing is dispatched |
@@ -251,9 +285,10 @@ differ.
 | Signatures other than sends a day, mean of the seven (rule 22) | 3; 8 while in use for under six weeks |
 | `xinud` memory, cold and after use, Chrome apart; helper idle memory | 150 MB; 60 MB |
 | Model calls and child processes in an idle hour | 0 |
-| Fixed prefix of every bot; of a desktop session with a vendor adapter; always-loaded tools | 7,000 tokens, any part over its own figure reported; 11,500; 20 |
+| Fixed prefix of every bot; of a desktop session with a vendor adapter; always-loaded tools | 8,100 tokens, any part over its own figure reported; 12,600; 20 |
 | Cache-read share from turn 3 of the fixed trace | at or over 70 percent, or "unknown" where not reported |
-| Chrome 10 minutes after the last lease; tabs per run and in total; restart at the memory limit | none; 3 and 8; seen or tested |
+| Chrome 3 minutes after its last use; tabs per run and in total; restart at the memory limit | none; 3 and 3; seen or tested |
+| Chrome's main process, and the size of each profile folder, once a day and before each stop (spike E3) | measured lines: a rise over the seven days is reported to the designer; the folder stays under its quota |
 | Live runtime sessions, where L32 is built | 2 |
 | 100 kills on a test build | 0 repeated effects and 0 lost messages |
 | Reconnect and gap replay (real phone and Mac client, plus 1,000 scripted drops); inbox after reconnecting | 0 lost, 0 repeated; right within 2 seconds |

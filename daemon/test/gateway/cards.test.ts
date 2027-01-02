@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { CardRecord, DigestItem, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../../src/gateway/mount.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -44,7 +44,11 @@ test("cards.answer: a question takes one of its options or the owner's own words
 test('cards.answer: a notice is acknowledged, or does what its button says', async (t) => {
   const done: string[] = [];
   const { g, phone } = await paired(t, {
-    wire: () => onNoticeAction('raised', (_t, card, action) => done.push(`${action} ${card.id}`)),
+    wire: () =>
+      onNoticeAction('raised', (_t, card, action) => {
+        done.push(`${action} ${card.id}`);
+        return 'final';
+      }),
   });
   const notice = (code: string, ...actions: ('undo' | 'raise' | 'open' | 'keep')[]): string =>
     putCard(g, g.thread(), { kind: 'notice', body: { code, text: 'The day is at its limit', actions } });
@@ -60,6 +64,25 @@ test('cards.answer: a notice is acknowledged, or does what its button says', asy
   await assert.rejects(phone.answer(b, { action: 'undo' }), { code: 'unsupported' });
   await phone.answer(b, { action: 'ack' });
   assert.equal(state(b), 'resolved');
+});
+
+test('cards.answer: an unresolved outcome keeps its recovery buttons until the owner chooses one', async (t) => {
+  const { g, phone } = await paired(t);
+  const code = 'outcome_unknown';
+  const thread = g.thread();
+  const card = putCard(g, thread, {
+    kind: 'notice',
+    body: { code, text: 'Still unsure', actions: ['look_again', 'not_there'] },
+  });
+  await assert.rejects(phone.answer(card, { action: 'ack' }), { code: 'invalid_argument' });
+  await assert.rejects(phone.answer(card, { text: ' ack ' }), { code: 'invalid_argument' });
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
+  const generic = putCard(g, thread, {
+    kind: 'notice',
+    body: { code, text: 'Unknown', actions: ['open', 'ack'] },
+  });
+  await phone.answer(generic, { action: 'ack' });
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', generic)[0]?.['state'], 'resolved');
 });
 
 test('cards.answer: what follows an answered notice runs with it, after the card is resolved', async (t) => {
@@ -97,9 +120,42 @@ test('cards.answer: each item of a digest is settled once, and the card with the
   await phone.answer(card, { item: 'one', action: 'dismiss' });
   const [second] = await Promise.allSettled([mac.answer(card, { item: 'one', action: 'draft' })]);
   assert.equal(details(second)?.['resolvedBy'], phone.id);
-  assert.equal(g.rows('SELECT state FROM cards')[0]?.['state'], 'open');
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
   await mac.answer(card, { item: 'two', action: 'dismiss' });
-  assert.equal(g.rows('SELECT state FROM cards')[0]?.['state'], 'resolved');
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'resolved');
+});
+
+test('cards.digest_done: every client hears which item is done, the others stay, and only what is open waits', async (t) => {
+  const { g, phone } = await paired(t, { wire: () => onCardAnswer('digest', () => 'final') });
+  const made = digest('asks', 'told', 'read');
+  if (made.kind !== 'digest') throw new Error('no digest');
+  const [asks, told, read] = made.body.items;
+  if (asks === undefined || told === undefined || read === undefined) throw new Error('no items');
+  const items: DigestItem[] = [
+    { ...asks, actions: ['open', 'dismiss'] },
+    { ...told, asksOwner: false, actions: ['open', 'dismiss'] },
+    // Nothing can be done with it, so it holds nothing open.
+    { ...read, asksOwner: false, actions: ['open'] },
+  ];
+  const body = { ...made.body, items };
+  const card = putCard(g, g.thread(), { ...made, body }, { fallback: 'Your mail' });
+  /** What the last event of it says to a client, and the row. */
+  const seen = () => {
+    const [event] = g.rows(
+      "SELECT payload FROM events WHERE type = 'card.updated' ORDER BY seq DESC LIMIT 1",
+    );
+    const { card: record } = JSON.parse(String(event?.['payload'])) as { card: CardRecord };
+    if (record.kind !== 'digest') throw new Error('another card');
+    const { state, fallback, body } = record;
+    return { state, fallback, done: body.items.filter((i) => i.done === true).map((i) => i.id) };
+  };
+  const waiting = () => g.host.store.inbox(phone.id).counts['digest'] ?? 0;
+  assert.equal(waiting(), 1);
+  await phone.answer(card, { item: 'asks', action: 'dismiss' });
+  assert.deepEqual(seen(), { state: 'open', fallback: 'Your mail', done: ['asks'] });
+  assert.equal(waiting(), 0, 'nothing in it asks any more');
+  await phone.answer(card, { item: 'told', action: 'dismiss' });
+  assert.deepEqual(seen(), { state: 'resolved', fallback: 'Your mail', done: ['asks', 'told'] });
 });
 
 test('cards.answer: one that hands content back keeps the reference alone', async (t) => {
@@ -150,6 +206,9 @@ class Sender {
     this.#now = now;
   }
 
+  askBack(): void {
+    // Of the computers, which have tests of their own.
+  }
   cardAgain(_card: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> {
     this.calls.push(deliveryId);
     if (this.act === 'hangs') return new Promise(() => undefined);
@@ -277,7 +336,8 @@ test('cards.notify: one operation never sends for two cards', async (t) => {
   // An answer leaves no reservation behind, and a device that is gone takes its own along.
   const kept = (): unknown[] => g.rows("SELECT key FROM meta WHERE key GLOB 'card_notify_op:*'");
   assert.deepEqual(kept(), [{ key: `card_notify_op:${phone.id}:op-2` }]);
-  await phone.change('POST', `/devices/${phone.id}/revoke`);
+  const about = [{ deviceId: mac.id, is: 'later' }];
+  await phone.change('POST', `/devices/${phone.id}/revoke`, { about });
   await mac.change('POST', `/cards/${other}/notify`);
   assert.deepEqual(kept(), []);
 });
@@ -326,7 +386,11 @@ test('cards.notify: a card that was answered while the module started is not pus
   const calls: string[] = [];
   const slow = fakeModule('push', {
     work: () => new Promise((resolve) => (ready = resolve)),
-    wire: (h) => h.provide('notify', { cardAgain: (id) => (calls.push(id), Promise.resolve([])) }),
+    wire: (h) =>
+      h.provide('notify', {
+        askBack: () => undefined,
+        cardAgain: (id) => (calls.push(id), Promise.resolve([])),
+      }),
   });
   const { phone, add, card, notify } = await notifying(t, [slow]);
   const mac = await add('mac');

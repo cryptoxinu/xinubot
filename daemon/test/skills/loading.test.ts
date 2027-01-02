@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -238,13 +239,49 @@ test('copies: nothing is written through a link that a command has left there', 
   assert.ok(lstatSync(ws(x, w, 'skills')).isDirectory());
 });
 
-test('body: a long one is cut at a line and names the whole file; one that only the owner starts waits for that', async (t) => {
+test('copies: what the bot has made at the place of a copy stays, and the skill loads once it was moved', async (t) => {
+  const x = await skillsStart(t, { shipped: { ships: { 'SKILL.md': skillText('ships'), 'a/b.md': 'x\n' } } });
+  for (const [path, moved] of [
+    ['skills', 'my-skills'],
+    ['skills/builtin.ships/draft.md', 'draft.md'],
+    ['skills/builtin.ships', 'mine'],
+  ] as const) {
+    const w = await x.atWork();
+    const write = await x.call(w, 'files_write', { op: 'write', path, content: 'My draft.' });
+    assert.equal(write.isError, false, words(write));
+    refusedWith(await x.load(w, 'ships'), 'conflict', /Move them to another name, then load the skill again/);
+    assert.equal(readFileSync(ws(x, w, path), 'utf8'), 'My draft.');
+    const move = await x.call(w, 'files_write', { op: 'move', from: path, to: moved });
+    assert.equal(move.isError, false, words(move));
+    for (let i = 0; i < 2; i++) assert.equal(below(await x.load(w, 'ships')), 'Do it.');
+    assert.equal(readFileSync(ws(x, w, moved), 'utf8'), 'My draft.');
+    assert.equal(readFileSync(ws(x, w, 'skills/builtin.ships/a/b.md'), 'utf8'), 'x\n');
+    // Half of a copy, as a kill leaves it, is nobody's work.
+    chmodSync(ws(x, w, 'skills/builtin.ships'), 0o700);
+    rmSync(ws(x, w, 'skills/builtin.ships/SKILL.md'));
+    assert.equal(below(await x.load(w, 'ships')), 'Do it.');
+  }
+});
+
+test('copies.export_read: the path that a bot gets for a saved bot is one that the file reader opens', async (t) => {
+  const x = await skillsStart(t);
+  await x.made('ada', { spaces: ['work'] });
+  const w = await x.atWork({ thread: x.thread('work', 'primary') });
+  const { path } = await x.admin(w, 'export', { bot: 'ada' });
+  const read = await x.call(w, 'files', { op: 'read', path });
+  assert.equal(read.isError, false, words(read));
+  assert.match(words(read), /schemaVersion/);
+  assert.deepEqual(read.labels?.spaces, ['work']);
+});
+
+test('body: a long one is cut at a line and names the whole file; one that comes only by its name does', async (t) => {
   const long = Array.from({ length: 900 }, (_, i) => `Line ${i} of a long skill.`).join('\n');
   const only = 'disable-model-invocation: true\n';
   const x = await skillsStart(t, {
     shipped: {
       long: { 'SKILL.md': skillText('long', 'x', long) },
       secret: { 'SKILL.md': skillText('secret', 'x', 'Hush.', only) },
+      'late-rounds': { 'SKILL.md': skillText('late-rounds', 'x', 'Late.', only) },
     },
   });
   const w = await x.atWork();
@@ -252,35 +289,36 @@ test('body: a long one is cut at a line and names the whole file; one that only 
   assert.deepEqual([said(r)['truncated'], said(r)['whole']], [true, 'skills/builtin.long/SKILL.md']);
   assert.ok(below(r).length <= 12_000 && /skill\.$/.test(below(r)));
 
-  refusedWith(await x.load(w, 'secret'), 'policy_blocked', /only the owner starts this skill/);
+  // It stands in no list and comes by no likeness. Whoever says its name has it, and loading it adds only words.
   assert.ok(!(await x.library.index('primary', 'work')).includes('secret'));
-  assert.deepEqual(await x.library.find('primary', 'work', 'the secret'), []);
-  x.say(w.run.threadId, [{ type: 'text', text: 'run /secret', inputKind: 'pasted' }]);
-  refusedWith(await x.load(w, 'secret'), 'policy_blocked', /only the owner/);
-  x.say(w.run.threadId, '/secret', x.device('a-program', { kind: 'cli' }));
-  refusedWith(await x.load(w, 'builtin:secret'), 'policy_blocked', /only the owner/);
-  x.say(w.run.threadId, 'now /secret please');
+  for (const said of ['the secret', 'a hush for the baby', 'the late round'])
+    assert.deepEqual(await x.library.find('primary', 'work', said), [], said);
+  for (const [said, name] of [
+    ['now /secret please', 'secret'],
+    ['Do the late rounds on my mail', 'late-rounds'],
+    ['run /late-rounds', 'late-rounds'],
+  ] as const)
+    assert.deepEqual(await x.library.find('primary', 'work', said), [{ name, named: true }], said);
   assert.equal(below(await x.load(w, 'secret')), 'Hush.');
-  assert.deepEqual(await x.library.find('primary', 'work', '/secret'), [{ name: 'secret', named: true }]);
+  assert.equal(below(await x.load(w, 'Late rounds')), 'Late.');
 });
 
-test('operations: teaching and proposing say what is missing, and the list tells why one is off', async (t) => {
+test('operations: teaching says what is missing, and the list tells why one is off', async (t) => {
   const x = await skillsStart(t, { shipped: 'real' });
   const w = await x.atWork();
   const via = (name: string, operation: string, args = {}) =>
     x.call(w, 'tool_call', { op: 'call', name, operation, args });
   const teach = await via('skill', 'teach', { messageIds: ['msg_1'] });
-  assert.deepEqual([teach.code, teach.unsupported?.lane], ['unsupported', 'L89a']);
-  const change = { change: 'create', scope: 'bot', name: 'a', reason: 'x' };
-  assert.equal((await via('skill_admin', 'propose', change)).unsupported?.lane, 'L27b');
+  // The module `tasks` is not in this lab; what it does with the ids is in `test/tasks`.
+  assert.equal(teach.code, 'unsupported');
   const list = said(await via('skill_admin', 'list'))['skills'] as { qualifiedName: string }[];
-  assert.equal(list.length, 6);
-  assert.ok(!JSON.stringify(list).includes('learn-loop'), 'it waits for the loop');
+  assert.equal(list.length, 29);
+  assert.equal((await x.load(w, 'learn-loop')).isError, false);
   refusedWith(await x.load(w, 'inbox'), 'not_found', /Perhaps inbox-clean-up/);
 
   const index = await x.library.index('primary', 'work');
-  console.log(`index of the six skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
-  assert.ok(index.includes('\nsign-in-and-secrets: '));
+  console.log(`index of the skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
+  assert.ok(index.includes('\nsign-in-and-secrets: ') && !index.includes('learn-loop'));
 });
 
 test('changed-is-told: the index and a search tell of a changed skill once, before anybody loads it', async (t) => {

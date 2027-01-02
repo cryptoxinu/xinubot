@@ -21,16 +21,110 @@ packages:
     path: Packages/HelperCore
   DaemonHost:
     path: Packages/DaemonHost
+  Permissions:
+    path: Packages/Permissions
+  Placer:
+    path: Packages/Placer
+  Backup:
+    path: Packages/Backup
+  Docs:
+    path: Packages/Docs
+  LinkProgram:
+    path: Tools/xinu-link
+  # For a Mac that helps the bot of another one: the same line to its host as the owner's phone.
+  XinuLink:
+    path: ../shared/Packages/XinuLink
+  XinuPlatform:
+    path: ../shared/Packages/XinuPlatform
+  XinuSecurity:
+    path: ../shared/Packages/XinuSecurity
+  XinuSync:
+    path: ../shared/Packages/XinuSync
+  OwnMac:
+    path: Packages/OwnMac
+  LentMac:
+    path: Packages/LentMac
+  Installations:
+    path: Packages/Installations
 targets:
   XinuHost:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - App
+      # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+      - ../shared/Icon/Mac.xcassets
+      # The page that the window "Print" fills in.
+      - path: ../../docs/operations/loss-export-retirement.md
+        buildPhase: resources
+      # What the guest of the bot's Mac installs, beside the program xinu-guest.
+      - path: GuestKit
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost
+      - package: Permissions
+        product: PermissionGuide
+      - package: Placer
+      - package: Backup
+      - package: Docs
       - package: XinuProtocol
+        products: [XinuProtocol, XinuWords]
+      # The steps of making the bot's Mac, without the virtualization of macOS.
+      # GuestCore: how a program is read and used, also where this Mac is lent to the bot of another one.
+      - package: OwnMac
+        products: [GuestCore, MacCore]
+      - package: LentMac
+      - package: XinuLink
+      - package: XinuPlatform
+        product: XinuCompat
+      - package: XinuSecurity
+        products: [XinuSecurity, XinuVerify]
+      - package: XinuSync
+      - package: Installations
+      - target: XinuInstall
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuWarden
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuPlace
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
       - target: XinuStop
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuDocs
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuMedia
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: LinkTool
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      - target: XinuVM
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+      # Only carried here: it goes onto the disk from which the guest installs it.
+      - target: XinuGuest
         embed: true
         codeSign: true
         copy:
@@ -40,6 +134,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_HOST_ID)
         PRODUCT_NAME: Xinu Host
         PRODUCT_MODULE_NAME: XinuHost
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Config/Info.plist
         ENABLE_HARDENED_RUNTIME: YES
     postBuildScripts:
@@ -62,6 +157,124 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).stop
         PRODUCT_NAME: xinu-stop
         PRODUCT_MODULE_NAME: XinuStop
+        ENABLE_HARDENED_RUNTIME: YES
+  # The one part that belongs to root. An administrator installs a copy of it once (scripts/install-mac.sh --account). It
+  # reads the names of the builder from its own signature, as this build has none.
+  XinuPlace:
+    type: tool
+    platform: macOS
+    sources: [PlaceTool]
+    dependencies:
+      - package: HelperCore
+      - package: DaemonHost
+      - package: Placer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PLACE_ID)
+        PRODUCT_NAME: xinu-place
+        PRODUCT_MODULE_NAME: XinuPlace
+        INFOPLIST_FILE: Config/Place.plist
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        ENABLE_HARDENED_RUNTIME: YES
+  # The operator's command for an installation of another person on this Mac, and what keeps that one within its limits. Both
+  # run as root, and only on a Mac whose operator has typed the command.
+  XinuInstall:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-install]
+    dependencies:
+      - package: Installations
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).install
+        PRODUCT_NAME: xinu-install
+        PRODUCT_MODULE_NAME: XinuInstallTool
+        ENABLE_HARDENED_RUNTIME: YES
+  XinuWarden:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-warden]
+    dependencies:
+      - package: Installations
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).warden
+        PRODUCT_NAME: xinu-warden
+        PRODUCT_MODULE_NAME: XinuWardenTool
+        ENABLE_HARDENED_RUNTIME: YES
+  # The way in for the owner's devices. Xinu Host starts it in a sandbox of its own.
+  LinkTool:
+    type: tool
+    platform: macOS
+    sources: [Tools/xinu-link/Sources/xinu-link]
+    dependencies:
+      - package: LinkProgram
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).link
+        PRODUCT_NAME: xinu-link
+        PRODUCT_MODULE_NAME: XinuLinkTool
+        ENABLE_HARDENED_RUNTIME: YES
+  # Runs the bot's own Mac, one process for each guest. The one part that may use the virtualization of macOS.
+  XinuVM:
+    type: tool
+    platform: macOS
+    sources: [XinuVM]
+    dependencies:
+      - package: HelperCore
+        product: HostLine
+      - package: OwnMac
+        products: [OwnMac, MacCore]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).vm
+        PRODUCT_NAME: xinu-vm
+        PRODUCT_MODULE_NAME: XinuVMTool
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: Config/VM.entitlements
+  # The helper inside the bot's Mac. It ends at once anywhere else.
+  XinuGuest:
+    type: tool
+    platform: macOS
+    sources: [XinuGuest]
+    dependencies:
+      - package: HelperCore
+        product: HostLine
+      - package: OwnMac
+        products: [GuestCore, MacCore]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).guest
+        PRODUCT_NAME: xinu-guest
+        PRODUCT_MODULE_NAME: XinuGuestTool
+        ENABLE_HARDENED_RUNTIME: YES
+  # Opens the files of a job for Xinu Host, which never opens one itself.
+  XinuDocs:
+    type: tool
+    platform: macOS
+    sources: [Packages/Docs/Tool]
+    dependencies:
+      - package: Docs
+        product: DocsWork
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).docs
+        PRODUCT_NAME: xinu-docs
+        PRODUCT_MODULE_NAME: XinuDocs
+        ENABLE_HARDENED_RUNTIME: YES
+  # Opens pictures and PDF files for Xinu Host, which never opens one itself.
+  XinuMedia:
+    type: tool
+    platform: macOS
+    sources: [Packages/HelperCore/MediaTool]
+    dependencies:
+      - package: HelperCore
+        product: MediaWork
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).media
+        PRODUCT_NAME: xinu-media
+        PRODUCT_MODULE_NAME: XinuMedia
         ENABLE_HARDENED_RUNTIME: YES
   XinuHostTests:
     type: bundle.unit-test
@@ -87,4 +300,11 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: LentMac/LentMacTests
+        - package: Permissions/PermissionGuideTests
+        - package: Placer/PlacerTests
+        - package: Backup/BackupTests
+        - package: Docs/DocsTests
+        - package: LinkProgram/LinkProgramTests
+        - package: Installations/InstallationsTests
         - package: XinuProtocol/XinuProtocolTests

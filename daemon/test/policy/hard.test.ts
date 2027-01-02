@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { userInfo } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import os, { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -16,11 +17,13 @@ const onApp = (bundleId: string, o: Partial<Call> = {}): Call => ({
   ...o,
 });
 const CALCULATOR = 'com.apple.calculator';
+/** What an order opens is in `hard-order.test.ts`. Here the model says that there is none. */
+const NOBODY_ORDERED = { readOwner: () => Promise.resolve('not' as const) };
 
 test('hard.own_apps', async (t) => {
   for (const machine of ['host', 'node_1'])
     await t.test(machine, async (t) => {
-      const p = await policyStart(t);
+      const p = await policyStart(t, NOBODY_ORDERED);
       const w = await p.atWork();
       p.grant({
         tool: 'computer',
@@ -51,7 +54,7 @@ test('hard.own_apps', async (t) => {
 });
 
 test('hard.blocks', async (t) => {
-  const { p, judge, w } = await table(t);
+  const { p, judge, w } = await table(t, NOBODY_ORDERED);
   const root = p.f.dir.root;
   const home = userInfo().homedir;
   // As Xinu Host starts the daemon: its own `HOME` lies in the data folder.
@@ -72,15 +75,25 @@ test('hard.blocks', async (t) => {
     ...['http://169.254.169.254/latest', 'http://100.100.1.1/', 'http://0x7f.1/', 'http://2130706433/'].map(
       (u): [string, Call] => ['private_address', open(u, { given: 'unchanged' })],
     ),
+    // A name with an empty part is no public one, whatever stands in front.
+    ...[
+      'https://printer.local../',
+      'https://appleid.apple.com../',
+      'https://a..example/',
+      'http://nas。。/',
+    ].map((u): [string, Call] => ['private_address', open(u, { given: 'unchanged' })]),
     ...['http://[::ffff:10.0.0.1]/', 'https://host.tail.ts.net/', 'https://printer.local./'].map(
       (u): [string, Call] => ['private_address', open(u, { given: 'unchanged' })],
     ),
     ['address', open('ftp://a.example/x', { given: 'unchanged' })],
     ['address', open('https://user:pw@a.example/', { given: 'unchanged' })],
+    ['address', open('https://a.example@bank.example/', { given: 'unchanged' })],
     ...[
       'https://console.anthropic.com/settings/keys',
       'https://login.tailscale.com/admin',
       'https://appleid.apple.com/',
+      'https://APPLEID.apple.com./',
+      'https://appleid。apple．com/',
       'https://github.com/someone/repo/settings/access',
       'https://www.github.com/someone/repo/%73ettings',
       'https://github.com/settings/tokens',
@@ -101,10 +114,18 @@ test('hard.blocks', async (t) => {
     ['sensitive_path', at(`file://${home}/.ssh/id`)],
     ['sensitive_path', at(`${home}/%2essh/id`)],
     ['sensitive_path', at('/work/project/.env.production')],
+    // The guard of the file tools goes by every folder on the way as well, and by the same letters.
+    ['sensitive_path', at('/work/project/.env/keys.txt')],
+    ['sensitive_path', at('/work/project/.ENV.d/deep/keys.txt')],
+    ['sensitive_path', run('cat project/.env/keys.txt')],
+    ['sensitive_path', at(`${home}/.\u017fsh/id`)],
     ['sensitive_path', run('cat $HOME/.ssh/id_ed25519')],
     ['sensitive_path', run(['cat', '~/.ssh/id_ed25519'])],
     ['sensitive_path', run(`cat "\${HOME}"/.ss\\h/id`)],
     ['launch_agent', at(`${home}/Library/LaunchAgents/a.plist`)],
+    ['own_app', at(`${home}/Library/Application Support/XinuBotCLI/device.json`)],
+    ['own_app', at(`${home}/.config/xinubot-cli/device.json`)],
+    ['own_app', run('cat "$HOME/Library/Application Support/XinuBotCLI/device.json"')],
     ['data_folder', at(`${root}/xinu.db`)],
     ['data_folder', at(`${root}/home/rules/grants.yaml`)],
     ['data_folder', at(`${root}/workspaces/run_other/file`)],
@@ -123,6 +144,8 @@ test('hard.blocks', async (t) => {
     ],
     ['privacy_pane', onApp('com.apple.systempreferences')],
     ['purchase', { ...send(post(p.slack)), risks: ['purchase'] }],
+    ['sign', { ...at('/work/form'), risks: ['sign'] }],
+    ['password_change', { ...at('/work/form'), risks: ['password_change', 'unclassified_control'] }],
   ];
   for (const [rule, call] of cases)
     for (const mode of ['ask', 'run_everything']) {
@@ -153,10 +176,46 @@ test('hard.blocks', async (t) => {
     }),
   ];
   for (const call of fine) assert.notEqual((await judge(call)).answer, 'block', JSON.stringify(call.target));
+  // What the guard of the file tools has judged is a name on the disk, and nothing in it is decoded.
+  const judged = (path: string, isGuarded: boolean) =>
+    judge(at(path), undefined, {}, { paths: [{ path, isGuarded }] });
+  for (const [path, isGuarded, rule] of [
+    ['/work/.ssh/%2e%2e/key.txt', true, 'sensitive_path'],
+    ['/work/.env/a\\..\\b', true, 'sensitive_path'],
+    ['/work/Library/LaunchAgents/%2e%2e/a.plist', true, 'launch_agent'],
+    ['/work/named/elsewhere.txt', true, 'sensitive_path'],
+    [`${root}/%2e%2e/xinu.db`, false, 'data_folder'],
+  ] as const)
+    assert.deepEqual(ruleIds(await judged(path, isGuarded)), [`hard.${rule}`], path);
+  for (const path of ['/work/%2essh/notes.txt', '/work/a .env b/notes.txt'])
+    assert.notEqual((await judged(path, false)).answer, 'block', path);
   // The run's own folder is its to use, and no way out of it.
   const own = `${root}/workspaces/${w.run.id}`;
   assert.equal((await judge(at(`${own}/a.txt`))).answer, 'allow');
   assert.equal((await judge(at(`${own}/../${w.run.id}x/a.txt`))).answer, 'block');
+});
+
+test('hard.blocks: also where the system does not say whose account it is, as in the walls of a try-out', async (t) => {
+  const { p, judge } = await table(t, NOBODY_ORDERED);
+  const home = userInfo().homedir;
+  t.mock.method(os, 'userInfo', () => {
+    throw new Error('no service answers');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  assert.throws(() => userInfo());
+  for (const [path, rule] of [
+    ['~/.ssh/id_ed25519', 'sensitive_path'],
+    [`${home}/.ssh/id_ed25519`, 'sensitive_path'],
+    [`${home}/Library/LaunchAgents/a.plist`, 'launch_agent'],
+    [`${p.f.dir.root}/xinu.db`, 'data_folder'],
+  ] as const)
+    assert.deepEqual(ruleIds(await judge(read(path))), [`hard.${rule}`], path);
+  for (const path of ['~/work/notes.md', `${home}/work/notes.md`])
+    assert.notEqual((await judge(read(path))).answer, 'block', path);
 });
 
 test('hard.blocks_after_a_signature', async (t) => {

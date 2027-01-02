@@ -76,7 +76,9 @@ export const recipeImporter = (o: RecipeParts): Importer => ({
     const skipped = first([...read.skipped, ...made.skipped]);
     const proposalId = o
       .store()
-      .tx((t) => queueRecipe(t, o, { ...{ bot: made.bot, spaces, skipped }, blob: blob ?? sha256Hex(text) }));
+      .tx((t) =>
+        queueRecipe(t, o, { ...{ bot: made.bot, spaces, skipped }, from: { blob: blob ?? sha256Hex(text) } }),
+      );
     const { gettingStarted, plugins } = read.recipe;
     job.report(
       {

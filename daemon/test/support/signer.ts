@@ -1,5 +1,6 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import type { Json, SignedAuthority } from '@xinu/proto';
+import type { SigningKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Tx } from '../../src/store/index.ts';
 
@@ -26,6 +27,17 @@ export function newSigner(deviceId: string): Signer {
   };
   return {
     ...{ deviceId, keyId, pub: point.toString('base64url'), sign: signText },
+    authority: (kind, body) => ({ kind, ...signText(body) }),
+  };
+}
+/** The approval key of a device that has paired. */
+export function signerOf(deviceId: string, key: SigningKey): Signer {
+  const signText = (body: unknown) => {
+    const text = canonicalJson(body as Json);
+    return { body: text, keyId: key.keyId, signature: key.sign(text) };
+  };
+  return {
+    ...{ deviceId, keyId: key.keyId, pub: key.publicKey, sign: signText },
     authority: (kind, body) => ({ kind, ...signText(body) }),
   };
 }
@@ -97,7 +109,7 @@ export function putItem(
 ): void {
   t.prepare('DELETE FROM policy_items WHERE kind = ? AND key = ?').run([o.kind, o.key]);
   t.prepare(
-    `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-     VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
+    `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, seq, created_at)
+     VALUES (?, ?, ?, ?, 'in_force', ?, ?, (SELECT ifnull(max(seq), 0) FROM events), ?)`,
   ).run([`${o.kind}:${o.key}`, o.kind, o.key, JSON.stringify(o.value), o.by ?? null, o.signature, o.at]);
 }

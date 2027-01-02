@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type Dirent,
   closeSync,
   constants,
   linkSync,
@@ -11,11 +12,15 @@ import {
   renameSync,
   rmSync,
   rmdirSync,
+  writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fault } from '../engine/fault.ts';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
+import { filesBelow, isAway } from '../store/datadir.ts';
 import { FRESH, flushFolder, freshFile, oidOf } from './git/objects.ts';
 import { HOME_FOLDERS, MAX_TEXT } from './home-paths.ts';
+
+FAULT: defineFaultPoints('home-files', ['home_aside']);
 
 /** Why a file on the disk is none that we can take: it is a link, a folder, too large, or no text. */
 export class NoPlainFile extends Error {}
@@ -30,6 +35,8 @@ const MAX_BYTES = 4 * MAX_TEXT;
 const REPLACED = `${FRESH}replaced`;
 const NONE = '-';
 const DONE = '.done';
+/** Like the temporary files it stays out of Git, but the bot keeps this one. */
+export const PICTURE_FILE = `${FRESH}picture.jpg`;
 
 /** A file that was moved out of the way. */
 export interface Replaced {
@@ -84,13 +91,22 @@ export class WorkFiles {
     return true;
   }
 
-  /** Every file in the folders of `home/`, links and all else that is no folder included. Hidden ones are left out. */
+  /**
+   * Every file in the folders of `home/`, links and all else that is no folder included. One that cannot be opened stands
+   * for all that is in it. Hidden ones are left out.
+   */
   all(): string[] {
     const found: string[] = [];
     const walk = (folder: string): void => {
-      for (const e of readdirSync(join(this.#root, folder), { withFileTypes: true })) {
+      let entries: Dirent[] = [];
+      try {
+        entries = readdirSync(join(this.#root, folder), { withFileTypes: true });
+      } catch (e) {
+        if (!isAway(e)) found.push(folder);
+      }
+      for (const e of entries) {
         // Left by a write that a crash cut off. Nobody else writes here, so none is under way now.
-        if (e.name.startsWith(FRESH)) rmSync(join(this.#root, folder, e.name), { force: true });
+        if (e.name.startsWith(FRESH) && e.name !== PICTURE_FILE) dropLeft(join(this.#root, folder, e.name));
         if (e.name.startsWith('.')) continue;
         const path = `${folder}/${e.name}`;
         if (e.isDirectory()) walk(path);
@@ -202,14 +218,10 @@ export class WorkFiles {
     if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory() !== true) return [];
     return readdirSync(root).flatMap((name) => {
       const [before = '', after = ''] = name.split('.');
-      const files = readdirSync(join(root, name), { withFileTypes: true, recursive: true });
-      return files
-        .filter((e) => !e.isDirectory())
-        .map((e) => {
-          const at = join(e.parentPath, e.name);
-          const isDone = name.endsWith(DONE) || after === NONE;
-          return { path: relative(join(root, name), at), at, before, after, isDone };
-        });
+      const isDone = name.endsWith(DONE) || after === NONE;
+      return filesBelow(join(root, name)).map(({ path: at }) => ({
+        ...{ path: relative(join(root, name), at), at, before, after, isDone },
+      }));
     });
   }
   /** What somebody wrote into it since, null when nobody did. Throws `NoPlainFile`. */
@@ -221,6 +233,20 @@ export class WorkFiles {
   #oidOf({ at }: Replaced): string | null {
     const s = lstatSync(at);
     return s.isFile() && s.size <= MAX_BYTES ? oidOf('blob', bytesAt(at)) : null;
+  }
+  /**
+   * Puts other words in the place of what somebody wrote, `written`, unless it changed again since: into the file, and
+   * into one that ours has replaced, where they are then what somebody wrote into it.
+   */
+  reword(path: string, written: string, text: string): void {
+    for (const r of this.replaced())
+      if (r.path === path && r.before !== written && this.#oidOf(r) === written) writeFileSync(r.at, text);
+    try {
+      this.replace(path, written, Buffer.from(text));
+    } catch (e) {
+      // Another thing has that name by now.
+      if (!(e instanceof NoPlainFile)) throw e;
+    }
   }
   forget({ at, path }: Replaced): void {
     this.#drop(at, path);
@@ -240,6 +266,15 @@ export class WorkFiles {
     this.#seen.delete(path);
     for (let folder = dirname(path); folder.includes('/'); folder = dirname(folder))
       if (!removeEmptyFolder(join(this.#root, folder))) return;
+  }
+}
+
+/** Nobody ever reads it, so it may stay in a folder in which nothing can be changed. */
+function dropLeft(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // The next look tries it again.
   }
 }
 

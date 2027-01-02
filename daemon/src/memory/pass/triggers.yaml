@@ -1,0 +1,96 @@
+# Phrases of the owner that say how a clause may be meant. They are hints: none of them alone deletes a thing, shares it
+# or lets it reach further; the reading of the turn has to say the same. Nothing has to be said for a thing to be kept, and
+# no phrase says that something known is over: that is asked (settle.md).
+# `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot.
+fact:
+  [
+    remember that,
+    remember this,
+    please remember,
+    'remember:',
+    don't forget,
+    do not forget,
+    don't ever forget,
+    never forget,
+    don't let me forget,
+    keep in mind,
+    note that,
+    for future reference,
+  ]
+correction:
+  [
+    changed to,
+    'changed it to',
+    'changed * to',
+    is no longer,
+    "it's * now",
+    'is * now',
+    not * but,
+    no longer true,
+    switched to,
+    'switched * to',
+    raised to,
+    lowered to,
+    increased to,
+    reduced to,
+    went up to,
+    went down to,
+  ]
+after_bot: [no, that's wrong, that is wrong, that's not right, actually, I meant, I said]
+standing: [from now on, going forward, always, never, stop doing, every time you, by default]
+task:
+  - whenever I ask
+  - when I ask you to
+  - when I say
+  - every time I want
+  - this is how I
+  - the way I do
+  - do it like that next time
+  - save what you just did
+  - learn this
+forget:
+  [forget that, forget about, forget what I said, remove that from your memory, delete that from your memory]
+only_you:
+  [
+    only you,
+    just between us,
+    between you and me,
+    stays between us,
+    keep this to yourself,
+    keep that to yourself,
+    that is only for you,
+    that's only for you,
+    don't tell anyone,
+    don't tell anybody,
+    tell no one,
+    tell nobody,
+    unter uns gesagt,
+    unter uns,
+    nur für dich,
+    nur unter uns,
+    behalt das für dich,
+    behalte das für dich,
+    behalt es für dich,
+    sag das keinem,
+    sag es keinem,
+    sag das niemandem,
+    sag es niemandem,
+    erzähl das keinem,
+    erzähl das niemandem,
+    entre nosotros,
+    solo para ti,
+    no se lo digas a nadie,
+    entre nous,
+    juste pour toi,
+    ne le dis à personne,
+    tra noi,
+    tra me e te,
+    solo per te,
+    non dirlo a nessuno,
+    onder ons,
+    entre nós,
+    między nami,
+    между нами,
+  ]
+everyone: [tell everyone, all of you should know, tell the others, everyone should know, "why doesn't * know"]
+both_spaces: [in both spaces, in every space]

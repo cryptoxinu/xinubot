@@ -21,7 +21,7 @@ after pairing, a backup carries the vault, a restore brings it back, and a lost 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L81a, keys, list, item, showing, the choice, the masked form | 2 | L80a, L09b, L35a, L08 | 1 to 27 | all but those of L81b | first table | "Gate, L81a" |
-| L81b, backup, restore, a lost device, a new key | 2 | L81a, L34 | 28 to 36 | `daemon/src/vault/restore.ts`, `HelperCore/Vault/{Recover,Rewrap}.swift`, `Vault/Recover*.swift` | second table | "Gate, L81b" |
+| L81b, backup, restore, a lost device, a new key | 2 | L81a, L34 | 28 to 37 | `daemon/src/vault/restore.ts`, `HelperCore/Vault/{Recover,Rewrap}.swift`, `Vault/Recover*.swift` | second table | "Gate, L81b" |
 
 ## Read first
 
@@ -33,6 +33,29 @@ Only these. Do not load the rest of the plan.
 - `01-product.md` section 1.2 and the UI rules of 4.7; "Interfaces" of L09b (secure entry, `ApprovalSigner`), L25
   (`ScreenState`, design tokens), L35a (`KeyVault`, the lock of rule 11), L34 (the recovery key, `backup.key`)
 - `spike-results/E15.md`
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This part is for L81b; L81a has not started.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The vault's rows are tables of the one database: `vault_items`, `vault_versions`, `vault_files`, `vault_kept`, `vault_takes`. A value is in none of them, only its envelope | `proto/schema/store.json`, `daemon/src/vault/items.ts` | Rule 28 is true of the built store without a line of code: a set that copies the database copies the vault, sealed. L81b adds only the recovery way in |
+| "Forget" is built: the route, the helper's `vault.forget`, and the removal of an item's rows | `POST /vault/items/{id}/forget`, `daemon/src/vault/items.ts` (`forget`) | Rule 34 does not build a second removal. It adds the names of the backup sets that still hold the item, which only L34 knows |
+| The helper seals and settles with a key of the host that never leaves it | `vault.seal`, `vault.settle` in `proto/schema/helper.json` | Rule 30 follows from it: on another host those wraps open nothing. `set.sealed_twice` proves it against the built helper's fake |
+| A device that is revoked is told to the helper in the same step | `system.device_revoked` | Rule 32 hangs the loss of the wrap on that built call |
+| Backup, the recovery key and the drill are not merged (L34), and neither are the vault's keys and screens (L81a) | | L81b opens after both |
+
+The rules 28 to 36 are right as they stand. Rule 37 is new.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The recovery key, typed from paper by him, in L34's drill | Gate of L81b | The drill is run with a test key, and the gate says that his paper was not tried |
+| His Face ID once after a restore, for the items that were on "Always" | After any restore | They stay on "Ask me", which loses nothing |
+| Nothing else. Nothing of this slice asks him to choose a setting | | |
 
 ## In scope
 
@@ -95,11 +118,12 @@ forms": three segments, one sentence under them that changes with the segment, a
 5. A `cli` device and a device without a sensor have no vault key: they list titles and hints and show no value.
 
 ### L81a: the list and an item
-6. "Vault" is reached from "You" on iPhone and from the foot of the sidebar on Mac, with back, search and "Add". It
-   is one list on both, grouped by kind, headed "Bots may use" over the choices, with search over titles, sites and
-   kinds. A row holds the item's face, title, hint and the choice as one word. "Sending forms" is the last group, with
-   one row, "Can bots submit forms for you?", that opens a screen of its own. A card's date and limits stand on the
-   item, never in the list.
+6. "Vault" is reached from "You" on iPhone and from the foot of the sidebar on Mac, with back, search and "Add". It is
+   one list on both, grouped by kind, headed "Bots may use" over the choices, with search over titles, sites and kinds.
+   A row holds the item's face, title, hint and the choice as one word. "Sending forms" is the last group, with one
+   row, "Can bots submit forms for you?", that opens a screen of its own. "Add" asks for the kind and its fields. An
+   identity document has the plain field `expiry`; the form offers it and never insists. A card's date and limits stand
+   on the item, never in the list.
 7. The list and an item are drawn from the mirror: titles, kinds, places, hints, the choice, the last use. No value
    and no envelope is in the mirror.
 8. An item shows its face and fields, secret ones as dots; a card's date; the sentence of rule 18 and the three pills;
@@ -169,8 +193,10 @@ forms": three segments, one sentence under them that changes with the segment, a
 30. After a restore every item is there and none is released without the device: the old host's wraps open nothing.
     One card lists the items that were on "Always"; one Face ID wraps them for the new host and signs their choices
     again. Until then they behave as "Ask me".
-31. With no device left, Xinu Host takes the recovery key from paper, opens the owner key in the helper's memory for
-    at most 30 minutes, wraps it for the first device that pairs, and overwrites it.
+31. With no device left, Xinu Host takes the recovery key from paper, opens the owner key in the helper's memory for at
+    most 30 minutes, wraps it for the first device that pairs, and overwrites it. In a hosted installation nobody types
+    it at the host. The new phone, on which the recovery key was typed for the proof, opens the recovery wrap itself,
+    wraps the owner key for its own key and signs `vault_setup`.
 32. A revoked device loses its wrap in the same step that revokes its keys, and the host refuses it envelopes.
 33. "Change the vault's key", on the page for a lost device: one Face ID makes a new owner key, wraps every item's
     key for it, signs `vault_rekey`, and the helper drops the old wraps when all items are done. A stop in the
@@ -181,6 +207,11 @@ forms": three segments, one sentence under them that changes with the segment, a
     plain text, and one line that says where it was written.
 36. `docs/operations/loss-export-retirement.md` gains the vault's lines: what a lost phone, a lost Mac and a lost
     host can open, and what to do.
+37. **Said to a bot.** "I lost my phone" is answered by a `notice` whose action `open` opens the page for a lost
+    device with that device named, where revoking and "Change the vault's key" are his signed acts on a device
+    he still holds. The sentence revokes nothing and changes no key, and no bot has a tool that does. "What can
+    somebody open with my old phone?" is answered by code from the device's row: its wraps, its state, and the
+    lines of rule 36.
 
 ## Files
 
@@ -219,6 +250,8 @@ daemon/src/vault/{routes,choice,setup}.ts    daemon/src/vault/restore.ts (L81b) 
 | `revoke.wrap_gone` (ST-206) | integration | A revoked device gets no envelope and has no wrap; a re-key leaves no old wrap |
 | `rekey.interrupted` | integration | A kill at any item: every item opens with exactly one of the two keys, and the next start finishes |
 | `set.sealed_twice` | integration | A set opened with the test key holds no value, and its host wraps open nothing with another host key |
+| `lost.said` | integration | Rule 37: the sentence gives one `notice` that opens the page with the device named; no device is revoked and no key changes; a scripted model finds no tool that does either; the question is answered from the row |
+| `daemon.vault_restore` | whole daemon | The daemon as `modules.ts` starts it, with the fake helper: three items are sealed, two set to "Always"; a set is made and restored into a new data folder under a helper with another host key; all three are listed, none is released without the device, and one card names the two; after one signature they are on "Always" again; a device revoked in between is refused its envelope; "Forget" on one item names the set that still holds it |
 
 ## Gate
 
@@ -264,3 +297,33 @@ daemon/src/vault/{routes,choice,setup}.ts    daemon/src/vault/restore.ts (L81b) 
 | A kind of picture E15 could not hide | The screen says so in one line the first time a value is shown on that system |
 | The limits filled in for a card | 100 and 500, in the currency of the owner's region; changed on the sheet |
 | How long a value stays | 60 seconds, 15 to 120 in Settings |
+
+## Unverified
+
+What L81a could not prove without a signed build on real devices. `docs/operations/vault-rehearsal.md` goes through it,
+and `XinuCompat/DeviceFacts.swift` holds the answers.
+
+| What | Question of E15 |
+|---|---|
+| One face covers a signature of the approval key and an opening with the vault key | Q2, and the iPhone's half of Q3 |
+| Which screenshots, recordings and shared screens leave a value out. macOS counts as showing all three | Q6 |
+| A copied value goes after 60 seconds and stays on the device | Q7 |
+| The helper opens its own key after a restart and the first sign-in, with the screen locked | Q1, its open part |
+
+## Owed
+
+What L81a leaves to others, each with the lane that takes it.
+
+| What | Lane |
+|---|---|
+| The recovery key. Until it is there a new face, a lost phone or a new pairing closes every item, so the owner enters nothing real | L81b |
+| `vault_rekey` has its form and its vector, and nothing makes or takes it yet. A revoked device loses its wrap at once and the owner's key stays the same, so a device that had opened the key before could still open an old copy of an envelope | L81b |
+| "Put back" on a chip older than 10 minutes: the device opens the item and gives the text back | L81b |
+| A further approving device gets the owner key: `POST /vault/device` stands, and the app calls it in the signature that enrols the device | L35a |
+| The mirror that keeps an item "available offline" is not sealed. What it holds is sealed for the owner's key on its own | L35a |
+| The host's vault key comes to the device through the daemon and is not bound to the pairing. A daemon that was taken over could name its own key at the moment the owner allows "Always" | L35a |
+| Uses, the last use and the log are empty until something is released. The helper's `HelperState.chosen(_:)` is the record that a release goes by, not the row in the database | L82a |
+| A choice by words in chat (rule 23), and an item opened from a bot's `show` (rule 16) | L82a |
+| People as places need the contacts | L82a |
+| What a card paid this month | L83 |
+| The row "Sending forms" and what it stores; `ChoiceControl` draws it | L46 |

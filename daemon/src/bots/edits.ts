@@ -2,17 +2,22 @@ import type { FileEditAnswer, Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
-import type { Tx } from '../store/index.ts';
+import type { Clock } from '../ports.ts';
+import type { BlobStore, Tx } from '../store/index.ts';
 import { readBot, withRights } from './bot-file.ts';
 import { findChange } from './home-log.ts';
 import { botOf, kindOf, requirePath, spaceOf } from './home-paths.ts';
 import type { HomeChange, HomeFile, HomeRepo } from './home-repo.ts';
+import { requireOwnName } from './like-names.ts';
+import { changePicture } from './picture-refs.ts';
 import { itemsBetween, rightAt } from './rights.ts';
 import type { Roster } from './roster.ts';
 import { providersOf, readProviders } from './space-files.ts';
 
 export interface EditParts {
   home: () => HomeRepo;
+  blobs: () => BlobStore;
+  clock: Clock;
   roster: Roster;
   policy: () => Pick<PolicyChanges, 'stage'>;
 }
@@ -69,6 +74,8 @@ export class Edits {
           throw new XinuError('invalid_argument', 'a bot is put away and brought back by its own button', {
             field: 'archived',
           });
+        // Also when it was free as the new name was proposed: another bot may have got it since.
+        if (wanted.file.name !== file?.name) requireOwnName(r, this.#o.roster, slug, wanted.file.name);
         sorted.items.push(...itemsBetween(slug, rights, wanted.says));
         const kept = withRights(text, { rights, archived });
         if (kept !== view?.read(path)) sorted.files.push({ path, text: kept });
@@ -88,7 +95,19 @@ export class Edits {
     if (files.length > 0 || items.length === 0) {
       const all = files.length > 0 ? files : c.files.filter((f) => kindOf(f.path) !== 'providers');
       if (all.length === 0) throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
-      const { commit, changeId } = this.#o.home().commitIn(t, { ...c, files: all });
+      const home = this.#o.home();
+      const { commit, changeId, paths } = home.commitIn(t, { ...c, files: all });
+      // Undo can restore a digest after its bytes expired. Saving it again makes no Git change,
+      // so the usual commit hook cannot claim the new preview or notify the other devices.
+      if (paths.length === 0 && c.verb === 'edit' && c.proposalId === undefined) {
+        for (const { path } of all) {
+          const slug = botOf(path);
+          if (slug === null || kindOf(path) !== 'bot') continue;
+          const at = this.#o.clock.now();
+          if (changePicture(t, this.#o.blobs(), home, c, { slug, path, commit: null, at }))
+            t.append({ type: 'bot.changed', payload: { bot: slug, path, commit } });
+        }
+      }
       Object.assign(answer, { commit, changeId });
     }
     if (items.length > 0) answer.pendingId = this.#o.policy().stage(t, items, c.actor.deviceId).pendingId;

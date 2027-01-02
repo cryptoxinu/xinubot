@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { XinuError } from '../../errors.ts';
 
 /** The program that runs the daemon. A job gets it too, to read and to start, under the name `node`. */
 export interface Runtime {
@@ -23,6 +25,20 @@ export function ownRuntime(): Runtime {
   } finally {
     report.excludeNetwork = before;
   }
+}
+
+/**
+ * Where the packages of a checkout lie. A copy of one can have them behind a link, and a sandbox judges real paths only: what
+ * it opens under the name of the link stays shut. A link to a folder of any other name opens nothing.
+ */
+export function packagesOf(checkout: string): string {
+  const packages = realpathSync.native(join(checkout, 'node_modules'));
+  if (basename(packages) !== 'node_modules')
+    throw new XinuError(
+      'sandbox_unavailable',
+      'the packages of this checkout lead to a folder of another name',
+    );
+  return packages;
 }
 
 /** What must be open for one library: its folder, and with Homebrew the links to it and the settings of OpenSSL. */

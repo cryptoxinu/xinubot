@@ -11,6 +11,7 @@ public func noticeTitle(_ code: String) -> String {
   switch code {
   case "date_near": "A date is near"
   case "daemon_down": "Xinu Bot is not running"
+  case "daemon_trouble": "Xinu Bot is in trouble"
   case "needs_owner": "Xinu Bot needs you"
   case "security": "Security alert from Xinu Bot"
   case "disk_low": "Little disk space"

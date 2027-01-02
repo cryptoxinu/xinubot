@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { specOf } from '../../src/engine/registry.ts';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Executor } from '../../src/tools/executor.ts';
@@ -46,6 +47,14 @@ export const factsOf = (o: Partial<ActionFacts> = {}): ActionFacts => ({
   payload: new TextEncoder().encode('{}'),
   ...o,
 });
+
+/**
+ * Makes an operation of a tool of the test a send, with the keys that the engine works out for one. No tool that ships can
+ * be one that a model calls: a send belongs to the lane of its channel, which registers it by itself.
+ */
+export function asSend(tool: string, operation: string): void {
+  Object.assign(specOf(tool, operation), { send: true });
+}
 
 /** A tool that notes each call and answers what a test says; each operation takes a `text`. */
 export function fakeTool(

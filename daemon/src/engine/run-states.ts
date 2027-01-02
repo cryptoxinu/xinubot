@@ -2,7 +2,7 @@ import type { Needs, RunState } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { SqlValue, Tx } from '../store/index.ts';
 import { isActive, readRun } from './rows.ts';
-import type { InputEvent, Run } from './types.ts';
+import type { GivenBack, InputEvent, Run } from './types.ts';
 
 const ENDED = [
   'succeeded',
@@ -35,7 +35,7 @@ export function moveRun(
   t: Tx,
   run: Run,
   to: RunState,
-  o: { reason?: string; needs?: Needs; set?: Readonly<Record<string, SqlValue>> } = {},
+  o: { reason?: string; needs?: Needs; until?: number; set?: Readonly<Record<string, SqlValue>> } = {},
 ): Run {
   if (!RUN_MOVES[run.state].includes(to))
     throw new XinuError('conflict', `a run that is ${run.state} does not become ${to}`);
@@ -59,19 +59,27 @@ export function moveRun(
       ...{ runId: run.id, state: to },
       ...(o.reason === undefined ? {} : { reason: o.reason }),
       ...(o.needs === undefined ? {} : { needs: o.needs }),
+      ...(o.until === undefined ? {} : { until: o.until }),
     },
   });
   return readRun(t, run.id);
 }
 
 /**
- * What waits to be read beside the owner's messages. Two are for the engine alone: `limit`, the request that was refused,
- * and `handed_back`, when the owner has given a computer back.
+ * What waits to be read beside the owner's messages. Three are for the engine alone: `limit`, the request that was refused,
+ * `handed_back`, when the owner has given a computer back, and `go_on`, their word that long work may take one more leg.
  */
 export type StoredInput =
-  ForWorker | { kind: 'limit'; limit: string; amountMicro: number } | { kind: 'handed_back' };
+  ForWorker | { kind: 'limit'; limit: string; amountMicro: number } | HandedBack | { kind: 'go_on' };
+/** `past`: the owner has the computer again since, so it ends no wait any more. The run still reads what it says. */
+export interface HandedBack {
+  kind: 'handed_back';
+  back?: GivenBack;
+  past?: true;
+}
 type ForWorker = Exclude<InputEvent, { kind: 'owner_message' }>;
-export const forWorker = (i: StoredInput): i is ForWorker => i.kind !== 'limit' && i.kind !== 'handed_back';
+export const forWorker = (i: StoredInput): i is ForWorker =>
+  i.kind !== 'limit' && i.kind !== 'handed_back' && i.kind !== 'go_on';
 
 export function storedInputs(t: Pick<Tx, 'prepare'>, runId: string): StoredInput[] {
   const row = t.prepare('SELECT inputs FROM runs WHERE id = ?').get([runId]);

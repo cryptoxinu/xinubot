@@ -15,6 +15,10 @@ const read = (n: number) => ({ name: 'desk', args: { op: 'read', n } });
 const timesIn = (s: Seen | undefined, text: string): number =>
   (s?.blocks ?? []).filter((b) => b.text?.includes(text) === true).length;
 
+/** Which call a block of a request is, or answers. */
+const idOf = (b: Seen['blocks'][number] | undefined): unknown =>
+  (JSON.parse(b?.body ?? '[]') as unknown[])[0];
+
 const heard = (x: LoopTest, words: string) => (): boolean => x.deltas.some((d) => d.text.includes(words));
 
 /** Moments of a run, and what tells that they are there. */
@@ -71,6 +75,9 @@ test('steer.each_moment: words of the owner are read once, after the results, wh
     // After the results of the step, and never between a call and its result.
     const blocks = requests[at]?.blocks ?? [];
     const result = blocks.findLastIndex((b) => b.type === 'tool_result');
+    const call = blocks.findLastIndex((b) => b.type === 'tool_call');
+    assert.ok(call >= 0 && result > call, `${when}: the call and then its result`);
+    assert.equal(idOf(blocks[result]), idOf(blocks[call]), when);
     assert.ok(blocks.findIndex((b) => b.text?.includes('the blue one') === true) > result, when);
     const all = x.store.readTx((r) => r.prepare('SELECT count(*) AS n FROM runs').get([]));
     assert.equal(all?.['n'], 1, `${when}: no run of its own`);
@@ -81,6 +88,19 @@ test('steer.each_moment: words of the owner are read once, after the results, wh
     x.script.check();
     assert.equal(timesIn(x.script.seen.at(-1), 'the blue one'), 1, when);
   }
+});
+
+test('steer.crash: words that came while the answer was under way are read with the question after a crash', async (t) => {
+  const x = await loopLab(t, [{ events: [{ stall_ms: 60_000 }, { stop: 'end' }] }, says('both')]);
+  const thread = x.thread();
+  const run = x.say(thread, 'finish the report');
+  await until('it is asked', () => x.script.seen.length === 1);
+  assert.equal(x.say(thread, 'and water the plants'), run);
+  await x.crash();
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'succeeded');
+  for (const text of ['finish the report', 'and water the plants'])
+    assert.equal(timesIn(x.script.seen.at(-1), text), 1, text);
 });
 
 test('steer.each_moment: a stop word is never read by the model as words', async (t) => {

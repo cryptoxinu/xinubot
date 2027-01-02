@@ -1,0 +1,37 @@
+import type { BlobAnswer, BotPictureRequest } from '@xinu/proto';
+import { notePreview, noteSmall } from '../../bots/picture-refs.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Host } from '../../host.ts';
+import { type DrawnPhoto, pictureDesk } from '../../pictures/desk.ts';
+import { type RouteInput, mount, switchedOff } from '../../routes.ts';
+import { Files } from '../files.ts';
+import { Owners } from '../owners.ts';
+import { hidden } from '../private.ts';
+
+/** Draw locally without OCR, indexing, a model or a camera date. */
+export function mountBotPictures(h: Host, folder: string): void {
+  const owners = new Owners(() => h);
+  const { desk } = pictureDesk(h, folder);
+  const requireUpload = (r: Reader, deviceId: string, blob: string): void => {
+    const files = new Files({ r, deviceId, store: h.store, now: h.clock.now() });
+    const type = files.uploadType(blob) ?? hidden('file');
+    if (!type.startsWith('image/'))
+      throw new XinuError('invalid_argument', 'choose a picture', { field: 'blob' });
+  };
+  mount<RouteInput<BotPictureRequest>, BlobAnswer>('POST /bot-pictures', {
+    async prepare({ body: { blob } }, { deviceId }): Promise<DrawnPhoto> {
+      h.store.readTx((r) => requireUpload(r, deviceId, blob));
+      if ((await owners.port('helper')) === null) throw switchedOff('helper');
+      return desk.photo(blob);
+    },
+    handle(t, { body: { blob } }, { deviceId }, prepared) {
+      requireUpload(t, deviceId, blob);
+      const { small, ...response } = prepared as DrawnPhoto;
+      const now = h.clock.now();
+      notePreview(t, deviceId, response.sha256, now);
+      if (small !== undefined) noteSmall(t, h.port('blobs'), response.sha256, small, now);
+      return { status: 200, response };
+    },
+  });
+}

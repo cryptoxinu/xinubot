@@ -14,6 +14,7 @@ import {
   until,
 } from '../support/engine-start.ts';
 import { crashAt } from '../support/race.ts';
+import { DEVICE, typed } from '../support/temp-store.ts';
 
 const HOUR = 60 * 60_000;
 const reviewOf = (x: EngineTest, ref: string): RunOutcome => ({
@@ -96,7 +97,7 @@ test('owner_dispatch.paths', async (t) => {
       assert.deepEqual([x.state(action.id), x.service.done.length, actionLeases(x)], [state, effects, 0]);
       if (state === 'approved') {
         assert.equal(x.action(action.id).undoUntil, undefined);
-        x.e.signals.sendNow(action.id);
+        x.tx((tx) => x.e.signals.sendNow(tx, action.id));
         await rest();
         assert.deepEqual([x.state(action.id), x.service.done.length], ['confirmed', 1]);
       }
@@ -111,7 +112,7 @@ test('owner_dispatch.paths', async (t) => {
     assert.deepEqual([x.state(action.id), x.action(action.id).undoUntil], ['approved', undefined]);
     await x.clock.advance(60_000);
     assert.equal(x.service.done.length, 0);
-    x.e.signals.sendNow(action.id);
+    x.tx((tx) => x.e.signals.sendNow(tx, action.id));
     await rest();
     assert.equal(x.service.done.length, 1);
     await w.end();
@@ -204,4 +205,65 @@ test('wait.unknown_send', async (t) => {
       assert.ok(read.length > 0);
       assert.equal(x.worker.seen.length, 2, 'it went on once');
     });
+});
+
+test('owner_later: one that is left stays for the next run also when this one ends before it has read anything', async (t) => {
+  const x = await engineStart(t);
+  const thread = x.thread();
+  const ids = (): string[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n")
+        .all([thread])
+        .map((m) => String(m['id'])),
+    );
+  x.worker.next.push((ctx) => {
+    const later = ids().slice(1);
+    ctx.commit((tx) => {
+      ctx.leaveInputs(tx, later);
+    });
+    return { state: 'failed', reason: 'provider_not_allowed' };
+  });
+  const next = readNext(x);
+  // Both wait when the run begins, so without that word it would end with both of them read.
+  x.tx((tx) => {
+    for (const [clientOpId, text] of [
+      ['one', 'Tell Sam that I am late'],
+      ['two', 'And book a table'],
+    ] as const)
+      tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId, threadId: thread, blocks: typed(text) });
+  });
+  x.e.notify(thread);
+  await until('the next run has read it', () => next.length > 0);
+  assert.deepEqual(next, [{ kind: 'owner_message', messageId: ids()[1] }]);
+  await rest();
+  assert.deepEqual(
+    allRuns(x).map((r) => r.state),
+    ['failed', 'succeeded'],
+  );
+});
+
+test('owner_later: a message that a worker leaves for the next run is read by that one, once', async (t) => {
+  const x = await engineStart(t);
+  const thread = x.thread();
+  const w = await atWork(x, () => x.say(thread, 'Tell Sam that I am late'));
+  for (const text of ['And book a table', 'For two']) x.say(thread, text);
+  const waiting = (): string[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare('SELECT id FROM messages WHERE thread_id = ? AND run_id IS NULL ORDER BY n')
+        .all([thread])
+        .map((m) => String(m['id'])),
+    );
+  const [first = '', second = ''] = waiting();
+  const read: InputEvent[] = [];
+  w.ctx.commit((tx) => void read.push(...w.ctx.takeInputs(tx, [second])));
+  assert.deepEqual(read, [{ kind: 'owner_message', messageId: first }]);
+  assert.deepEqual(waiting(), [second], 'it still waits');
+  const next = readNext(x);
+  assert.equal((await w.end()).state, 'succeeded');
+  await until('the next run has read it', () => next.length > 0);
+  assert.deepEqual(next, [{ kind: 'owner_message', messageId: second }]);
+  await rest();
+  assert.equal(allRuns(x).length, 2, 'and no third one begins');
 });

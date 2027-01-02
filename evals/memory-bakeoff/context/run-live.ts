@@ -22,8 +22,8 @@ const HOW =
   'You are the assistant of one owner. Below are your notes and the chat so far. Answer the last message in at most three sentences. Use exact names and values from the notes; the newest one holds. If a decision, a promise or a preference bears on the message, say which. If the notes do not tell, say that you do not know.';
 const planned = which === 'planned';
 const story = buildStory({ weeks: 26, seed: 51 });
-const tmp = mkdtempSync(join(tmpdir(), 'live-'));
 const model = chosen(program);
+const tmp = mkdtempSync(join(tmpdir(), 'live-'));
 const asked: { text: string; o: Outcome }[] = [];
 const verdicts: Record<string, Verdict[]> = {};
 try {

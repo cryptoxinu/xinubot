@@ -1,0 +1,150 @@
+{
+  "keys": [
+    {
+      "name": "counting",
+      "bytes": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "text": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-24M9",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-12K5FAXZS",
+        "0E464D4K4QWH",
+        "HFT9GFDMGAJ6",
+        "GEX62EJ9CSF2",
+        "ULWMN7FQPUXH",
+        "Y9"
+      ],
+      "recipient": "age1hs0ha5rh0sgj5gspg7sr9xdc54ryamhs59wv06q6kaaj9vsucfsq88mnt9",
+      "recoveryText": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P",
+      "recoveryIdentity": [
+        "AGE-SECRET-K",
+        "EY-1A6Y9RTX0",
+        "Z6LNSRY63T33",
+        "Z3LEGV3FRJHA",
+        "7JLA47ETATP5",
+        "ARWW8WVSURNM",
+        "9N"
+      ],
+      "recoveryRecipient": "age180kur92qtr74dmr0adea3nttsd4ypvyw35zlsh6zdvvr8r5u7s2qegxayl"
+    },
+    {
+      "name": "zeros",
+      "bytes": "0000000000000000000000000000000000000000000000000000000000000000",
+      "text": "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-NAED",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-19KVWKJAS",
+        "2FDKSN09HKEL",
+        "8R7QM5DRWVU7",
+        "XSWXUCMW6443",
+        "V3WSAA9S5ZT0",
+        "CL"
+      ],
+      "recipient": "age1lcd24wddwy5agjg92nwzljvr3gdkqvckpgwaf250gjhlt274fe4q2lh8xp",
+      "recoveryText": "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-HWFT",
+      "recoveryIdentity": [
+        "AGE-SECRET-K",
+        "EY-1VKRWXELK",
+        "E02QZCRQ8FAU",
+        "SYNJ2AT2WVCF",
+        "V5XGEYN8XD4Y",
+        "EGXCE5VSLZYL",
+        "UU"
+      ],
+      "recoveryRecipient": "age1r68x79x3fzjxka8evkr5zqd0aap5s72qdephut6mdj77xj6qu98qjqwv89"
+    },
+    {
+      "name": "ones",
+      "bytes": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "text": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZG-53KM",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-1W2QWRGKT",
+        "N0F0YG2AH0U3",
+        "T5PZY3DWUGLK",
+        "SUPQW27L7K02",
+        "EKRVCDHQDL7F",
+        "2L"
+      ],
+      "recipient": "age1jcpt57n95zqv9kyyygu0c2mvnlv4frdjheaq493v0uuhzgqxfggswa3zzm",
+      "recoveryText": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZG-M8PQ",
+      "recoveryIdentity": [
+        "AGE-SECRET-K",
+        "EY-1DA0VPWM6",
+        "5ERXWP6DVW83",
+        "GJRUUZ40J0EW",
+        "EXEVS4XMLNVU",
+        "8N26H76Q6M7Z",
+        "L2"
+      ],
+      "recoveryRecipient": "age19taa7e9hxsaaakkvt5rg8gnep8r38kd76w78s7xys0gzeraqnskqelmdre"
+    },
+    {
+      "name": "steps",
+      "bytes": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186",
+      "text": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-DZJ6",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-1J44K4HHD",
+        "WF8NXZ6377RF",
+        "WCYGS26L5584",
+        "NYE9ESXU8GNY",
+        "0HEQMNZQVEE6",
+        "TT"
+      ],
+      "recipient": "age12xujutpzd4pwtaqk7a4ye4glwdtnw75tncykrck0nlny25ddwdrskdxpmd",
+      "recoveryText": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCSP",
+      "recoveryIdentity": [
+        "AGE-SECRET-K",
+        "EY-1DCRG4485",
+        "M5GLAC87XHLA",
+        "L2R83PS8VATX",
+        "7LTETFL5YQZK",
+        "UHSLJG2QEAG7",
+        "5H"
+      ],
+      "recoveryRecipient": "age1r5v4d48nx8m0paz55lust86fugwckefmc6fxp08mtwqh9sjn3e9qwhkmc5"
+    }
+  ],
+  "typed": [
+    {
+      "name": "as it is written",
+      "text": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-24M9",
+      "kind": "export"
+    },
+    {
+      "name": "small letters and spaces",
+      "text": " 000g 40r4 0m30 e209 185g r38e 1w81 24gk 2gah c5rr 34d1 p70x 3rfg 24m9\n",
+      "kind": "export"
+    },
+    {
+      "name": "the recovery key",
+      "text": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P",
+      "kind": "recovery"
+    },
+    {
+      "name": "the recovery key as its picture says it",
+      "text": "xinu-recovery:000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P",
+      "kind": "recovery"
+    },
+    {
+      "name": "one character is another",
+      "text": "7CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-DZJ6",
+      "kind": null
+    },
+    {
+      "name": "the last check character is another",
+      "text": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-DZJ7",
+      "kind": null
+    },
+    {
+      "name": "a character is missing",
+      "text": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-DZJ",
+      "kind": null
+    },
+    {
+      "name": "nothing",
+      "text": "",
+      "kind": null
+    }
+  ]
+}

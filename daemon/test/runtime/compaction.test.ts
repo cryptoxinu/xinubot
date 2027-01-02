@@ -16,6 +16,7 @@ import {
   textOf,
   wordsOf,
 } from '../support/loop-lab.ts';
+import { choosesMain } from '../support/named-model.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { aroundReconcile, until } from '../support/engine-start.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
@@ -121,9 +122,12 @@ test('compaction.cases: within a run it starts above 90,000 tokens, and no call 
     const last = x.script.seen.at(-1);
     assert.match(textOf(last), /Read all eight pages, please\./);
     assert.match(textOf(last), /Now: /);
-    const ids = (type: string): number => last?.blocks.filter((b) => b.type === type).length ?? 0;
-    assert.equal(ids('tool_call'), ids('tool_result'));
-    assert.ok(ids('tool_call') >= 1);
+    const ids = (type: string): string[] =>
+      (last?.blocks ?? []).flatMap((b) =>
+        b.type === type ? [String((JSON.parse(b.body) as string[])[0])] : [],
+      );
+    assert.ok(ids('tool_call').length > 0);
+    assert.deepEqual(ids('tool_call'), ids('tool_result'));
   }
 });
 
@@ -284,3 +288,38 @@ test('compaction.cases: a pasted text or a result larger than what is left is cu
   assert.match(textOf(x.script.seen.at(-1)), /The whole text is the file/);
   assert.equal(wordsOf((await x.modelSteps(run)).at(-1)?.output ?? null), 'read');
 });
+
+for (const isNamed of [true, false])
+  test(`compaction.named: ${isNamed ? 'a talk is shortened for a model that was named by that one alone' : 'without a name the usual one shortens it, and has the new message before it'}`, async (t) => {
+    let isNow = false;
+    const notes = fakeTool('notes', { save: { effect: 'internal_write', flush: true } });
+    const x = await lab(
+      t,
+      [1, 2, 3, 4].map((n) => says(`answer ${n}`)),
+      { tools: [notes], extend: (h) => choosesMain(h, () => isNow) },
+    );
+    x.policy.allow('notes.save');
+    const thread = x.thread();
+    for (let n = 1; n <= 4; n++) await x.ask(thread, filler(9_500, `q${n}`));
+    isNow = isNamed;
+    const before = x.script.seen.length;
+    x.script.add(says('Nothing to save.'), LOG, says('done'));
+    const run = await x.ask(thread, `What is a good name for a boat? ${filler(3_000, 'last')}`);
+    assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
+    x.script.check();
+    const asked = x.script.seen.slice(before);
+    const shortens = isNamed ? 'main' : 'background';
+    assert.deepEqual(
+      asked.map((s) => s.model),
+      [shortens, shortens, 'main'],
+    );
+    assert.match(
+      textOf(asked[0]),
+      /a good name for a boat/,
+      'what is asked now stands before whoever saves notes',
+    );
+    assert.deepEqual(
+      x.sessions(thread).map((s) => s['reason']),
+      ['new', 'compaction'],
+    );
+  });

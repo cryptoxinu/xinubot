@@ -31,8 +31,8 @@ interface Column {
 }
 export interface Inventory {
   tables: Record<string, Record<string, Column>>;
-  /** Each mirror of the full-text search with its columns. */
-  mirrors: Record<string, { source: string; columns: string[] }>;
+  /** Each mirror of the full-text search with its columns. One of several tables is written by their own triggers. */
+  mirrors: Record<string, { source: string | string[]; columns: string[] }>;
   paths: Record<string, string>;
   routes: string[];
 }
@@ -49,8 +49,14 @@ export function inventory(): Inventory {
   };
 }
 
-/** A path of the inventory with every part that a lane fills in, such as `<run>`, given one name. */
-export const pathOf = (path: string): string => path.replaceAll(/<\w+>/g, 'isolation').replace(/\/$/, '');
+/** The one account that each installation begins with, at the provider of its model. */
+export const ACCOUNT = `acc_${'0'.repeat(26)}`;
+/**
+ * A path of the inventory with every part that a lane fills in, such as `<run>`, given one name. An account is one that
+ * is there: the folder of a sign-in without its account is taken away at the start.
+ */
+export const pathOf = (path: string): string =>
+  path.replaceAll('<account>', ACCOUNT).replaceAll(/<\w+>/g, 'isolation').replace(/\/$/, '');
 
 /** The places that hold content, each of which carries a mark before anything is judged. */
 const contentOf = (i: Inventory): Place[] => [

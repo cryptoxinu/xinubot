@@ -47,7 +47,7 @@ function recorded(t: TestContext, lane: Run['lane']): Turn[] {
   runtimes.get = (l) => {
     const make = get(l);
     if (l !== lane || make === undefined) return make;
-    return () => watched(make(), turns);
+    return (first) => watched(make(first), turns);
   };
   return turns;
 }
@@ -60,6 +60,7 @@ function watched(inner: AgentRuntime, turns: Turn[]): AgentRuntime {
         ...spec,
         tools: {
           describe: (c) => spec.tools.describe(c),
+          reads: (c) => spec.tools.reads(c),
           resume: (ctx, o) => spec.tools.resume(ctx, o),
           call: (c, ctx) => {
             called.push(c.id);
@@ -280,15 +281,18 @@ export function runtimeContract(lane: Run['lane'], open: OpenLab): void {
     assert.deepEqual(shown(l), ['Once upon a time.']);
   });
 
-  it('a model that cannot be reached ends the run with a code and a sentence written by code', async (l) => {
+  it('a model that cannot be reached leaves the order waiting, with a sentence written by code', async (l) => {
     l.answer(...Array.from({ length: 12 }, (): Answer => ({ fails: true })));
     const run = l.x.say(l.thread, 'hello');
-    await over(l, run);
-    assert.equal(l.x.run(run).state, 'failed');
+    await soon(l.x, 'it waits', () => l.x.run(run).state === 'needs_owner');
+    assert.deepEqual([l.x.run(run).needs, l.x.run(run).waitRef], ['limit', 'provider']);
     const end = l.turns.at(-1)?.events.at(-1);
     assert.ok(end?.type === 'done' && end.reason === 'error' && end.error !== undefined);
     assert.deepEqual(shown(l), []);
-    assert.match(l.x.messages(l.thread).at(-1)?.text ?? '', /^This could not be finished/);
+    assert.match(
+      l.x.messages(l.thread).at(-1)?.text ?? '',
+      /^No model can be reached now\. This goes on by itself/,
+    );
   });
 
   it('nobody who may not see the conversation is asked', async (l) => {

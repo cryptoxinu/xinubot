@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import { XinuError } from '../../src/errors.ts';
+import { Contexts } from '../../src/runtime/context.ts';
 import { until } from '../support/engine-start.ts';
 import { calls, loopLab, says } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -36,6 +38,79 @@ test('screen: long and blank texts: what is told block by block is what the mess
   // Lines are left whole, and the pieces that came first name the block they became a part of.
   assert.ok(texts.slice(1, -1).every((s) => s.endsWith('\n')));
   assert.deepEqual([...new Set(x.deltas.map((d) => d.blockIndex))], [0, 1]);
+});
+
+test('screen.clean: running text says of itself whether the store would take it as it is', async (t) => {
+  const x = await loopLab(t, [
+    says('', [{ text: 'The boat leaves at noon.', chunks: 3 }]),
+    says('', [{ text: 'All is well. password: hunter2x\nGood night.', chunks: 2 }]),
+  ]);
+  const thread = x.thread();
+  await x.ask(thread, 'when?');
+  const first = x.deltas.splice(0);
+  assert.ok(first.length > 1);
+  let length = 0;
+  for (const d of first) {
+    assert.equal(d.at, length, 'each piece says where it begins');
+    assert.equal(d.isClean?.(), true);
+    length += d.text.length;
+  }
+  await x.ask(thread, 'and the rest?');
+  assert.match(x.deltas.map((d) => d.text).join(''), /hunter/);
+  assert.equal(x.deltas.at(-1)?.isClean?.(), false);
+  assert.equal(x.deltas[0]?.isClean?.(), false, 'and it stays so for the whole block');
+});
+
+/** An answer that comes letter by letter, and of each piece where it ends and what was said of it as it was sent. */
+async function letters(t: TestContext, text: string, hidden?: string) {
+  const pieces: { end: number; clean: boolean }[] = [];
+  const x = await loopLab(t, [says('', [{ text, chunks: text.length }])], {
+    extend: (h) => {
+      h.extend('deltas', (sink) => {
+        const push = sink.push.bind(sink);
+        sink.push = (d) => {
+          pieces.push({ end: (d.at ?? 0) + d.text.length, clean: d.isClean?.() === true });
+          push(d);
+        };
+      });
+    },
+  });
+  const thread = x.thread();
+  if (hidden !== undefined)
+    x.f.redactor.withhold({
+      threads: [thread],
+      swaps: [{ words: hidden, standIn: '[vault: Lake]', item: 'itm_1' }],
+    });
+  await x.ask(thread, 'and?');
+  assert.ok(pieces.length > 10, 'it came in small pieces');
+  const stored = x.messages(thread).findLast((m) => m.role === 'bot')?.text ?? '';
+  return { stored, said: pieces.filter((d) => d.clean).map((d) => text.slice(0, d.end)), pieces };
+}
+const HIDDEN = 'The heron sleeps. Under the lamp';
+
+test('screen.clean_running: no piece is clean that ends inside of a value which goes when the rest of it is there', async (t) => {
+  const text = `Listen now. ${HIDDEN}. That is all. Good night.`;
+  const { stored, said } = await letters(t, text, HIDDEN);
+  assert.doesNotMatch(stored, /heron|lamp/);
+  assert.ok(said.includes('Listen now.'), 'what stands before it can be read at once');
+  for (const words of said)
+    assert.ok(stored.startsWith(words), `"${words}" was called clean, and "${stored}" was stored`);
+});
+
+test('screen.clean_running: words that only began like such a value are clean again as soon as they go on otherwise', async (t) => {
+  const text = 'Listen now. The heron sleeps. Over the lake. Good night.';
+  const { stored, said, pieces } = await letters(t, text, HIDDEN);
+  assert.equal(stored, text);
+  assert.ok(!said.includes('Listen now. The heron sleeps.'), 'it could still have become the value');
+  assert.ok(said.includes('Listen now. The heron sleeps. O'));
+  assert.equal(pieces.at(-1)?.clean, true);
+});
+
+test('screen.clean_running: a quoted password is not clean before its quote is closed, whatever sentences stand in it', async (t) => {
+  const { stored, said } = await letters(t, "Here it is. password: 'come in. Then wait' and go. Bye.");
+  assert.doesNotMatch(stored, /come in/);
+  assert.ok(said.includes('Here it is.'));
+  for (const words of said) assert.ok(stored.startsWith(words), `"${words}" was called clean`);
 });
 
 const bytesOf = (blocks: readonly MessageBlock[]): number => Buffer.byteLength(JSON.stringify(blocks));
@@ -133,13 +208,13 @@ test('background.silent: a run that nobody watches says nothing, and ends with n
   assert.equal(x.messages(thread).filter((m) => m.role === 'bot').length, 0);
   assert.equal(x.deltas.length, 0);
 
-  // One that fails is silent as well.
+  // One that no model answers is silent as well.
   x.script.add(
     { events: [{ error: { code: 'provider_error' } }] },
     { events: [{ error: { code: 'provider_error' } }] },
   );
-  const broken = await x.unattended(thread, 'Look once more.');
-  assert.equal(x.run(broken).state, 'failed');
+  const waits = await x.unattended(thread, 'Look once more.');
+  assert.deepEqual([x.run(waits).state, x.run(waits).waitRef], ['needs_owner', 'provider']);
   assert.equal(x.messages(thread).filter((m) => m.role !== 'system' || !/^Look/.test(m.text)).length, 0);
 });
 
@@ -184,4 +259,20 @@ test('progress.no_silence: a model that says nothing for a minute, and a slow to
   const all = x.events('step.progress').length;
   await x.clock.advance(60_000);
   assert.equal(x.events('step.progress').length, all);
+});
+
+test('progress.unread: a run that ends because its last step cannot be read leaves nothing that goes on telling', async (t) => {
+  const x = await loopLab(t, [says('What nobody asks for.')]);
+  const { mock } = t.mock.method(Contexts.prototype, 'tail', () =>
+    Promise.reject(new XinuError('tool_failed', 'the file is damaged')),
+  );
+  const run = await x.ask(x.thread(), 'look');
+  assert.equal(mock.callCount(), 1);
+  assert.equal(x.run(run).state, 'failed');
+  await x.clock.advance(30_000);
+  assert.deepEqual(x.events('step.progress'), []);
+  assert.deepEqual(
+    x.f.lines.filter((l) => l.includes('runtime.progress')),
+    [],
+  );
 });

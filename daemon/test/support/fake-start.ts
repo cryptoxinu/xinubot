@@ -17,7 +17,10 @@ import { type OpenedStore, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { FakeClock } from './fake-clock.ts';
+import { hearsLeftOut } from './left-out.ts';
+import { onEnd } from './on-end.ts';
 import { tempRoot } from './temp-store.ts';
+import { withoutHost } from '../../src/policy/host-view.ts';
 
 /** A module that does nothing but what a test gives it. */
 export const fakeModule = (name: string, o: Partial<DaemonModule> = {}): DaemonModule => ({
@@ -40,18 +43,35 @@ export interface FakeStart {
   store: OpenedStore | null;
   /** The last daemon is gone as after a kill: its database is closed, its lock is free and nobody stops it. */
   abandon(): void;
+  /** Stops it as the system does. The end of a test does it too. */
+  stop(): Promise<void>;
   start(
     modules: readonly (DaemonModule | ModuleEntry)[],
-    o?: { steps?: Partial<Steps>; buildKind?: StartOptions['buildKind']; clock?: Clock },
+    o?: {
+      steps?: Partial<Steps>;
+      buildKind?: StartOptions['buildKind'];
+      clock?: Clock;
+      /** Parts may be left out of this start. Without it a test hears at once which one was, and why. */
+      mayBeShort?: true;
+    },
   ): Promise<Running>;
 }
 
-/** Starts a daemon with the real folder, lock, store and first module, and with the other modules of a test. */
-export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart {
+/**
+ * Starts a daemon with the real folder, lock, store and first module, and with the other modules of a test. `open`: the
+ * labs, which are about what happens later, begin with a database that is ready.
+ */
+export function fakeStart(
+  t: TestContext,
+  {
+    dir = dataDir(tempRoot(t)),
+    open = openStore,
+  }: { dir?: DataDir | undefined; open?: typeof openStore } = {},
+): FakeStart {
   const clock = new FakeClock();
   const redactor = new PatternRedactor();
   const lines: string[] = [];
-  const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
+  const { log, requireWhole } = hearsLeftOut(createLogger({ write: (l) => lines.push(l), clock, redactor }));
   const running: Running[] = [];
   let unlock = (): void => undefined;
   const f: FakeStart = {
@@ -60,6 +80,13 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       f.store?.close();
       unlock();
       running.pop();
+    },
+    async stop() {
+      for (const daemon of running.splice(0)) {
+        const stopped = daemon.stop();
+        await clock.advance(10_000);
+        await stopped;
+      }
     },
     async start(modules, o = {}) {
       const steps: Steps = {
@@ -80,7 +107,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
             f.told.push('open');
             return openDatabase(...a);
           };
-          f.store = openStore({ dir, clock, redactor, log, openDriver });
+          f.store = withoutHost(open({ dir, clock, redactor, log, openDriver }));
           return f.store;
         },
         serve: (host) => {
@@ -102,15 +129,10 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
         ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
       });
       running.push(daemon);
+      if (o.mayBeShort !== true) requireWhole();
       return daemon;
     },
   };
-  t.after(async () => {
-    for (const daemon of running) {
-      const stopped = daemon.stop();
-      await clock.advance(10_000);
-      await stopped;
-    }
-  });
+  onEnd(t, () => f.stop());
   return f;
 }

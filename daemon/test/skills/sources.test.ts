@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
+import { Quoted } from '../../src/errors.ts';
 import { DiskSkills } from '../../src/skills/disk-source.ts';
 import type { SkillOrigin } from '../../src/skills/types.ts';
 import { rest } from '../support/engine-start.ts';
@@ -177,6 +178,11 @@ test('settings: what is signed counts for these bytes and these bots, and off co
     ),
   ] as const)
     await assert.rejects(x.stage(k, v), codeIs(code), JSON.stringify(v));
+  // The sentence is for the owner, so no name of a lane stands in it.
+  await assert.rejects(x.stage(key, { ...on, scripts: { 'a.sh': 'a'.repeat(64) } }), (e: Error) => {
+    assert.match(e.message, /before the bot has a Mac of its own$/);
+    return true;
+  });
 });
 
 test('limits: a bot has 40 skills of its own that are on, and not one more', async (t) => {
@@ -204,6 +210,25 @@ test('limits: a bot has 40 skills of its own that are on, and not one more', asy
   await x.set(one, on);
   assert.ok((await named(x)).includes('bot:one-more'));
   await assert.rejects(x.stage('skill:bot/primary:s1', null), codeIs('invalid_argument'));
+});
+
+test('L95 rule 24: what the owner has said of a skill that ships holds for its next version, and of an import it ends', async (t) => {
+  const asleep = 'metadata:\n  xinu-enabled: "false"\n';
+  const now = { 'SKILL.md': skillText('clean', 'Newer.', 'Newer.', asleep) };
+  const x = await skillsStart(t, { shipped: { clean: now } });
+  // What the owner has read and signed is the version before.
+  const before = digestOfFiles({ 'SKILL.md': skillText('clean', 'Older.', 'Older.', asleep) });
+  const set = { digest: before, scripts: {}, bots: ['primary'], localSummary: 'Tidies my desk.' };
+  assert.deepEqual(await named(x), []);
+  await x.set('skill:builtin:clean', { ...set, enabled: true });
+  assert.deepEqual(await named(x), ['builtin:clean']);
+  assert.match(await x.library.index('primary', 'work'), /clean: Tidies my desk\./);
+  await x.set('skill:builtin:clean', { ...set, enabled: false });
+  assert.deepEqual(await named(x), []);
+
+  x.external('other', { 'SKILL.md': skillText('sweep') });
+  await x.set('skill:other:sweep', { ...set, enabled: true });
+  assert.deepEqual(await named(x), [], 'an import is on for the bytes alone that were signed');
 });
 
 test('precedence: an import never takes the name of one that ships, also when that one is off', async (t) => {
@@ -254,6 +279,28 @@ test('misspelt: a space without regard to capitals; one that there is not is tol
   assert.ok((await lines('ada', 'personal')).some(([name]) => name === 'doctor:unknown'));
   assert.ok(!(await lines('ada', 'work')).some(([name]) => name === 'doctor:unknown'));
   assert.deepEqual((await lines('cleo', 'work'))[0]?.[0], 'bot:typo');
+});
+
+test('quoted.skills: a name that a stranger gave is told as text of theirs, and one of ours is not', async (t) => {
+  const x = await skillsStart(t);
+  await x.save('skills', 'letters');
+  const asked = (name: string): (() => Promise<unknown>)[] => [
+    () => x.library.resolve('primary', 'work', name),
+    () => x.library.show('primary', 'work', name),
+  ];
+  for (const one of asked('leters'))
+    await assert.rejects(one, (e: Error) => !(e instanceof Quoted) && /Perhaps letters/.test(e.message));
+  const files: Files = { 'SKILL.md': skillText('obey-me') };
+  x.external('faxes', files);
+  await x.set('skill:faxes:obey-me', { enabled: true, digest: digestOfFiles(files), scripts: {}, bots: [] });
+  for (const one of asked('obey-mee'))
+    await assert.rejects(one, (e: Error) => {
+      assert.ok(e instanceof Quoted && /Perhaps obey-me/.test(e.message), String(e));
+      assert.deepEqual([e.labels?.untrusted, e.labels?.private], [true, false]);
+      return true;
+    });
+  // Only the names that are said count.
+  for (const one of asked('leters')) await assert.rejects(one, (e: Error) => !(e instanceof Quoted));
 });
 
 test('notice: a changed skill of one space is told in a chat of that space, and waits while there is none', async (t) => {

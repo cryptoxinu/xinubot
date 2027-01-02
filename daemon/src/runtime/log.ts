@@ -38,7 +38,7 @@ const mapped = (n: Notes, fn: (lines: readonly string[], h: Heading) => readonly
 
 const plain = (title: string): string => title.toLowerCase().replaceAll('’', "'").replace(/\W+$/, '').trim();
 /** Lines that say nothing. */
-const EMPTY = /^\s*(?:[-*]\s*)?(?:none\.?)?\s*$|^\s*```/i;
+export const EMPTY = /^\s*(?:[-*]\s*)?(?:none\.?)?\s*$|^\s*```/i;
 
 /** Reads notes back. Text under no heading of ours, or before the first, counts as not verified. */
 export function parseNotes(text: string): Notes {

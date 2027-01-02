@@ -1,4 +1,12 @@
-import { type KeyObject, createHash, createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
+import {
+  type KeyObject,
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  hkdfSync,
+  sign,
+} from 'node:crypto';
 
 /** A P-256 key pair that lives in this process, with the encodings of the wire. */
 export interface SigningKey {
@@ -48,3 +56,16 @@ export function readKey(privateText: string): SigningKey {
   if (key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new TypeError('not a P-256 key');
   return wrap(key);
 }
+
+/** What comes before the 32 bytes of an Ed25519 key in PKCS #8. */
+const ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
+
+/** The public link key, as 64 hexadecimal digits, of the 32 bytes of a private one (R-352). */
+export function linkKeyOf(secret: Uint8Array): string {
+  const key = createPrivateKey({ key: Buffer.concat([ED25519, secret]), format: 'der', type: 'pkcs8' });
+  return createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+}
+
+/** The private link key that both sides work out from the bytes of a pairing code. It lives as long as the code. */
+export const linkSecretOfCode = (code: Uint8Array): Uint8Array =>
+  new Uint8Array(hkdfSync('sha256', code, new Uint8Array(), 'XINU1LINK', 32));

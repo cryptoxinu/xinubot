@@ -66,7 +66,7 @@ test('policy.table', async (t) => {
   });
 
   await t.test('steps', async (t) => {
-    const { p, judge } = await table(t);
+    const { p, judge } = await table(t, { readOwner: () => Promise.resolve('not') });
     const everything = { mode: 'run_everything' };
     const call = send(reply(p.mail));
     const subject = call.subject;
@@ -131,7 +131,7 @@ test('policy.table', async (t) => {
       'an earlier epoch': { ...call, subject, epoch: 0 },
       'its time is over': { ...call, subject, notAfter: at },
       'signed in the future': { ...call, subject, issuedAt: at + 120_000 },
-      'too old': { ...call, subject, issuedAt: at - 91 * 24 * 3_600_000 },
+      'too old': { ...call, subject, issuedAt: at - 366 * 24 * 3_600_000 },
       'another binding': { ...call, subject, binding: 2 },
       'another run': { ...call, subject, scope: 'task', runId: p.newId('run') },
       'used up': { ...call, subject, maxUses: 0 },
@@ -362,8 +362,10 @@ function expected(o: {
   if (!external) return ['allow', false];
   const starts = o.mode === 'run_everything' && o.attended === 1;
   const tainted = o.labels.untrusted && o.cover?.[0] !== true;
-  // What was read from a mailbox does not belong to this conversation.
-  const told = o.labels.untrusted && o.labels.private && o.cover?.[1] !== true;
+  // What was read from a mailbox does not belong to this conversation. A permission that does not cover it says that it
+  // asks, so it does so in every mode, also where nobody untrusted had a word.
+  const isOpen = o.cover === null && !o.labels.untrusted;
+  const told = o.labels.private && !isOpen && o.cover?.[1] !== true;
   return [(starts || o.cover !== null) && !tainted && !told ? 'allow' : 'ask', false];
 }
 

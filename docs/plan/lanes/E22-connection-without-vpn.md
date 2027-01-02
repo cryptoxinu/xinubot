@@ -42,7 +42,7 @@ relay still carries everything, more slowly.
   WebSocket, files), the client is the Swift package an app would use. The same package was built for the iPhone and run in
   the simulator.
 - **The network** was a phone's hotspot, so a carrier's shared address, with another VPN's interface up. "Relay only" was
-  forced by closing UDP to the program with a sandbox profile. The Mac was busy with other builds throughout (load 60 to 780),
+  forced by closing UDP to the program with a sandbox profile. The Mac was busy with other builds throughout,
   so slow single figures are not the way's fault, and good ones are safe.
 - **Our relay** was the container's code on this Mac: the stock relay behind our door. To put it behind a front that ends TLS, as
   Railway's does, it was reached through a throwaway public tunnel of another maker. Nothing was put on Railway.

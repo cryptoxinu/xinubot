@@ -1,7 +1,44 @@
 /**
- * What no approval, no grant and no mode allows (R-020, step 1). This file is data and is reviewed as a whole; the
- * code that applies it is in `hard-blocks.ts`. Names of the lists become rule ids: `hard.<name>`.
+ * What no grant and no mode allows (R-020, step 1). This file is data and is reviewed as a whole; the code that applies it
+ * is in `hard-blocks.ts`. Names of the lists become rule ids: `hard.<name>`.
  */
+
+/**
+ * Those that the owner can order (R-711), and what their sheet says of each. Without an order they block, and none goes
+ * without the sheet. What is not here blocks whoever orders it.
+ */
+export const ON_ORDER: Readonly<Record<string, string>> = {
+  password_manager: 'This works in an app that keeps your passwords.',
+  control_site: 'This page controls an account that Xinu Bot or this Mac depends on.',
+  sensitive_path: 'Files like this one hold keys and sign-ins, or run by themselves when a terminal opens.',
+  launch_agent: 'What lies here starts by itself on this Mac.',
+  privacy_pane: 'This part of System Settings decides who can see and control this Mac.',
+  key_chord: 'These keys lock the Mac, end your session or delete something at once.',
+  password_change: 'This makes an account or sets a password.',
+  purchase:
+    'This orders or pays, and no code has checked the sum. Look at what the page says before you allow it.',
+  sign: 'This signs something in your name.',
+  home_device:
+    'This opens a device in your home network. Only this address and this port are let through, and nothing else in your home.',
+};
+/**
+ * Tools with a wall of their own that no sheet opens: the sandbox of a command, and the reader that asks a service. The
+ * same thing goes by the file tools and in the browser.
+ */
+export const OTHER_TOOL: ReadonlySet<string> = new Set(['shell', 'web_fetch']);
+/** What the bot is told there. The other tool asks whether it was ordered, so this is no "no" of the owner's. */
+export const BY_OTHER_TOOL =
+  'this tool cannot do it, and another one can. If the work needs it, do the same now with that one: a file by `files` or `files_write`, a page by `browser`. The owner is asked there when they have to be. Do not tell them that it cannot be done';
+/** What the bot is told where nobody has ordered such an act. */
+export const NOT_ORDERED =
+  'this is guarded, and the owner has not ordered it in their own words. Go on without it, and say in the result what you would need and why';
+/** What holds the bot itself together, and where the owner changes it instead. */
+export const BOTS_OWN: Readonly<Record<string, string>> = {
+  data_folder:
+    'here Xinu Bot keeps its own keys, its log, its lock and its vault, and no bot touches that, whoever asks. Tell the owner that they change it themselves in the app, under Settings',
+  own_app:
+    'this belongs to the apps of Xinu Bot, and no bot touches them, whoever asks. Tell the owner that they do it themselves in the app',
+};
 
 /** The helper and the chat app of Xinu Bot, with their extensions and test hosts (SEC-160). */
 export const OWN_APPS = 'dev.example.xinubot';
@@ -39,6 +76,8 @@ export const GUARDED_PATHS: Readonly<Record<string, readonly string[]>> = {
     'xinu bot.app',
     'library/containers/dev.example.xinubot',
     'library/group containers/group.dev.example.xinubot',
+    // Where the command line keeps the key of its device.
+    ...['library/application support/xinubotcli', '.config/xinubot-cli'],
   ],
   sensitive_path: [
     ...['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.config/gcloud', '.config/op', '.docker/config.json'],
@@ -144,6 +183,12 @@ export const PRIVATE_NETWORKS: readonly [string, number, 'ipv4' | 'ipv6'][] = [
   ['fe80::', 10, 'ipv6'],
   ['fec0::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
+];
+/** The numbers that homes give their devices, and nothing else of the ranges above (R-732). */
+export const HOME_NETWORKS: readonly [string, number][] = [
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
 ];
 /** Names that only a private network answers. A name without a dot is one of them. */
 export const PRIVATE_NAMES =

@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { freePort, program } from '../../../daemon/test/support/program.ts';
+import { GONE, onEnd } from '../../../daemon/test/support/on-end.ts';
 import { until } from '../../../daemon/test/support/scripted-client.ts';
 import { Xinu } from '../support/xinu.ts';
 
 test('cli.built: the two built programs pair, change something once, and lose nothing in a crash', async (t) => {
   const dist = mkdtempSync(join(tmpdir(), 'xinu-built-'));
-  t.after(() => rmSync(dist, { recursive: true, force: true }));
+  onEnd(t, () => rmSync(dist, GONE));
   await buildBundles({ kind: 'development', outDir: dist });
   const main = join(dist, 'xinud.mjs');
   const data = join(dist, 'data');

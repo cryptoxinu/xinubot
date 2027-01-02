@@ -6,7 +6,7 @@ import { type EventRow, type Open, cleaned, deepFreeze, fail, json, num, text } 
 /** An event with the payload that belongs to its type. */
 export type NewEvent = {
   [K in EventType]: { type: K; threadId?: string; payload: EventPayloads[K] };
-}[EventType];
+}[EventType] & { vaultChipThread?: string };
 
 /**
  * The most bytes of one thing that is sent whole: an event, a message, a card or a value of owner state, as the UTF-8 of
@@ -25,12 +25,12 @@ export function checkItem(json: string, spare = 0): string {
   return json;
 }
 
-/** Adds an event. `seq` has no gap: it is the highest stored one plus one, and a rollback gives the number back. */
-export function append(o: Open, e: NewEvent): EventRow {
+/** Adds an event. `seq` has no gap: it is the highest stored one plus one, and a rollback gives the number back. `isOwners`: it is of words of theirs. */
+export function append(o: Open, e: NewEvent, isOwners = false): EventRow {
   // `message.delta` and `state.changed` are sent live and never stored.
   if (!EVENT_TYPES.includes(e.type)) fail('invalid_argument', 'no such type of a stored event');
   const at = o.clock.now();
-  const payload = cleaned(o, e.payload as unknown as Json);
+  const payload = cleaned(o, e.payload as unknown as Json, isOwners ? null : { thread: e.threadId ?? null });
   const seq = num(o.db.prepare('SELECT ifnull(max(seq), 0) + 1 AS n FROM events').get() ?? {}, 'n');
   const thread =
     e.threadId === undefined
@@ -53,11 +53,23 @@ export function append(o: Open, e: NewEvent): EventRow {
   // A purge may not fail for its size: its lists are the one item without a limit.
   const words = JSON.stringify(payload);
   if (e.type !== 'purge.applied') checkItem(words);
-  o.db
-    .prepare(
-      'INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    )
-    .run([seq, row.threadId ?? null, row.tseq ?? null, row.type, words, at, at]);
+  const values = [seq, row.threadId ?? null, row.tseq ?? null, row.type, words, at, at];
+  // Ordinary events can also be written before the Vault migration. An empty talk means shared.
+  if (e.vaultChipThread === undefined) {
+    o.db
+      .prepare(
+        `INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(values);
+  } else {
+    o.db
+      .prepare(
+        `INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at, vault_chip_thread)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run([...values, e.vaultChipThread]);
+  }
   o.events.push(row);
   // Others than cards and messages that change what the inbox counts: a thread that is archived or comes back.
   if (COUNTED.has(e.type)) o.inboxTouched = true;

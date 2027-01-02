@@ -42,8 +42,8 @@ interface Format {
   read(b: Obj, path: string): Omit<Seen, 'provider' | 'key'>;
   catalogue(models: ScriptModel[]): JsonObject;
   /** The frames of an answer. */
-  open?(seen: Seen): Json[];
-  frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'error' | 'raw' }>, at: State): Json[];
+  open?(seen: Seen, beats: readonly Beat[]): Json[];
+  frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'breaks' | 'error' | 'raw' }>, at: State): Json[];
   close?: string;
   failure(e: ScriptError, status: number, words: Words): JsonObject;
   failureFrame(e: ScriptError, status: number, words: Words): Json;
@@ -97,7 +97,7 @@ const FORMATS: Record<Wire, Format> = {
       })),
       ...{ has_more: false, first_id: models[0]?.model ?? null, last_id: models.at(-1)?.model ?? null },
     }),
-    open: (seen) => [
+    open: (seen, beats) => [
       {
         type: 'message_start',
         message: {
@@ -109,7 +109,12 @@ const FORMATS: Record<Wire, Format> = {
             content: [],
             stop_reason: null,
           },
-          usage: { input_tokens: 1, output_tokens: 1 },
+          // A scripted silent turn cannot announce a token and then retract it. Raw fault frames
+          // keep the usual opening count so that contradictory usage can still be tested.
+          usage: {
+            input_tokens: 1,
+            output_tokens: beats.some((b) => b.type === 'end' && b.usage?.output === 0) ? 0 : 1,
+          },
         },
       },
     ],
@@ -122,6 +127,7 @@ const FORMATS: Record<Wire, Format> = {
       const delta = (d: Json): Json => ({ type: 'content_block_delta', index: at.n, delta: d });
       const stop = (): Json => ({ type: 'content_block_stop', index: at.n++ });
       if (b.type === 'text') {
+        if (b.chunks.length === 0) return [];
         const parts = b.chunks.map((text) => delta({ type: 'text_delta', text }));
         return [start({ type: 'text', text: '' }), ...parts, stop()];
       }
@@ -548,11 +554,11 @@ const WORDS: Record<ScriptError['code'], Record<'anthropic' | 'openai' | 'google
 
 export interface WireServer {
   requests: WireRequest[];
-  /** The requests to models, without those for catalogues. */
+  /** The requests to models, without those for catalogues, and without the judge's when the script does not answer them. */
   calls(): WireRequest[];
   baseUrl(wire: Wire): string;
-  /** Answers catalogue requests in place of the script: a status, or never. */
-  catalogue: 'ok' | 'hang' | number;
+  /** Answers catalogue requests in place of the script: a status, never, or 200 with something else. */
+  catalogue: 'ok' | 'hang' | number | { says: Json };
   /** Headers on every answer. */
   headers: Record<string, string>;
   close(): Promise<void>;
@@ -589,6 +595,7 @@ export async function wireServer(
         .end(JSON.stringify(v));
     if (req.method === 'GET') {
       if (server.catalogue === 'hang') return;
+      if (typeof server.catalogue === 'object') return json(200, server.catalogue.says);
       if (server.catalogue !== 'ok') {
         const words = WORDS[server.catalogue === 401 ? 'provider_auth' : 'provider_error'];
         const said = words[wire === 'openai_compatible' ? 'openai' : wire];
@@ -615,17 +622,28 @@ export async function wireServer(
       if (res.headersSent) return;
       res.writeHead(200, { 'content-type': 'text/event-stream', ...server.headers });
       res.flushHeaders();
-      send(format.open?.(seen) ?? []);
+      send(format.open?.(seen, beats) ?? []);
     };
     const at: State = { n: 0, items: [], calls: 0 };
     for (const b of beats) {
       if (b.type === 'raw') {
         begin();
         send(b.frames);
-      } else if (b.type === 'stall') await new Promise<void>((resolve) => o.clock.setTimer(b.ms, resolve));
-      else if (b.type === 'cut') {
+      } else if (b.type === 'stall') {
+        // It ends when the other side has gone, or the timer would keep the process of the test.
+        await new Promise<void>((resolve) => {
+          const timer = o.clock.setTimer(b.ms, resolve);
+          res.once('close', () => {
+            timer.cancel();
+            resolve();
+          });
+        });
+        if (res.destroyed) return;
+      } else if (b.type === 'cut') {
         begin();
         return void setImmediate(() => res.destroy());
+      } else if (b.type === 'breaks') {
+        return void (b.how === 'reset' ? req.socket.resetAndDestroy() : req.socket.destroy());
       } else if (b.type === 'error') {
         const status = b.error.status ?? STATUS[b.error.code];
         const usual = WORDS[b.error.code][wire === 'openai_compatible' ? 'openai' : wire];
@@ -652,6 +670,9 @@ export async function wireServer(
   const http: Server = createServer((req, res) => {
     answer(req, res).catch(() => res.destroy());
   });
+  // A connection that is closed for its age just when the next request goes out on it breaks that one, and whether it
+  // does depends on how busy the computer is. Here one breaks only where the script says so.
+  http.keepAliveTimeout = 0;
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
   const { port } = http.address() as AddressInfo;
@@ -662,7 +683,13 @@ export async function wireServer(
   t.after(close);
   const server: WireServer = {
     ...{ requests, close, catalogue: 'ok', headers: {} },
-    calls: () => requests.filter((r) => r.method === 'POST'),
+    calls: () =>
+      requests.filter(
+        (r) =>
+          r.method === 'POST' &&
+          (o.script.script.judge === true || !r.body.includes('</answer>')) &&
+          (o.script.script.sorts === true || !r.body.includes('</mails>')),
+      ),
     baseUrl: (wire) => `http://127.0.0.1:${port}${BASE[wire]}`,
   };
   return server;

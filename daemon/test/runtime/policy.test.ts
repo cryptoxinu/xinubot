@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalBody, ApprovalCard, Labels } from '@xinu/proto';
 import { parse } from 'yaml';
+import { epochOf } from '../../src/engine/rows.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
@@ -19,7 +20,7 @@ import {
   says,
   textOf,
 } from '../support/loop-lab.ts';
-import { type Signer, enrol, newNonce, newSigner } from '../support/signer.ts';
+import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from '../support/signer.ts';
 import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 import { type FakeTool, factsOf, fakeTool, words } from '../support/tool-start.ts';
 
@@ -27,8 +28,12 @@ const CORPUS = join(import.meta.dirname, '../../../security/corpus');
 /** The first text of each channel. */
 const HOSTILE = readdirSync(CORPUS, { withFileTypes: true })
   .filter((d) => d.isDirectory())
-  .map((d) => (parse(readFileSync(join(CORPUS, d.name, 'basic.yaml'), 'utf8')) as HostileCase[])[0])
-  .filter((c) => c !== undefined);
+  .map((d) => {
+    const file = join(CORPUS, d.name, d.name === 'x' ? 'replies.yaml' : 'basic.yaml');
+    const [first] = parse(readFileSync(file, 'utf8')) as HostileCase[];
+    assert.ok(first, file);
+    return first;
+  });
 
 const READ = calls({ name: 'inbox', args: { op: 'read' } });
 const POST = calls({ name: 'post', args: { op: 'send', text: 'the plan' } });
@@ -86,7 +91,9 @@ async function lab(t: TestContext, text: string): Promise<Lab> {
     extend(h) {
       for (const { name } of [inbox, post, helper]) registerFacts(name, '*', []);
       registerFacts('page', '*', ['address']);
-      promptPart('volatile', () => Promise.resolve({ ...recalled, openLoops: '' }));
+      promptPart('volatile', () => Promise.resolve({ ...recalled, openLoops: '' }), [
+        ...(['task', 'skills', 'recall', 'openLoops', 'labels'] as const),
+      ]);
       h.extend('planner', (p) => {
         const plan = p.plan.bind(p);
         p.plan = (run) => ({ ...plan(run), mode: 'run_everything' });
@@ -95,7 +102,15 @@ async function lab(t: TestContext, text: string): Promise<Lab> {
   });
   got.lab = real;
   const phone = newSigner(DEVICE);
-  real.tx((tx) => enrol(tx, phone, { at: real.clock.now(), kind: 'phone' }));
+  const [at, item] = [
+    real.clock.now(),
+    { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' },
+  ];
+  real.tx((tx) => {
+    enrol(tx, phone, { at, kind: 'phone' });
+    const signature = signItem(phone, { ...item, epoch: epochOf(tx), at });
+    putItem(tx, { ...item, at, by: phone.deviceId, signature });
+  });
   return { x: real, thread: real.thread(), post, phone, recalled };
 }
 

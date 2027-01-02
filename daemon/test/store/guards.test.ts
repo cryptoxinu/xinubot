@@ -21,7 +21,7 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
   const s = tempStore(t);
   const threadId = s.thread();
   const secret = ' login code 4821 and 5678';
-  const grown = s.store.tx((tx) => tx.clean(secret)).length;
+  const grown = s.store.tx((tx) => tx.clean(secret, null)).length;
   assert.ok(grown > secret.length);
   const text = (cleanLength: number): string => 'x'.repeat(cleanLength - grown) + secret;
   let n = 0;
@@ -31,15 +31,15 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
     );
   const before = counts(s);
   assert.ok(text(MAX_TEXT + 1).length < MAX_TEXT);
-  assert.throws(() => send(typed(text(MAX_TEXT + 1))), codeIs('invalid_argument'));
-  assert.throws(
-    () =>
-      s.store.tx((tx) => {
-        const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
-        tx.putMessage({ ...about, blocks: [{ type: 'text', text: text(MAX_TEXT + 1) }] });
-      }),
-    codeIs('invalid_argument'),
-  );
+  const said = (words: string): unknown =>
+    s.store.tx((tx) => {
+      const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+      tx.putMessage({ ...about, blocks: [{ type: 'text', text: words }] });
+    });
+  assert.throws(() => said(text(MAX_TEXT + 1)), codeIs('invalid_argument'));
+  assert.throws(() => send(typed('x'.repeat(MAX_TEXT + 1))), codeIs('invalid_argument'));
+  // Nothing is cleaned in the owner's own words: what the intake left there is refused.
+  assert.throws(() => send(typed(text(MAX_TEXT))), codeIs('intake_missed'));
   const key = `unsent:${threadId}`;
   const keep = (value: { text: string; attachments?: MessageBlock[] }): unknown =>
     s.store.tx((tx) => tx.putState({ key, value: value as never, deviceId: DEVICE }));
@@ -51,7 +51,7 @@ test('accept.limits: text that grows past the limit when it is cleaned is refuse
   assert.deepEqual(counts(s), before);
   assert.deepEqual(s.store.ownerState({ after: 0 }), []);
   keep({ text: text(MAX_TEXT) });
-  send(typed(text(MAX_TEXT)));
+  said(text(MAX_TEXT));
   const [created] = s.store.readEvents({ after: 0, limit: 1 });
   const { message } = created?.payload as { message: { blocks: { text: string }[] } };
   assert.equal(message.blocks[0]?.text.length, MAX_TEXT);
@@ -61,7 +61,8 @@ test('accept.limits: a sign-in code after an order number is kept nowhere, and t
   const s = tempStore(t);
   const threadId = s.thread();
   const blocks = typed('The verification code for order 738291 is 4821');
-  s.store.tx((tx) => tx.acceptOwnerMessage({ deviceId: DEVICE, clientOpId: 'op', threadId, blocks }));
+  const about = { threadId, role: 'bot', source: 'bot', origin: 'agent' } as const;
+  s.store.tx((tx) => tx.putMessage({ ...about, blocks }));
   const found = (word: string): number =>
     s.store.readTx((r) =>
       Number(
@@ -72,7 +73,7 @@ test('accept.limits: a sign-in code after an order number is kept nowhere, and t
   const rows = s.store.readTx((r) => JSON.stringify(r.prepare('SELECT blocks FROM messages').all()));
   for (const kept of [rows, JSON.stringify(s.store.readEvents({ after: 0, limit: 10 }))]) {
     assert.ok(kept.includes('for order 738291 is [removed: one_time_code]'), kept);
-    assert.ok(!kept.includes('4821'), kept);
+    assert.doesNotMatch(kept, /(?<![\w-])4821(?![\w-])/, 'an id may hold the digits, the code stands alone');
   }
 });
 
@@ -136,7 +137,6 @@ test('store.whole_operations: one that fails half-way leaves nothing, also when 
     [
       [1, 'message.created'],
       [2, 'message.created'],
-      [3, 'inbox.changed'],
     ],
   );
   assert.deepEqual(readdirSync(s.dir.blobs), [createHash('sha256').update('first').digest('hex')]);
@@ -177,6 +177,45 @@ test('store.reserved: of a message a module changes only the run that read it, a
   assert.throws(() => s.store.bumpEpoch('restore', 0), codeIs('invalid_argument'));
   assert.equal(s.store.head().epoch, Number.MAX_SAFE_INTEGER);
   s.store.tx((tx) => tx.prepare("UPDATE meta SET value = '0' WHERE key = 'paused'").run());
+});
+
+test('store.reserved: only words that came while the app was closed get an answer, and any other mark stays', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const marks = [undefined, 'session:s1', 'closed:siri', 'closed:mail', 'held:s1', 'denied:siri'];
+  const ids = marks.map((proof, i) =>
+    s.store.tx((tx) => {
+      const said = { deviceId: DEVICE, clientOpId: `op-${i}`, threadId, blocks: typed(`word ${i}`) };
+      return tx.acceptOwnerMessage({ ...said, ...(proof === undefined ? {} : { proof }) }).messageId;
+    }),
+  );
+  const answer = (i: number, proof: 'held:s2:siri' | 'denied:mail'): void =>
+    s.store.tx((tx) => tx.answerClosed(ids[i] ?? '', proof));
+  answer(2, 'held:s2:siri');
+  answer(3, 'denied:mail');
+  // Also not a second time: a no stays a no.
+  for (const i of ids.keys())
+    assert.throws(() => answer(i, 'held:s2:siri'), codeIs('conflict'), String(marks[i]));
+  assert.deepEqual(
+    s.store.readTx((r) =>
+      r
+        .prepare('SELECT proof FROM messages ORDER BY n')
+        .all()
+        .map((m) => m['proof']),
+    ),
+    [null, 'session:s1', 'held:s2:siri', 'denied:mail', 'held:s1', 'denied:siri'],
+  );
+});
+
+test('store.reserved: what the owner has called theirs they can still take back', (t) => {
+  const s = tempStore(t);
+  const said = { deviceId: DEVICE, clientOpId: 'op', threadId: s.thread(), blocks: typed('word') };
+  const id = s.store.tx((tx) => tx.acceptOwnerMessage({ ...said, proof: 'closed:siri' }).messageId);
+  s.store.tx((tx) => {
+    tx.answerClosed(id, 'held:s2:siri');
+    tx.answerClosed(id, 'denied:siri');
+  });
+  assert.throws(() => s.store.tx((tx) => tx.answerClosed(id, 'over:siri')), codeIs('conflict'));
 });
 
 test('store.read: nothing writes while a read is under way, so it sees one version', (t) => {

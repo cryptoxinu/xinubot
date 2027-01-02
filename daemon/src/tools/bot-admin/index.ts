@@ -1,5 +1,16 @@
-import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
+import type { BotRecipe, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
+import {
+  type DraftParts,
+  MAX_SHOWN_BYTES,
+  checkedDraft,
+  draftOf,
+  interviewOf,
+  withTalk,
+} from '../../bots/designer/draft.ts';
+import { MOST_OLD, type OldText, carried, oldTextsIn, piecesOf } from '../../bots/designer/old-texts.ts';
+import { openTo, workOf } from '../../memory/pass/own-messages.ts';
+import { HIDDEN } from '../../memory/tombstones.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
@@ -9,17 +20,23 @@ import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
 import type { Home } from '../../bots/home-repo.ts';
 import { parsed } from '../../bots/import/recipe.ts';
 import { textOf } from '../../bots/import/registry.ts';
-import { requireOwnName } from '../../bots/like-names.ts';
 import { COLOURS, SHAPES } from '../../bots/look.ts';
 import { isBotSlug, isSpace } from '../../bots/names.ts';
-import { wayOf } from '../../bots/needs-proposal.ts';
+import { isSignedFor, wayOf } from '../../bots/needs-proposal.ts';
 import { type Makers, type NewBot, makeBot, requireNew, textOfNew } from '../../bots/new-bot.ts';
 import type { ProposalDraft, Proposals } from '../../bots/proposals.ts';
+import {
+  type PictureFrom,
+  type SaidPictureParts,
+  type Unchanged,
+  changeAsSaid,
+} from '../../bots/said-picture.ts';
 import { recipeOf, recipeText } from '../../bots/recipe-export.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../../bots/recipe.ts';
 import type { Bot, Roster } from '../../bots/roster.ts';
 import { rightAt } from '../../bots/rights.ts';
 import { starter, starters } from '../../bots/starters.ts';
+import { audienceOfRun, mayHearFile } from '../../engine/automation-visibility.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
@@ -28,16 +45,21 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, isStrangers, labelsOfText } from '../../bots/text-origin.ts';
 import type { PolicyChanges } from '../../policy/changes.ts';
+import { ownersRun } from '../../policy/owners-run.ts';
+import { masked, requireNoValue, unmasked } from '../../vault/file-text.ts';
 import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
+import { endInterview, requireTold } from '../../bots/designer/interview.ts';
+import { talkOf } from '../../bots/designer/talk.ts';
+import { isReserved } from '../files/attachments.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
+import { DESIGN, type DesignArgs, designing } from './design.ts';
+import { TAKE, type TakeArgs, draftOfTaken, pageOfRecipe, taskFileFrom, taskIn } from './tasks.ts';
 
 const NAME = 'bot_admin';
-/** An approval shows no more than this (`readPayload`), so a larger bot comes as an import. */
-const MAX_SHOWN_BYTES = 64 * 1024;
 const NONE = { readsPrivate: false, returnsUntrusted: false };
 
 export interface BotAdminParts extends Makers {
@@ -52,6 +74,10 @@ export interface BotAdminParts extends Makers {
   policy: () => Pick<PolicyChanges, 'stageFor'>;
   clock: Clock;
   workspace: () => Pick<Workspace, 'write'>;
+  /** What a draft of a bot here is held against. */
+  draft: DraftParts;
+  /** Cuts a picture for a bot, on this Mac. */
+  draw: SaidPictureParts['draw'];
 }
 
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -60,7 +86,10 @@ const CREATE = {
   type: 'object',
   properties: {
     slug: { ...text(64), description: 'Short name of the new bot: small letters, digits and -' },
-    spaces: { ...names64, minItems: 1, maxItems: 2, description: 'work, personal or both' },
+    spaces: {
+      ...{ ...names64, minItems: 1, maxItems: 2 },
+      description: 'work, personal or both. Without it: the space of this chat',
+    },
     starter: { type: 'string', enum: starters(), description: 'A bot that ships with this program' },
     recipeBlob: {
       ...text(64),
@@ -84,9 +113,13 @@ const CREATE = {
     },
     mode: { type: 'string', description: 'Ignored: only the owner sets it' },
     grants: { type: 'array', items: {}, description: 'Ignored: only the owner gives them' },
+    interview: {
+      ...text(64),
+      description: 'Of design, when it led to this bot: it ends here. Not needed when the draft names it',
+    },
     reason: text(300),
   },
-  required: ['slug', 'spaces', 'reason'],
+  required: ['slug', 'reason'],
   additionalProperties: false,
 };
 const EDIT = {
@@ -116,16 +149,42 @@ const READ = {
   },
   additionalProperties: false,
 };
+const PICTURE = {
+  type: 'object',
+  properties: {
+    bot: { ...text(64), description: 'Yourself, unless another one is named' },
+    which: {
+      ...{ type: 'integer', minimum: 1, maximum: 20 },
+      description: 'Of several pictures in the message: which one, from 1',
+    },
+    from: {
+      ...{ type: 'string', enum: ['sent', 'made', 'before'] },
+      description:
+        'sent: the picture that the owner sent in this chat, if nothing is said. made: the newest one that you made and showed here. before: the look that stood before this one',
+    },
+    remove: { type: 'boolean', description: 'Take the picture away, so that the drawn face is back' },
+  },
+  additionalProperties: false,
+};
+const BRING = { type: 'object', properties: {}, additionalProperties: false };
+const MAX_OLD_BYTES = 1_000_000;
 const EXPORT = {
   type: 'object',
-  properties: { bot: text(64), includeNotes: { type: 'boolean' } },
+  properties: {
+    bot: text(64),
+    includeNotes: { type: 'boolean' },
+    task: {
+      ...text(64),
+      description: 'The name of one task of the bot: only that is saved, for somebody else',
+    },
+  },
   required: ['bot'],
   additionalProperties: false,
 };
 
 interface CreateArgs {
   slug: string;
-  spaces: string[];
+  spaces?: string[];
   starter?: string;
   recipeBlob?: string;
   name?: string;
@@ -135,6 +194,12 @@ interface CreateArgs {
   tools?: string[];
   look?: { shape: string; colour: string };
   model?: Record<string, string>;
+  interview?: string;
+}
+interface ExportArgs {
+  bot: string;
+  includeNotes?: boolean;
+  task?: string;
 }
 interface EditArgs {
   bot: string;
@@ -157,15 +222,23 @@ const answer = (value: JsonObject, more: Partial<ToolResult> = {}): ToolResult =
 
 /** With what a bot makes another one, reads its own texts, asks for a change of them, and gives a bot away as a file. */
 export function botAdmin(o: BotAdminParts): Tool {
+  const design = designing(o);
   /** The folder that a call asks for, and whether it came from a file of somebody else. */
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
-    const { slug, spaces } = args;
+    const { slug } = args;
+    const spaces = spacesOf(args, ctx);
+    const now = o.clock.now();
     if (!isBotSlug(slug)) wrong('slug', 'is no short name');
     if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
-    const { bot } = folderOf(await recipeFor(args, ctx), {
-      slug,
-      spaces,
-      check: (p, t) => o.repo.check(p, t),
+    const { recipe, draft, interview } = await recipeFor(args, ctx);
+    const bot = o.store().readTx((r) => {
+      const made =
+        draft === undefined
+          ? folderOf(recipe, { slug, spaces, check: (p, t) => o.repo.check(p, t) })
+          : checkedDraft(r, o.draft, { text: draft, slug, spaces });
+      const isDraft = draft !== undefined || args.name !== undefined;
+      const about = { threadId: ctx.threadId, now, isDraft };
+      return withTalk(made.bot, talkOf(r, { ...about, ...(interview === undefined ? {} : { interview }) }));
     });
     if (args.model === undefined) return bot;
     const models = Object.entries(args.model).map(([role, ref]) => {
@@ -174,7 +247,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     });
     const path = `bots/${slug}/BOT.yaml`;
     return {
-      slug,
+      ...bot,
       files: bot.files.map((f) => {
         if (f.path !== path) return f;
         const { file, says } = readBot(f.text ?? '');
@@ -184,18 +257,27 @@ export function botAdmin(o: BotAdminParts): Tool {
       }),
     };
   }
-  async function recipeFor(args: CreateArgs, ctx: ToolContext): Promise<BotRecipe> {
+  /** `draft`: the words of a file that a bot wrote here. A file of somebody else is an import, and loses what it may not say. */
+  async function recipeFor(
+    args: CreateArgs,
+    ctx: ToolContext,
+  ): Promise<{ recipe: BotRecipe; draft?: string; interview?: string }> {
     const { recipeBlob, name, soul } = args;
+    const named = args.interview === undefined ? {} : { interview: args.interview };
     const ways = [args.starter, recipeBlob, name].filter((x) => x !== undefined);
     if (ways.length !== 1) wrong('starter', 'or recipeBlob or name: give one of the three');
-    if (args.starter !== undefined) return starter(args.starter);
+    if (args.starter !== undefined) return { recipe: starter(args.starter), ...named };
     if (recipeBlob !== undefined) {
       if (!o.store().readTx((r) => isAttached(r, ctx.threadId, recipeBlob)))
         throw new XinuError('not_found', 'no such file in this chat', { field: 'recipeBlob' });
-      return readRecipe(parsed(await textOf(o.blobs(), recipeBlob, MAX_RECIPE_BYTES))).recipe;
+      const draft = await textOf(o.blobs(), recipeBlob, MAX_RECIPE_BYTES);
+      if (!isDraft(ctx, recipeBlob, draft)) return { ...readRecipe(parsed(draft)), ...named };
+      const { given, interview: ofDraft } = draftOf(draft);
+      const interview = interviewOf(args.interview, ofDraft);
+      return { ...readRecipe(given), draft, ...(interview === undefined ? {} : { interview }) };
     }
     if (name === undefined || soul === undefined) return wrong('soul', 'goes with name');
-    return readRecipe({
+    const { recipe } = readRecipe({
       schemaVersion: 1,
       profile: {
         ...{ name, soul },
@@ -204,21 +286,33 @@ export function botAdmin(o: BotAdminParts): Tool {
       },
       memory: { core: args.memory ?? '', notes: [] },
       ...{ skills: [], automations: [], plugins: [], gettingStarted: '', tools: args.tools ?? [] },
-    }).recipe;
+    });
+    return { recipe, ...named };
   }
+  const isDraft = (ctx: ToolContext, sha: string, text: string): boolean =>
+    (parsed(text) as { exportedAt?: unknown } | null)?.exportedAt === undefined &&
+    o.store().readTx((r) => writtenHere(r, ctx.threadId, sha)) !== null;
 
-  function create(args: CreateArgs & JsonObject, ctx: ToolContext): ToolResult {
+  async function create(args: CreateArgs & JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const { key, approved } = ctx;
     if (key === undefined || approved === undefined) throw new EffectNotApplied();
+    const { interview } = await recipeFor(args, ctx);
     const made = o.store().tx((t) => {
       const row = t
         .prepare(
-          "SELECT device_id, body, key_id, signature FROM approvals WHERE action_id = ? AND decision <> 'deny' ORDER BY created_at DESC, id DESC LIMIT 1",
+          "SELECT device_id, body, key_id, signature FROM approvals WHERE action_id = ? AND decision <> 'deny' ORDER BY rowid DESC LIMIT 1",
         )
         .get([key]);
       // Nothing but the owner's own signature on this very text makes a bot.
       if (row === undefined || typeof row['body'] !== 'string') throw new EffectNotApplied();
       const { labels } = o.labels().read(ctx.threadId);
+      const { recipeBlob } = args;
+      const file = recipeBlob === undefined ? { isOutside: false } : writtenHere(t, ctx.threadId, recipeBlob);
+      if (interview !== undefined) {
+        const here = { threadId: ctx.threadId, now: o.clock.now() };
+        requireTold(t, interview, here);
+        endInterview(t, interview, here);
+      }
       return makeBot(t, o, {
         text: new TextDecoder().decode(approved.payload),
         signed: {
@@ -227,14 +321,28 @@ export function botAdmin(o: BotAdminParts): Tool {
         },
         deviceId: String(row['device_id']),
         actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
-        origin: args.recipeBlob !== undefined ? 'imported' : labels.untrusted ? 'untrusted' : 'agent',
-        told: { actionId: key, ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }) },
+        origin: file === null ? 'imported' : labels.untrusted || file.isOutside ? 'untrusted' : 'agent',
+        told: {
+          actionId: key,
+          ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }),
+          ...(args.starter === undefined ? {} : { starter: { slug: args.starter, version: o.version() } }),
+        },
       });
     });
     const ignored = ['mode', 'grants'].filter((k) => args[k] !== undefined);
     const { slug, commit } = made;
+    const routines = made.paths.filter((path) => path.endsWith('/automation.json')).length;
     return answer(
-      { status: 'created', slug, commit, ...(ignored.length === 0 ? {} : { ignored }) },
+      {
+        ...{ status: 'created', slug, commit },
+        ...(ignored.length === 0 ? {} : { ignored }),
+        ...(routines === 0
+          ? {}
+          : {
+              routines,
+              note: 'Its routines are off. The owner turns them on together, with one signature.',
+            }),
+      },
       { receipt: { level: 'read_back', ref: { commit }, at: made.at } },
     );
   }
@@ -264,7 +372,10 @@ export function botAdmin(o: BotAdminParts): Tool {
       const isAll = isOwn || o.roster.find(r, ctx.bot)?.rights.primary === true;
       const view = o.repo.view(r);
       const root = `bots/${slug}/`;
+      const there = audienceOfRun(r, ctx.runId);
       const textIn = (path: string): string | null => {
+        // Work of another talk that is private is not there for this one, not even by its name.
+        if (!mayHearFile(r, there, path)) return null;
         const kind = kindOf(path);
         const now = view?.read(path) ?? '';
         if (kind === null || (!isAll && !OF_ANOTHER.includes(kind))) return null;
@@ -293,7 +404,12 @@ export function botAdmin(o: BotAdminParts): Tool {
       const outside = isTheirs || hasForeignLine(kindOf(path), found);
       const labels = labelsOfText({ outside, space: ctx.space });
       return answer(
-        { bot: slug, path: path.slice(root.length), commit: commitOf(path), text: found },
+        {
+          bot: slug,
+          path: path.slice(root.length),
+          commit: commitOf(path),
+          text: masked(o.redactor(), path, found),
+        },
         { labels: isSensitive(found) ? { ...labels, private: true, privateSources: ['note'] } : labels },
       );
     });
@@ -306,37 +422,49 @@ export function botAdmin(o: BotAdminParts): Tool {
       const target = botHere(t, args.bot, ctx);
       const kind = requirePath(path);
       const { labels, sources } = o.labels().read(ctx.threadId);
+      const isOwners = ownersRun(t, ctx.runId) !== null;
       const way = wayOf({
         ...{ by: 'bot', origin: 'agent', kind, tainted: labels.untrusted },
         ...{ own: args.bot === ctx.bot, forOthers: forOthers(t, ctx.bot, 'propose_edit') },
       });
       if (way !== 'proposal') blocked('a bot does not change this file');
-      requireSpace(t, path, kind, args.newText, ctx.space);
       o.edits.requireBase(t, path, args.baseCommit);
-      o.repo.check(path, args.newText);
-      const { files, items } = o.edits.sort(t, [{ path, text: args.newText }]);
+      // It read the names of what the file holds, and gives them back in the lines that it leaves alone.
+      const newText = unmasked(o.redactor(), path, o.repo.view(t)?.read(path) ?? null, args.newText);
+      requireSpace(t, path, kind, newText, ctx.space);
+      o.repo.check(path, newText);
+      const { files, items } = o.edits.sort(t, [{ path, text: newText }]);
       const reason = args.reason.replaceAll(/\s+/g, ' ').trim();
       if (items.length > 0) {
         const isMode = items.every((i) => rightAt(i.key)?.right === 'mode') && files.length === 0;
-        if (!isMode || !ctx.attended)
-          blocked(
-            'only the owner changes what a bot may do; in a talk you may ask for another mode, by itself',
-          );
-        const asked = { threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot, reason };
-        return { status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) };
+        if (!isOwners && !(isMode && ctx.attended))
+          blocked('what a bot may do is changed when the owner says so, and nobody has said it in this work');
+        const from = labels.untrusted ? 'A text from outside was read before this. ' : '';
+        const asked = {
+          ...{ threadId: ctx.threadId, runId: ctx.runId, bot: target.slug, by: ctx.bot },
+          reason: `${from}${reason}`,
+        };
+        return {
+          ...{ status: 'pending', pendingId: o.policy().stageFor(t, items, asked, labels) },
+          // One sheet has the rights alone. The rest is a text, and waits as one.
+          ...(files.length === 0
+            ? {}
+            : {
+                left: 'Only what the bot may do was put before the owner. Propose the other lines again, alone',
+              }),
+        };
       }
       if (files.length === 0)
         throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
-      if (kind === 'bot') {
-        const { name } = readBot(args.newText).file;
-        if (name !== target.file?.name) requireOwnName(t, o.roster, target.slug, name);
-      }
       const elsewhere =
         kind === 'memory' || kind === 'note' ? [] : target.rights.spaces.filter((s) => s !== ctx.space);
       const also = elsewhere.map((s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`).join(' and ');
+      const drafted = draftOfFiles(t, { home: o.repo, roster: o.roster }, files);
+      const asks = isSignedFor({ kind, tainted: labels.untrusted });
       const proposalId = o.proposals().queue(t, {
         ...{ kind: KIND_OF[kind] ?? 'home_edit', origin: 'agent', tainted: labels.untrusted, labels },
-        ...draftOfFiles(t, { home: o.repo, roster: o.roster }, files),
+        ...drafted,
+        ...(asks ? { change: { ...(drafted.change as JsonObject), asks: true } } : {}),
         source: {
           ...{ bot: target.slug, by: ctx.bot, threadId: ctx.threadId, runId: ctx.runId, reason: args.reason },
           ...(elsewhere.length > 0 ? { alsoReadIn: elsewhere } : {}),
@@ -358,49 +486,157 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
-  async function exported(
-    args: { bot: string; includeNotes?: boolean },
+  /** Only where the owner has said it, or signed an automation for it. Anywhere else nothing changes, and nobody is asked. */
+  async function setPicture(
+    args: { bot?: string; from?: PictureFrom; which?: number; remove?: boolean },
     ctx: ToolContext,
   ): Promise<ToolResult> {
-    const { recipe, removed } = o.store().readTx((r) => {
+    const bot = o.store().readTx((r) => botHere(r, args.bot ?? ctx.bot, ctx));
+    const changed = await changeAsSaid(o, {
+      ...{ bot, threadId: ctx.threadId, runId: ctx.runId },
+      ...{ from: args.from ?? 'sent', isRemoval: args.remove === true },
+      ...(args.which === undefined ? {} : { which: args.which }),
+    });
+    if ('unchanged' in changed)
+      return answer({ status: 'unchanged', bot: bot.slug, note: UNCHANGED[changed.unchanged] });
+    return answer({
+      ...{ status: 'changed', bot: bot.slug, commit: changed.commit },
+      note: 'The owner sees one line about it, with Undo',
+    });
+  }
+
+  /** What leaves is only written here: the owner sees the file, and what is in it, before it goes anywhere (rule 27). */
+  async function exported(args: ExportArgs, ctx: ToolContext): Promise<ToolResult> {
+    const { name, text, page, told } = o.store().readTx((r) => {
       const bot = botHere(r, args.bot, ctx);
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
+      const there = audienceOfRun(r, ctx.runId);
+      const [now, redactor] = [o.clock.now(), o.redactor()];
+      if (args.task !== undefined) {
+        const of = { bot: args.bot, task: args.task, space: ctx.space };
+        const { left, ...file } = taskFileFrom(
+          r,
+          { repo: o.repo, redactor, at: now, mayHear: (path) => mayHearFile(r, there, path) },
+          of,
+        );
+        return { ...file, told: { staysHere: left } };
+      }
       const view = o.repo.view(r);
       if (view === null) throw new XinuError('conflict', 'there is nothing to export yet');
-      return recipeOf(r, {
-        ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true },
-        ...{ now: o.clock.now(), redactor: o.redactor() },
+      const { recipe, removed } = recipeOf(r, {
+        mayHear: (path) => mayHearFile(r, there, path),
+        ...{ bot, space: ctx.space, view, includeNotes: args.includeNotes === true, now, redactor },
       });
+      return {
+        ...{ name: `${args.bot}${RECIPE_FORM}`, text: recipeText(recipe), page: pageOfRecipe(recipe) },
+        told: { removed: removed.map((x) => ({ ...x })) },
+      };
     });
-    const name = `${args.bot}${RECIPE_FORM}`;
-    const data = new TextEncoder().encode(recipeText(recipe));
+    const data = new TextEncoder().encode(text);
     if (data.byteLength > MAX_RECIPE_BYTES)
       throw new XinuError('invalid_argument', 'the bot is too large for one file');
     const labels: Labels = {
       ...o.labels().read(ctx.threadId).labels,
       spaces: [ctx.space],
     };
-    const relPath = `files/${name}`;
-    await o.workspace().write(ctx.runId, data, { relPath, origin: 'agent', labels });
+    await o.workspace().write(ctx.runId, data, { relPath: `files/${name}`, origin: 'agent', labels });
     const { sha256: blob } = o
       .store()
       .tx((t) => o.blobs().putIn(t, data, { mediaType: 'application/json', origin: 'agent', labels }));
-    // The owner sees the file before it goes anywhere (rule 27).
-    const cardId = ctx.cards.create('file', { blob, name });
-    return answer({ path: relPath, cardId, removed: removed.map((r) => ({ ...r })) });
+    const cardId = ctx.cards.create('file', { blob, name, ...(page === null ? {} : { preview: page }) });
+    // As the file tools take it, which begin in `files/`.
+    return answer({ path: name, cardId, ...told });
+  }
+
+  /** A task that somebody sent waits for the owner's yes, whatever the bot makes of it. */
+  async function takeTask(args: TakeArgs, ctx: ToolContext): Promise<ToolResult> {
+    const isHere = o
+      .store()
+      .readTx((r) => isAttached(r, ctx.threadId, args.blob) && !isReserved(r, args.blob, ctx));
+    if (!isHere) throw new XinuError('not_found', 'no such file in this chat', { field: 'blob' });
+    const taken = await taskIn(o.blobs(), args.blob, o.clock.now());
+    const { bot, space, threadId, runId } = ctx;
+    const proposalId = o.store().tx((t) => {
+      const draft = draftOfTaken(t, o, taken, { bot, space, threadId, runId, ...args });
+      return o.proposals().queue(t, draft);
+    });
+    return answer({ status: 'queued', proposalId, leftOut: taken.left });
+  }
+
+  /**
+   * The bots of another program, out of what the owner has pasted or attached last: a draft of each, with its own words. It
+   * makes none. Each is shown on a card and signed like any other draft. What they sent with the name of a model that never
+   * answered was for that one alone (R-736).
+   */
+  async function bringOver(ctx: ToolContext): Promise<ToolResult> {
+    const pieces = o.store().readTx((r) => {
+      const rows = r
+        .prepare(
+          `SELECT m.id, m.blocks FROM messages m JOIN devices d ON d.id = m.device_id AND d.is_owners = 1
+           WHERE m.thread_id = ? AND m.role = 'owner' AND m.id NOT IN (${HIDDEN}) ORDER BY m.n DESC LIMIT 20`,
+        )
+        .all([ctx.threadId]);
+      const open = openTo(
+        r,
+        workOf(r, ctx.runId),
+        rows.map((m) => String(m['id'])),
+      );
+      const own = rows.filter((m) => open.has(String(m['id'])));
+      const each = own.map((m) => piecesOf(JSON.parse(String(m['blocks'])) as MessageBlock[]));
+      return each.find((x) => x.length > 0) ?? [];
+    });
+    const texts: OldText[] = [];
+    for (const piece of pieces)
+      texts.push(
+        ...('text' in piece
+          ? oldTextsIn(piece.text)
+          : oldTextsIn(await textOf(o.blobs(), piece.blob, MAX_OLD_BYTES), piece.name)),
+      );
+    if (texts.length === 0)
+      throw new XinuError(
+        'not_found',
+        'the owner has pasted or attached no text of a bot here. Ask them for it: a text, or a .md, .txt or .json file',
+      );
+    if (texts.length > MOST_OLD)
+      throw new XinuError(
+        'invalid_argument',
+        `these are ${texts.length} bots, and ${MOST_OLD} at most are taken over at once. A whole installation is brought in as a folder, on the page Import`,
+      );
+    const labels = labelsOfText({ outside: true, space: ctx.space });
+    const clean = (words: string): string =>
+      o.redactor().redact(words, 'store', { thread: ctx.threadId }).text;
+    const taken = new Set(o.store().readTx((r) => o.roster.all(r).map((b) => b.slug)));
+    const bots: JsonObject[] = [];
+    for (const text of texts) {
+      const { slug: wished, recipe, notes } = carried(text, clean);
+      let slug = wished;
+      for (let n = 2; taken.has(slug); n++) slug = `${wished}-${n}`;
+      taken.add(slug);
+      const path = `${slug}${RECIPE_FORM}`;
+      const data = new TextEncoder().encode(recipeText(recipe));
+      await o.workspace().write(ctx.runId, data, { relPath: `files/${path}`, origin: 'agent', labels });
+      bots.push({ path, slug, name: recipe.profile.name, notes });
+    }
+    const note =
+      'Nothing is made yet. Show each file with send_card.file, as it is. Leave the words of its soul alone unless the owner wants them changed. Its list of tools is empty: name those that its job needs, after you have read the text.';
+    return answer({ bots, note }, { labels });
   }
 
   return {
     name: NAME,
     load: 'deferred',
     description:
-      'Make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
-    localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, change the picture of a bot, save a bot as a recipe file or one of its tasks as a task file, take in a task file that is in this chat, or take over an old bot (bring_over) from text or a file the owner put in this chat. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; BOT.yaml also says what a bot may do: its mode, its tools and whose notes it reads. When the owner wants that changed, in whatever words, propose exactly that line, and they sign it on one sheet. set_picture is in force at once when the owner wants another picture for you or a bot, in whatever words: do not ask again. An automation that is to change a picture names bot_admin.set_picture among its tools, and not all of bot_admin. While you do other work, do of these only what a message of the owner asks for.',
+    localSummary: 'Make a bot, read and propose edits, set its picture, import or export bots and tasks.',
     operations: {
-      create: { schema: CREATE, effect: 'external_effect', labels: NONE },
+      design: { schema: DESIGN, effect: 'internal_write', deletes: false, labels: NONE },
+      create: { schema: CREATE, effect: 'external_effect', deletes: false, labels: NONE },
       read: { schema: READ, effect: 'read', labels: 'per_result' },
-      propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
-      export: { schema: EXPORT, effect: 'internal_write', labels: NONE },
+      propose_edit: { schema: EDIT, effect: 'internal_write', deletes: false, labels: NONE },
+      set_picture: { schema: PICTURE, effect: 'internal_write', deletes: false, labels: NONE },
+      export: { schema: EXPORT, effect: 'internal_write', deletes: false, labels: NONE },
+      take_task: { schema: TAKE, effect: 'internal_write', deletes: false, labels: NONE },
+      bring_over: { schema: BRING, effect: 'internal_write', deletes: false, labels: 'per_result' },
     },
     async facts(op, given, ctx) {
       // Nothing else that it does leaves this Mac or needs a yes before it runs.
@@ -411,34 +647,55 @@ export function botAdmin(o: BotAdminParts): Tool {
         };
       const args = given as CreateArgs;
       const bot = await wanted(args, ctx);
+      for (const f of bot.files) requireNoValue(o.redactor(), f.path, f.text ?? '');
       o.store().readTx((r) => requireNew(r, o, bot));
       const shown = textOfNew(bot);
       // What is signed is what is kept, so nothing may be taken out of it later.
-      if (o.redactor().redact(shown, 'store').text !== shown)
+      if (o.redactor().redact(shown, 'store', { thread: ctx.threadId }).text !== shown)
         throw new XinuError('invalid_argument', 'the texts of a bot hold no secret');
       const payload = new TextEncoder().encode(shown);
       if (payload.byteLength > MAX_SHOWN_BYTES)
         throw new XinuError('invalid_argument', 'this bot is too large to show: import its recipe file');
       return {
         ...{ subject: null, risks: ['new_bot'], account: null, machine: 'host', payload },
-        target: { slug: args.slug, spaces: args.spaces },
+        target: { slug: args.slug, spaces: spacesOf(args, ctx) },
       };
     },
     run: (op, args, ctx) =>
       Promise.try(() => {
+        if (op === 'design') return design.run(args as DesignArgs, ctx);
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
-        return exported(args as { bot: string; includeNotes?: boolean }, ctx);
+        if (op === 'set_picture') return setPicture(args as Parameters<typeof setPicture>[0], ctx);
+        if (op === 'bring_over') return bringOver(ctx);
+        if (op === 'take_task') return takeTask(args as TakeArgs, ctx);
+        return exported(args as ExportArgs, ctx);
       }),
+    resume: (_op, _args, ctx, end) => Promise.try(() => design.resume(ctx, end)),
+    about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
     summary: (op) => SUMMARY[op] ?? 'Proposing a change',
   };
 }
 
+const UNCHANGED: Record<Unchanged, string> = {
+  nobody_said:
+    'The picture stays: this work has read no message of the owner. Go on, and do not ask them about it',
+  in_app:
+    'The picture stays: this came by the command line. Tell the owner in one line that they can change it in the app, on the page of the bot, or by asking there',
+};
 const SUMMARY: Partial<Record<string, string>> = {
-  ...{ create: 'Making a bot', read: 'Reading the texts of a bot', export: 'Saving a bot as a file' },
+  ...{
+    design: 'Working out a new bot with you',
+    create: 'Making a bot',
+    read: 'Reading the texts of a bot',
+    export: 'Saving it as a file',
+    take_task: 'Reading a task from a file',
+    set_picture: 'Changing the picture of a bot',
+    bring_over: 'Taking over the text of an old bot',
+  },
 };
 /**
  * Whether a file of a bot is read in this space. One that belongs to a space says so by its path or in its first lines;
@@ -476,12 +733,29 @@ function fieldOf(note: string, name: string): unknown {
 const isAttached = (r: Reader, threadId: string, sha: string): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM messages m, json_each(m.blocks) b
-       WHERE m.thread_id = ?1 AND json_extract(b.value, '$.blob') = ?2
+      `SELECT 1 FROM file_refs WHERE sha256 = ?2 AND thread_id = ?1
        UNION ALL
        SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND json_extract(body, '$.blob') = ?2 LIMIT 1`,
     )
     .get([threadId, sha]) !== undefined;
+
+/**
+ * Of a file on a card that a bot made in this chat: whether it, or what the bot had read by then, came from outside. Null
+ * for any other file.
+ */
+function writtenHere(r: Reader, threadId: string, sha: string): { isOutside: boolean } | null {
+  const row = r
+    .prepare(
+      `SELECT max(json_extract(labels, '$.untrusted')) AS outside FROM cards
+       WHERE thread_id = ?1 AND kind = 'file' AND created_by = 'bot' AND json_extract(body, '$.blob') = ?2
+         AND NOT EXISTS (SELECT 1 FROM file_refs WHERE sha256 = ?2 AND thread_id = ?1)`,
+    )
+    .get([threadId, sha]);
+  const outside = row?.['outside'];
+  return outside === null || outside === undefined ? null : { isOutside: outside !== 0 };
+}
+const spacesOf = (args: Pick<CreateArgs, 'spaces'>, ctx: Pick<ToolContext, 'space'>): string[] =>
+  args.spaces ?? [ctx.space];
 
 /** Whether the run of this action made the bot. A name is used once, so no other bot can be taken for it. */
 const wasMade = (r: Reader, { runId, target: { slug } }: Action): boolean =>

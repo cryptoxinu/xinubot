@@ -1,0 +1,39 @@
+# The journeys of the owner, one row for each flight, stay or rented car (R-054).
+when:
+  - trip
+  - trips
+  - booking
+  - itinerary
+  - reise
+  - reisen
+  - buchung
+about: >-
+  What the owner has booked for a journey, one row for each part of it. reference is the code of the booking and service the
+  number of the flight or train. start and end carry the time zone of their own place: leave one out rather than guess its
+  zone. hours are the opening hours of the desk of a rented car. trip is the same for all parts of one journey. A booking that
+  came by mail is read by code, so write only what the owner tells you.
+fields:
+  - { name: trip, type: text, also: [journey, reise] }
+  - { name: kind, type: select, options: [flight, hotel, car, other] }
+  - { name: provider, type: text, also: [company, airline, anbieter] }
+  - { name: reference, type: text, also: [booking code, confirmation number, buchungscode] }
+  - { name: service, type: text, also: [flight number, flugnummer] }
+  - { name: start, type: datetime }
+  - { name: end, type: datetime }
+  - { name: start_place, type: text, also: [from, place, von] }
+  - { name: end_place, type: text, also: [to, nach] }
+  - { name: hours, type: text }
+  - { name: status, type: select, options: [booked, changed, cancelled] }
+key: [provider, reference, service]
+protected: [reference]
+views:
+  - name: upcoming
+    columns: [trip, kind, provider, service, start, start_place, end, end_place, reference, status]
+    where: [{ field: status, op: ne, value: cancelled }, { field: end, op: gte, value: now }]
+    sort: [{ field: start, dir: asc }]
+  - name: past
+    columns: [trip, kind, provider, start, end, end_place]
+    where: [{ field: end, op: lt, value: now }]
+    sort: [{ field: end, dir: desc }]
+# The bot that ships for this fills it from booking mails, whoever has begun the tracker.
+writers: [primary, travel]

@@ -2,6 +2,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "events.json",
   "$defs": {
+    "CallNow": {
+      "description": "What has just been said in a call. It is sent to the apps alone and stored in no event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["callId", "before", "rev", "lines"],
+      "properties": {
+        "callId": { "$ref": "common.json#/$defs/ActionId" },
+        "before": {
+          "description": "All changes after this one, up to rev, are in lines. Who has had less reads `GET /calls/{id}/text`. 0: the text begins anew, and nothing of before holds.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "rev": { "type": "integer", "minimum": 0 },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/CallLine" },
+          "maxItems": 200
+        },
+        "over": { "description": "The call is over. When its text is not kept it is gone here now.", "type": "boolean" }
+      }
+    },
     "EventFields": {
       "type": "object",
       "additionalProperties": false,
@@ -40,7 +61,9 @@
       "properties": {
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "blockIndex": { "type": "integer", "minimum": 0 },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "restart": { "type": "boolean" },
+        "cleanFrom": { "type": "integer", "minimum": 0 }
       }
     },
     "MessageBlockDone": {
@@ -61,7 +84,27 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "state": { "$ref": "entities.json#/$defs/RunState" },
         "reason": { "type": "string" },
-        "needs": { "$ref": "entities.json#/$defs/Needs" }
+        "needs": { "$ref": "entities.json#/$defs/Needs" },
+        "until": {
+          "description": "When it goes on by itself, of a wait that a time ends so.",
+          "$ref": "common.json#/$defs/Millis"
+        }
+      }
+    },
+    "RunLeg": {
+      "description": "One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "leg", "line", "task", "spentMicro", "limitMicro", "startedAt"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "leg": { "type": "integer", "minimum": 1 },
+        "line": { "type": "string", "maxLength": 400 },
+        "task": { "type": "string", "maxLength": 60 },
+        "spentMicro": { "type": "integer", "minimum": 0 },
+        "limitMicro": { "type": "integer", "minimum": 0 },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "deadlineAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "StepProgress": {
@@ -113,7 +156,20 @@
         "actionId": { "$ref": "common.json#/$defs/ActionId" },
         "state": { "$ref": "entities.json#/$defs/ActionState" },
         "receipt": { "$ref": "entities.json#/$defs/Receipt" },
-        "receiptLevel": { "$ref": "entities.json#/$defs/ReceiptLevel" }
+        "receiptLevel": { "$ref": "entities.json#/$defs/ReceiptLevel" },
+        "ordered": {
+          "description": "Only once it has gone out, and only where the owner's own words were the yes for it and no card.",
+          "$ref": "#/$defs/OrderedBy"
+        }
+      }
+    },
+    "OrderedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "text"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "text": { "type": "string", "maxLength": 200 }
       }
     },
     "ApprovalRequested": {
@@ -211,6 +267,7 @@
       "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" } }
     },
     "PurgeApplied": {
+      "description": "refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them.",
       "type": "object",
       "additionalProperties": false,
       "required": ["n", "tombstoneId", "refs", "seqs"],
@@ -219,7 +276,33 @@
         "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
         "refs": { "type": "array", "items": { "type": "string" } },
         "seqs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "reworded": { "type": "array", "items": { "type": "string" } },
         "proof": { "$ref": "signing.json#/$defs/Proof" }
+      }
+    },
+    "MemoryKept": {
+      "description": "What was kept from a message of the owner: ids only. With undone, it is gone again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "refs"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "undone": { "type": "boolean" }
+      }
+    },
+    "TaskSaved": {
+      "description": "A task of a bot was learnt, changed, picked up, taken back or removed: ids only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "task", "version", "change"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "task": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "string", "maxLength": 64 },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "change": { "type": "string", "enum": ["learnt", "changed", "picked_up", "undone", "removed"] }
       }
     },
     "LeaseChanged": {
@@ -227,6 +310,51 @@
       "additionalProperties": false,
       "required": ["lease"],
       "properties": { "lease": { "$ref": "entities.json#/$defs/LeaseRecord" } }
+    },
+    "FeaturesChanged": {
+      "description": "A part on trial was switched. bot: absent when it holds for all.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "on"],
+      "properties": {
+        "id": { "type": "string" },
+        "on": { "type": "boolean" },
+        "bot": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
+    "UpdateState": {
+      "description": "Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "at"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "tonight",
+            "checking",
+            "verified",
+            "installing",
+            "trial",
+            "good",
+            "went_back",
+            "waits_for_owner",
+            "refused",
+            "rescue"
+          ]
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "version": { "type": "string" },
+        "reason": { "type": "string" },
+        "from": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "NumbersChanged": {
+      "description": "What the owner allows of their own numbers changed, or days came or went. It holds no number: an app drops those that it shows and asks again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": { "state": { "$ref": "common.json#/$defs/HealthState" } }
     },
     "HealthChanged": {
       "type": "object",
@@ -238,6 +366,24 @@
         "detail": { "type": "string" }
       }
     },
+    "LinkChanged": {
+      "description": "The choice, a relay or its state changed; the bytes alone do not make one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["link"],
+      "properties": { "link": { "$ref": "common.json#/$defs/LinkView" } }
+    },
+    "InstallationChanged": {
+      "description": "Something of a hosted installation is another: ask for it anew.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notice", "push"],
+      "properties": {
+        "notice": { "$ref": "common.json#/$defs/NoticeState" },
+        "level": { "$ref": "helper.json#/$defs/HostLevel" },
+        "push": { "type": "string", "enum": ["on", "off"] }
+      }
+    },
     "DeviceChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -246,9 +392,21 @@
         "device": { "$ref": "entities.json#/$defs/DeviceRecord" },
         "change": {
           "type": "string",
-          "enum": ["paired", "revoked", "renamed", "approval_key_replaced", "approval_key_dropped"]
+          "enum": [
+            "paired",
+            "revoked",
+            "renamed",
+            "approval_key_replaced",
+            "approval_key_dropped",
+            "vouched"
+          ],
+          "description": "`vouched`: the owner has said that the device is theirs. From now on what it signs counts."
         },
-        "proof": { "$ref": "signing.json#/$defs/Proof" }
+        "proof": { "$ref": "signing.json#/$defs/Proof" },
+        "entry": {
+          "description": "The line of the ledger that the proof is over, whole: a revoked device or an ended key. A client keeps it.",
+          "$ref": "signing.json#/$defs/ClientEntry"
+        }
       }
     },
     "DeviceEnrolled": {
@@ -283,6 +441,68 @@
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
       }
     },
+    "SystemChanged": {
+      "description": "A system that a bot has built (L41) has another version, state or health.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "version", "digest", "state", "health"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "state": { "type": "string", "enum": ["on", "paused", "held", "stopped", "removed"] },
+        "health": { "type": "string", "enum": ["ok", "late", "failing", "held", "paused", "stopped"] }
+      }
+    },
+    "FileJobChanged": {
+      "description": "A job on files of the owner (L50) has another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "state"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "review",
+            "stopping",
+            "done",
+            "declined",
+            "failed",
+            "cancelled",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "DocumentChanged": {
+      "description": "A document that a bot composes (L51) has a new version or another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "state"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 0 },
+        "state": { "type": "string", "enum": ["draft", "finished", "delivered"] }
+      }
+    },
+    "FindChanged": {
+      "description": "Something the bot noticed changed. Ids and codes, and no text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "space", "state"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/NoticedId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "state": {
+          "type": "string",
+          "enum": ["found", "told", "yes", "closed", "ended", "not_right", "dismissed"]
+        }
+      }
+    },
     "RecordChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -292,6 +512,73 @@
         "collection": { "$ref": "common.json#/$defs/Slug" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
         "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultSaved": {
+      "description": "An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip", "version", "how"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending", "offered"] },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "blockIndex": { "type": "integer", "minimum": 0 },
+        "range": { "$ref": "entities.json#/$defs/TextRange" }
+      }
+    },
+    "VaultChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip", "version"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VaultOpeners": {
+      "description": "Who opens the vault, or asks to, is no longer as it was, so each device reads its list again. asked: a device wants to be let in. let_in: a device or the recovery key was. left: one that opened it does so no more. new_key: the owner's key was set up or changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["change"],
+      "properties": {
+        "change": { "type": "string", "enum": ["asked", "let_in", "left", "new_key"] }
+      }
+    },
+    "VaultRemoved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "why"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "why": { "type": "string", "enum": ["put_back", "forgotten"] }
+      }
+    },
+    "ViewChanged": {
+      "description": "Ids only: an open app reads the new revision and moves the blocks that are named here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev", "blocks"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "blocks": { "type": "array", "items": { "$ref": "views.json#/$defs/BlockId" } },
+        "data": {
+          "description": "Only the rows of a source are newer. It is the same version of the view, and nobody has changed it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "ViewKept": {
+      "description": "A view is kept, has another name or place, or is brought back. Without `view` it is kept no more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "view": { "$ref": "entities.json#/$defs/KeptView" }
       }
     },
     "PausedOrResumed": {
@@ -306,11 +593,196 @@
         }
       }
     },
+    "HostRestarting": {
+      "description": "Everything has stopped, and the Mac may be restarted by its administrator (L85b, rule 13).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedBackAt"],
+      "properties": { "expectedBackAt": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "HostLowPower": {
+      "description": "The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). source is missing for the battery inside.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["percent"],
+      "properties": {
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "source": { "type": "string", "enum": ["ups"] }
+      }
+    },
+    "HostReturned": {
+      "description": "The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "until", "isPlanned"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "isPlanned": { "type": "boolean" }
+      }
+    },
     "Withheld": {
       "description": "What a device gets in place of an event of a thread that is private to another device (R-127).",
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "MandateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandateId", "bot", "space", "revision", "state", "notAfter"],
+      "properties": {
+        "mandateId": { "$ref": "common.json#/$defs/MandateId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "entities.json#/$defs/MandateState" },
+        "notAfter": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseNow": {
+      "description": "What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "line", "on"],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HousePartNow" }, "maxItems": 2000 },
+        "line": { "type": "string", "maxLength": 300 },
+        "on": { "type": "integer", "minimum": 0 },
+        "again": { "type": "boolean" }
+      }
+    },
+    "HouseFrame": {
+      "description": "One piece of a look at a camera, sent live to the device that looks and to no other. look: its id. n: rises by one with each piece of this look. picture: a JPEG in base64. sound: in base64, 16 bits a sample, little-endian, one channel, 16,000 samples a second. over: it has ended, and nothing of this look follows. time: its end time has come. unseen: the device did not say in time that the view is still open. closed: the device closed it or opened another in the same view. device: the app is no longer in front. changed: the camera or a switch of it is another now. camera: it did not answer, or stopped. away: the server is not at home, or what speaks with the camera has ended.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["look", "n"],
+      "properties": {
+        "look": { "type": "string", "maxLength": 64 },
+        "n": { "type": "integer", "minimum": 1 },
+        "picture": { "type": "string", "maxLength": 1400000 },
+        "sound": { "type": "string", "maxLength": 100000 },
+        "over": {
+          "type": "string",
+          "enum": ["time", "unseen", "closed", "device", "changed", "camera", "away"]
+        }
+      },
+      "x-exactlyOne": ["picture", "sound", "over"]
+    },
+    "PlaceAsked": {
+      "description": "A question of the owner needs to know where they are now. Sent live to the phone that the owner's message of this run was written on, and to no other device. It rounds as purpose says before it answers with POST /place/answers, once, and gives no answer while it is locked or the app is not in front. revision: of the permission that is asked under. until: from then on, by the clock of the frame's at, the daemon has gone on without it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "runId", "purpose", "revision", "until"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "purpose": { "$ref": "common.json#/$defs/PlacePurpose" },
+        "revision": { "type": "integer", "minimum": 0 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MacFileRequest": {
+      "description": "A live question for one Mac. The signed selection identifies the folder bookmarks there. Only a reference from a search can be checked or sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "selection", "space", "what"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "selection": { "type": "string", "maxLength": 64 },
+        "space": { "type": "string", "maxLength": 32 },
+        "what": { "type": "string", "enum": ["find", "check", "send"] },
+        "words": { "type": "array", "items": { "type": "string", "maxLength": 256 }, "maxItems": 12 },
+        "ref": { "type": "string", "maxLength": 80 }
+      }
+    },
+    "NotesAsked": {
+      "description": "A bot looks into Apple's Notes. Sent live to the one Mac that the owner has signed for, which answers with POST /notes/answers. look: the accounts and folders there; find: notes by text, folder and date of change; get: one note. accounts and folders are the ids that the owner allows; without folders all of these accounts but \"Recently Deleted\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "what"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "what": { "type": "string", "enum": ["look", "find", "get"] },
+        "accounts": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 20 },
+        "folders": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 50 },
+        "text": { "type": "string", "maxLength": 200 },
+        "within": {
+          "description": "The id or the name of one folder.",
+          "type": "string",
+          "maxLength": 512
+        },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "id": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "MeetingAsked": {
+      "description": "The owner has asked a bot to take notes of a meeting, or to stop. Sent live to one Mac, which begins or ends and answers with POST /meetings/answers. threadId: the talk that the notes belong to. meetingId: with a stop the one that is to end, and no other. Without it the one that goes on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId", "what"],
+      "properties": {
+        "askId": { "type": "string", "maxLength": 64 },
+        "what": { "type": "string", "enum": ["start", "stop"] },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "meetingId": { "$ref": "common.json#/$defs/MeetingId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "sound": { "$ref": "entities.json#/$defs/MeetingSound" }
+      }
+    },
+    "MeetingChanged": {
+      "description": "A meeting has begun or ended, or its notes are written.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["meetingId", "state"],
+      "properties": {
+        "meetingId": { "$ref": "common.json#/$defs/MeetingId" },
+        "state": { "$ref": "entities.json#/$defs/MeetingState" }
+      }
+    },
+    "HousePartNow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reach", "since", "state"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "reach": { "$ref": "entities.json#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseState" }, "maxItems": 13 },
+        "asked": { "$ref": "entities.json#/$defs/HouseSetting" }
+      }
+    },
+    "ComputerChanged": {
+      "description": "No address and no title: an app that wants more reads GET /computers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "state", "holder", "gen"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ComputerId" },
+        "state": { "$ref": "entities.json#/$defs/ComputerState" },
+        "holder": { "$ref": "entities.json#/$defs/ComputerHolder" },
+        "gen": { "type": "integer", "minimum": 0 },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "HouseChanged": {
+      "description": "Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
+        "groups": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/HouseGroupId" },
+          "maxItems": 500
+        },
+        "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
+        "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
+      }
     }
   },
   "events": {
@@ -320,6 +792,7 @@
     "message.delta": { "payload": { "$ref": "#/$defs/MessageDelta" }, "live": true },
     "message.block": { "payload": { "$ref": "#/$defs/MessageBlockDone" } },
     "run.state": { "payload": { "$ref": "#/$defs/RunStateChanged" } },
+    "run.leg": { "payload": { "$ref": "#/$defs/RunLeg" } },
     "step.progress": { "payload": { "$ref": "#/$defs/StepProgress" } },
     "card.created": { "payload": { "$ref": "#/$defs/CardChanged" } },
     "card.updated": { "payload": { "$ref": "#/$defs/CardChanged" } },
@@ -329,6 +802,7 @@
     "approval.requested": { "payload": { "$ref": "#/$defs/ApprovalRequested" } },
     "approval.resolved": { "payload": { "$ref": "#/$defs/ApprovalResolved" } },
     "grant.changed": { "payload": { "$ref": "#/$defs/GrantChanged" } },
+    "mandate.changed": { "payload": { "$ref": "#/$defs/MandateChanged" } },
     "task.changed": { "payload": { "$ref": "#/$defs/TaskChanged" } },
     "usage.recorded": { "payload": { "$ref": "#/$defs/UsageRecorded" } },
     "budget.warning": { "payload": { "$ref": "#/$defs/BudgetNotice" } },
@@ -339,16 +813,47 @@
     "home.changed": { "payload": { "$ref": "#/$defs/HomeChanged" } },
     "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
+    "memory.kept": { "payload": { "$ref": "#/$defs/MemoryKept" } },
+    "task.saved": { "payload": { "$ref": "#/$defs/TaskSaved" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
+    "numbers.changed": { "payload": { "$ref": "#/$defs/NumbersChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
+    "link.changed": { "payload": { "$ref": "#/$defs/LinkChanged" } },
+    "installation.changed": { "payload": { "$ref": "#/$defs/InstallationChanged" } },
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "system.changed": { "payload": { "$ref": "#/$defs/SystemChanged" } },
+    "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
+    "document.changed": { "payload": { "$ref": "#/$defs/DocumentChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
+    "find.changed": { "payload": { "$ref": "#/$defs/FindChanged" } },
+    "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
+    "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
-    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } }
+    "host.restarting": { "payload": { "$ref": "#/$defs/HostRestarting" } },
+    "host.low_power": { "payload": { "$ref": "#/$defs/HostLowPower" } },
+    "host.returned": { "payload": { "$ref": "#/$defs/HostReturned" } },
+    "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
+    "features.changed": { "payload": { "$ref": "#/$defs/FeaturesChanged" } },
+    "export.state": { "payload": { "$ref": "common.json#/$defs/ExportState" } },
+    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
+    "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
+    "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
+    "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "call.now": { "payload": { "$ref": "#/$defs/CallNow" }, "live": true },
+    "house.frame": { "payload": { "$ref": "#/$defs/HouseFrame" }, "live": true },
+    "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
+    "notes.asked": { "payload": { "$ref": "#/$defs/NotesAsked" }, "live": true },
+    "meeting.asked": { "payload": { "$ref": "#/$defs/MeetingAsked" }, "live": true },
+    "meeting.changed": { "payload": { "$ref": "#/$defs/MeetingChanged" } },
+    "files.request": { "payload": { "$ref": "#/$defs/MacFileRequest" }, "live": true },
+    "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
+    "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
+    "vault.openers": { "payload": { "$ref": "#/$defs/VaultOpeners" } },
+    "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }
   }
 }

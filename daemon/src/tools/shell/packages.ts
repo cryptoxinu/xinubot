@@ -5,6 +5,8 @@ export interface PackageRef {
   name: string;
   /** Null when the command leaves open which one comes. */
   version: string | null;
+  /** What it says instead of a version, such as `^2` or `latest`. */
+  wants?: string;
   /** The registry or address it comes from. */
   source: string;
 }
@@ -180,12 +182,15 @@ function named(manager: string, m: Manager, args: readonly Word[]): PackageRef[]
   const packages = m.verbs[0] === '' ? found.slice(0, 1) : found;
   const lists = args.filter((_, at) => LISTS.includes(args[at - 1]?.text ?? ''));
   const all = packages.map((w) => one(manager, m, w, source, version));
-  for (const w of lists)
-    all.push({ manager, name: `everything in ${w.text || 'a file'}`, version: null, source });
+  for (const w of lists) all.push({ manager, name: `${ALL_OF}${w.text || 'a file'}`, version: null, source });
   if (all.length === 0)
-    all.push({ manager, name: `everything in ${m.list ?? 'its list'}`, version: null, source });
+    all.push({ manager, name: `${ALL_OF}${m.list ?? 'its list'}`, version: null, source });
   return all;
 }
+const ALL_OF = 'everything in ';
+/** The file that lists the packages, when this stands for all of them. */
+export const listOf = ({ name }: PackageRef): string | null =>
+  name.startsWith(ALL_OF) ? name.slice(ALL_OF.length) : null;
 
 function one(manager: string, m: Manager, w: Word, source: string, version: string | undefined): PackageRef {
   if (!w.sure) return { manager, name: w.text || 'a name that is not written out', version: null, source };
@@ -195,10 +200,12 @@ function one(manager: string, m: Manager, w: Word, source: string, version: stri
   const at = m.pin === null ? -1 : w.text.indexOf(m.pin, 1);
   const name = at < 0 ? w.text : w.text.slice(0, at);
   const given = version ?? (at < 0 || m.pin === null ? undefined : w.text.slice(at + m.pin.length));
+  const isFixed = given !== undefined && given !== DEFAULT && FIXED.test(given);
   return {
-    manager,
-    name,
-    version: given !== undefined && given !== DEFAULT && FIXED.test(given) ? given : null,
-    source,
+    ...{ manager, name, version: isFixed ? given : null, source },
+    ...(given === undefined || given === DEFAULT || isFixed ? {} : { wants: given }),
   };
 }
+
+/** The source that a manager asks when nobody names another one. */
+export const usualSource = (manager: string): string | undefined => MANAGERS[manager]?.[0]?.source;

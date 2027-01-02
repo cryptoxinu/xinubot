@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- A bot leans in from the corner: the egg in tomato on the canvas, with the two eyes of every bot. -->
+  <rect width="1024" height="1024" fill="#fff"/>
+  <g transform="translate(360 690) rotate(20) scale(11.6) translate(-50 -54)">
+    <path fill="#F23A3A" d="M50 5C73 5 89 33 89 58C89 80 72 95 50 95C28 95 11 80 11 58C11 33 27 5 50 5Z"/>
+    <g fill="#fff" transform="translate(54 49) scale(1.5)">
+      <rect x="-14" y="-10.5" width="9" height="21" rx="4.5" transform="rotate(-6 -9.5 0)"/>
+      <rect x="5" y="-10.5" width="9" height="21" rx="4.5" transform="rotate(-6 9.5 0)"/>
+    </g>
+  </g>
+</svg>

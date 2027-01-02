@@ -1,0 +1,29 @@
+// Who signs this build and what its parts are called. The repository holds placeholders. A builder puts the real values
+// into Identity.local.xcconfig beside this file, which git ignores: the team, the prefix, the names of the
+// provisioning profiles, and in XINU_DEVICES the phones that `pnpm ios:device-build --install` puts the build on.
+XINU_TEAM =
+XINU_PREFIX = dev.example.xinubot
+XINU_PHONE_PROFILE =
+XINU_NOTICES_PROFILE =
+// With these two the app also has its page in the share menu and its widgets (`surfaces.yml`). They need the app group below
+// at Apple.
+XINU_SHARE_PROFILE =
+XINU_WIDGETS_PROFILE =
+// With this one it also has its app for the Apple Watch (`watch.yml`).
+XINU_WATCH_PROFILE =
+// For trial E12 alone: with this one `pnpm ios:device-build` makes the build that the app Passwords can send logins to.
+XINU_CREDENTIALS_PROFILE =
+// Only for the trial in which the iPhone takes in a new device (`pairing.yml`).
+XINU_PAIRING_PROFILE =
+#include? "Identity.local.xcconfig"
+
+XINU_PHONE_ID = $(XINU_PREFIX).phone
+XINU_NOTICES_ID = $(XINU_PREFIX).phone.notices
+XINU_SHARE_ID = $(XINU_PREFIX).phone.share
+XINU_WIDGETS_ID = $(XINU_PREFIX).phone.widgets
+XINU_WATCH_ID = $(XINU_PREFIX).phone.watchkitapp
+XINU_CREDENTIALS_ID = $(XINU_PREFIX).phone.credentials
+XINU_PAIRING_ID = $(XINU_PREFIX).phone.pairing
+XINU_APP_GROUP = group.$(XINU_PREFIX)
+// The app and its notification extension find the pairing and the key of the pushes here.
+XINU_SHARED_GROUP = $(XINU_TEAM).$(XINU_PREFIX).shared

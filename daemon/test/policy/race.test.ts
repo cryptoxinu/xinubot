@@ -134,7 +134,8 @@ test('race.binding', async (t) => {
 });
 
 test('race.key_retired', async (t) => {
-  const change = ({ p, devices }: Ready): void => devices.dropApproval(p.phone.deviceId, p.phone.keyId);
+  const change = ({ p, devices }: Ready): void =>
+    devices.dropApproval(p.phone.deviceId, p.phone.keyId, p.phone.deviceId);
   await t.test('of a grant', async (t) => {
     await bothOrders(t, { by: 'grant', change, refusedWith: 'needs_approval', then: nextAsks });
   });

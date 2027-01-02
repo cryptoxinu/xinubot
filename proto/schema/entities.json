@@ -2,15 +2,310 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "entities.json",
   "$defs": {
+    "CallLine": {
+      "description": "One line of a call. The same n is the same line, and the higher rev is the newer one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "rev", "who", "text", "state", "at"],
+      "properties": {
+        "n": { "description": "Its place in the call. It never changes.", "type": "integer", "minimum": 0 },
+        "rev": { "description": "Rises with each change of any line of this call.", "type": "integer", "minimum": 0 },
+        "who": {
+          "description": "note: code says what happens on the line.",
+          "type": "string",
+          "enum": ["bot", "them", "owner", "note"]
+        },
+        "text": { "type": "string", "maxLength": 4000 },
+        "state": {
+          "description": "hearing: it can still change. cut: it broke off, and this is as much as is known. Of the bot: it was interrupted, and they heard no more.",
+          "type": "string",
+          "enum": ["hearing", "said", "cut"]
+        },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "KeptView": {
+      "description": "A view that the owner keeps under its bot (R-417). name: what the owner calls it. removedAt: it is hidden, and can be brought back until 30 days have gone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "bot",
+        "space",
+        "threadId",
+        "cardId",
+        "name",
+        "title",
+        "rev",
+        "keptAt",
+        "changedAt",
+        "places"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ViewId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "name": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 80 },
+        "rev": { "type": "integer", "minimum": 1 },
+        "keptAt": { "$ref": "common.json#/$defs/Millis" },
+        "changedAt": { "$ref": "common.json#/$defs/Millis" },
+        "places": { "$ref": "#/$defs/ViewPlaces" },
+        "removedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ViewPlaces": {
+      "description": "pin: at the top of the talk with its bot. home: a tile on Home. widget: outside the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pin", "home", "widget"],
+      "properties": {
+        "pin": { "type": "boolean" },
+        "home": { "type": "boolean" },
+        "widget": { "type": "boolean" }
+      }
+    },
     "TextRange": {
-      "description": "Offsets count UTF-16 units; end is exclusive.",
+      "description": "Offsets count UTF-16 units; end is exclusive. `vault` lies over the stand-in of a value that is in the vault, and names its item; `kept_plain` over a value the owner put back. Only the daemon sets these two.",
       "type": "object",
       "additionalProperties": false,
       "required": ["start", "end", "kind"],
       "properties": {
         "start": { "type": "integer", "minimum": 0 },
         "end": { "type": "integer", "minimum": 0 },
-        "kind": { "type": "string", "enum": ["pasted", "quoted"] }
+        "kind": { "type": "string", "enum": ["pasted", "quoted", "vault", "kept_plain"] },
+        "item": { "$ref": "common.json#/$defs/ItemId" }
+      }
+    },
+    "VaultKind": {
+      "type": "string",
+      "enum": [
+        "login",
+        "card",
+        "identity",
+        "bank",
+        "wifi",
+        "code",
+        "licence",
+        "key",
+        "recovery",
+        "note",
+        "address",
+        "membership"
+      ]
+    },
+    "VaultHint": {
+      "description": "What a list, a chip and a model may see of an item beside its title: plain fields, and of a long secret its last four characters.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "user": { "type": "string", "maxLength": 320 },
+        "brand": { "type": "string", "maxLength": 64 },
+        "ending": { "type": "string", "maxLength": 4 },
+        "doubtful": {
+          "type": "boolean",
+          "description": "The password stood in words without quotes, so it may end sooner, or behind the words that were taken. A field `longer` holds the longer reading when there are two."
+        },
+        "edge": {
+          "type": "string",
+          "enum": ["sign", "words"],
+          "description": "There are two readings of the value, and by what the longer one is more: signs at its end, or words or signs around it."
+        },
+        "reads": {
+          "type": "string",
+          "enum": ["shorter", "longer"],
+          "description": "Which of the two the owner said is right. Then nothing is in doubt any more, and the other one is not tried."
+        }
+      }
+    },
+    "VaultChip": {
+      "description": "What stands in a message or on a card in the place of a value. Never the value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "kind", "title", "hint"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "kind": { "$ref": "#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "hint": { "$ref": "#/$defs/VaultHint" }
+      }
+    },
+    "VaultChoice": { "type": "string", "enum": ["always", "ask", "never"] },
+    "VaultUseEnd": {
+      "description": "`not_paid`: a purchase that was asked about and not made. `not_known`: it went out, and nobody has seen whether it worked.",
+      "type": "string",
+      "enum": ["done", "pending", "not_paid", "failed", "not_known"]
+    },
+    "VaultUse": {
+      "description": "One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "bot", "place", "end"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "bot": { "type": "string", "maxLength": 64 },
+        "place": { "type": "string", "maxLength": 2048 },
+        "end": { "$ref": "#/$defs/VaultUseEnd" },
+        "amount": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "maxLength": 3 }
+      }
+    },
+    "VaultFieldShown": {
+      "description": "A field of an item. `value` stands only in a plain one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "secret"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "secret": { "type": "boolean" },
+        "value": { "type": "string" }
+      }
+    },
+    "VaultSignedScope": {
+      "description": "The places and bots of a choice that the owner signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["places", "everyBot", "bots"],
+      "properties": {
+        "places": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 } }
+      }
+    },
+    "VaultItem": {
+      "description": "An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on \"Always\", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for \"Always\" covered.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "space",
+        "kind",
+        "title",
+        "hint",
+        "fields",
+        "places",
+        "everyBot",
+        "bots",
+        "version",
+        "choice",
+        "count",
+        "isProvisional",
+        "uses",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ItemId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "kind": { "$ref": "#/$defs/VaultKind" },
+        "title": { "type": "string", "maxLength": 200 },
+        "person": { "type": "string", "maxLength": 200 },
+        "hint": { "$ref": "#/$defs/VaultHint" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultFieldShown" } },
+        "places": { "type": "array", "items": { "$ref": "signing.json#/$defs/VaultPlace" } },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 } },
+        "version": { "type": "integer", "minimum": 1 },
+        "choice": { "$ref": "#/$defs/VaultChoice" },
+        "limit": { "$ref": "signing.json#/$defs/CardLimit" },
+        "count": { "type": "integer", "minimum": 0 },
+        "closing": { "type": "boolean" },
+        "lastSigned": { "$ref": "#/$defs/VaultSignedScope" },
+        "isProvisional": { "type": "boolean" },
+        "uses": { "type": "integer", "minimum": 0 },
+        "lastUse": { "$ref": "#/$defs/VaultUse" },
+        "createdAt": { "$ref": "common.json#/$defs/Millis" },
+        "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "MeetingSound": {
+      "description": "What a Mac listens to for the notes of a meeting. both: the microphone, and what the Mac itself plays, such as the others in a call.",
+      "type": "string",
+      "enum": ["microphone", "both"]
+    },
+    "MeetingState": {
+      "description": "taking: a Mac listens. ended: nothing is added any more. written: a bot has written the notes.",
+      "type": "string",
+      "enum": ["taking", "ended", "written"]
+    },
+    "MeetingPoint": {
+      "description": "lines: the numbers of the lines of the transcript in which it was said.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lines"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 2000 },
+        "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 20 }
+      }
+    },
+    "MeetingTask": {
+      "description": "who and due as they were said, and left out where nobody said it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "lines"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 2000 },
+        "who": { "type": "string", "maxLength": 200 },
+        "due": { "type": "string", "maxLength": 200 },
+        "lines": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 20 }
+      }
+    },
+    "MeetingNotes": {
+      "description": "What a bot made of the transcript. Code has checked that each line that it names is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "summary", "decisions", "tasks", "questions"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "summary": { "type": "string", "maxLength": 8000 },
+        "decisions": { "type": "array", "items": { "$ref": "#/$defs/MeetingPoint" }, "maxItems": 100 },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/MeetingTask" }, "maxItems": 100 },
+        "questions": { "type": "array", "items": { "$ref": "#/$defs/MeetingPoint" }, "maxItems": 100 }
+      }
+    },
+    "MeetingLine": {
+      "description": "at: milliseconds since the meeting began. who: room is what the microphone heard, mac what the Mac played.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "at", "who", "text"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "at": { "type": "integer", "minimum": 0 },
+        "who": { "type": "string", "enum": ["room", "mac"] },
+        "text": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "MeetingRecord": {
+      "description": "deviceId: the Mac that listens or listened. lines: how many there are.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "threadId",
+        "deviceId",
+        "bot",
+        "space",
+        "title",
+        "state",
+        "sound",
+        "startedAt",
+        "lines"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/MeetingId" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 200 },
+        "state": { "$ref": "#/$defs/MeetingState" },
+        "sound": { "$ref": "#/$defs/MeetingSound" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "endedAt": { "$ref": "common.json#/$defs/Millis" },
+        "lines": { "type": "integer", "minimum": 0 },
+        "notes": { "$ref": "#/$defs/MeetingNotes" }
       }
     },
     "TextBlock": {
@@ -22,7 +317,27 @@
         "type": { "const": "text" },
         "text": { "type": "string", "maxLength": 100000 },
         "inputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted"] },
-        "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 }
+        "heard": {
+          "description": "How words that went as they were heard came to this device, without the owner having read them first. button: they held or tapped the button and spoke. worn: in a live talk, by a microphone that they wear. open: in a live talk, by one that hears the room. name: right after the name of a bot, to a Mac that listens for it. With open and name nobody can say who spoke (R-679).",
+          "type": "string",
+          "enum": ["button", "worn", "open", "name"]
+        },
+        "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 },
+        "checkpoint": {
+          "description": "What long work wrote down for itself between two of its legs (L87). Code alone sets it, and a client shows the row of the work in its place.",
+          "type": "boolean"
+        }
+      }
+    },
+    "PicturePoint": {
+      "description": "Where the owner points in this picture, from its top left corner, each number a part of the whole from 0 to 1. computer: the picture shows the screen of this computer as it was when they pointed (R-681).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "computer": { "$ref": "common.json#/$defs/ComputerId" }
       }
     },
     "AttachmentBlock": {
@@ -35,7 +350,12 @@
         "name": { "type": "string", "maxLength": 255 },
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
-        "inputKind": { "const": "attached" }
+        "inputKind": { "const": "attached" },
+        "point": { "$ref": "#/$defs/PicturePoint" },
+        "lost": {
+          "type": "boolean",
+          "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)."
+        }
       }
     },
     "CardBlock": {
@@ -44,11 +364,92 @@
       "required": ["type", "cardId"],
       "properties": { "type": { "const": "card" }, "cardId": { "$ref": "common.json#/$defs/CardId" } }
     },
+    "ReceiptLine": {
+      "description": "One thing that is still open after a teaching, with one button. say: what the button puts into the composer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "action"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 300 },
+        "action": { "type": "string", "enum": ["say", "open_list", "open_vault"] },
+        "say": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "ReceiptBlock": {
+      "description": "Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers \"Use this one\". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "change", "lines"],
+      "properties": {
+        "type": { "const": "receipt" },
+        "change": {
+          "type": "string",
+          "enum": [
+            "learnt",
+            "changed",
+            "picked_up",
+            "undone",
+            "removed",
+            "rule",
+            "replaced",
+            "offered",
+            "kept_own"
+          ]
+        },
+        "version": { "type": "string", "maxLength": 64 },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "task": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 100 },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/ReceiptLine" }, "maxItems": 3 }
+      }
+    },
+    "ViewActionBlock": {
+      "description": "A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "view", "rev", "action", "label", "ask", "values", "device"],
+      "properties": {
+        "type": { "const": "view_action" },
+        "view": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "action": { "$ref": "views.json#/$defs/ViewActionId" },
+        "label": { "type": "string", "maxLength": 40 },
+        "ask": {
+          "description": "What the action asks, as the view says it.",
+          "type": "string",
+          "maxLength": 400
+        },
+        "row": {
+          "description": "The row whose action was tapped, by its id.",
+          "$ref": "views.json#/$defs/RowId"
+        },
+        "rowTitle": {
+          "description": "What that row is called in the stored view.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "about": {
+          "description": "The title and the lead of the view in words, as they stood.",
+          "type": "string",
+          "maxLength": 600
+        },
+        "values": {
+          "description": "What stands in the controls of the view, by their ids.",
+          "x-maxSize": 65536,
+          "x-json": true
+        },
+        "device": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
     "MessageBlock": {
       "oneOf": [
         { "$ref": "#/$defs/TextBlock" },
         { "$ref": "#/$defs/AttachmentBlock" },
-        { "$ref": "#/$defs/CardBlock" }
+        { "$ref": "#/$defs/CardBlock" },
+        { "$ref": "#/$defs/ReceiptBlock" },
+        { "$ref": "#/$defs/ViewActionBlock" }
       ]
     },
     "RunState": {
@@ -99,6 +500,7 @@
     },
     "HandoffState": { "type": "string", "enum": ["open", "reported", "seen", "not_sent", "unknown"] },
     "GrantState": { "type": "string", "enum": ["in_force", "suspended", "revoked"] },
+    "MandateState": { "type": "string", "enum": ["in_force", "stopped", "ended", "suspended"] },
     "TaskState": { "type": "string", "enum": ["open", "claimed", "done", "cancelled"] },
     "ProposalKind": {
       "type": "string",
@@ -141,8 +543,21 @@
         "reply_window",
         "out_of_scope",
         "no_right",
-        "copy_only"
+        "copy_only",
+        "switched_off",
+        "too_large"
       ]
+    },
+    "ThreadFork": {
+      "description": "The talk that this one goes on from, up to and with that message. `seq`: the event of the message.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "seq"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "seq": { "type": "integer", "minimum": 0 }
+      }
     },
     "ThreadRecord": {
       "type": "object",
@@ -157,7 +572,13 @@
         "modelChoice": { "const": "writing" },
         "labels": { "$ref": "common.json#/$defs/Labels" },
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
-        "archivedAt": { "$ref": "common.json#/$defs/Millis" },
+        "archivedAt": { "description": "It is put away.", "$ref": "common.json#/$defs/Millis" },
+        "pinnedAt": { "$ref": "common.json#/$defs/Millis" },
+        "asleepUntil": {
+          "description": "It sleeps, and comes back by itself at that time.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -175,7 +596,38 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
+        "chips": {
+          "description": "One for each item that a range of the blocks names.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/VaultChip" }
+        },
+        "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
+        "guest": {
+          "description": "The bot that the owner has called into this talk with @name. With the role peer these are its own words, under its name and face. With the role system code tells of it: that it was called, or why no answer comes. runId is its run, which can be stopped. The bot of the talk itself stands here when it answers a question beside its work.",
+          "$ref": "common.json#/$defs/Slug"
+        },
+        "asked": {
+          "description": "With guest: the message of the owner that called it, or that was asked beside the work.",
+          "$ref": "common.json#/$defs/MessageId"
+        },
+        "beside": {
+          "description": "A message of the owner that is answered beside the work: the run at work in this talk does not read it.",
+          "type": "boolean"
+        },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "AnsweredBy": {
+      "description": "Which model Automatic took for an answer, and why, as one quiet line under it (R-563). offer strong_today: the money of today allows only small models, and one tap lifts that until the day ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model", "name", "line"],
+      "properties": {
+        "provider": { "type": "string" },
+        "model": { "type": "string" },
+        "name": { "type": "string" },
+        "line": { "type": "string" },
+        "offer": { "type": "string", "enum": ["strong_today"] }
       }
     },
     "RunRecord": {
@@ -295,8 +747,18 @@
         "editedAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "TaskSpent": {
+      "description": "What the work on a task has cost so far, out of the usage that was settled. estimated: some of it was reckoned here, or its details are gone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["costMicro"],
+      "properties": {
+        "costMicro": { "type": "integer", "minimum": 0 },
+        "estimated": { "type": "boolean" }
+      }
+    },
     "TaskRecord": {
-      "description": "body is the TaskBody of lane L14.",
+      "description": "body is the TaskBody of lane L14. spent is worked out when the task is asked for: without it nothing is known of its cost, and an event never has it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "space", "title", "body", "state", "origin", "mode", "createdAt"],
@@ -313,7 +775,8 @@
         "claimedBy": { "type": "string" },
         "leaseUntil": { "$ref": "common.json#/$defs/Millis" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
-        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+        "createdAt": { "$ref": "common.json#/$defs/Millis" },
+        "spent": { "$ref": "#/$defs/TaskSpent" }
       }
     },
     "LeaseRecord": {
@@ -324,12 +787,17 @@
         "id": { "$ref": "common.json#/$defs/LeaseId" },
         "kind": {
           "type": "string",
-          "enum": ["tab", "desktop", "runtime_session", "container", "vm", "live_view", "action"]
+          "enum": ["tab", "desktop", "runtime_session", "container", "vm", "action"]
         },
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "resource": { "type": "string" },
         "pinned": { "type": "boolean" },
-        "expiresAt": { "$ref": "common.json#/$defs/Millis" }
+        "expiresAt": { "$ref": "common.json#/$defs/Millis" },
+        "place": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Of a tab that waits for room: its place in the line, 1 is next. Without it the thing is there."
+        }
       }
     },
     "ProposalRecord": {
@@ -343,7 +811,10 @@
         "diff": { "type": "string" },
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
-        "source": { "x-json": true },
+        "source": {
+          "description": "For a company figure, metric contains recordId, rev and the proposed values (metric, period, value, unit, source and as_of, null when missing).",
+          "x-json": true
+        },
         "tainted": { "type": "boolean" },
         "contradicts": { "$ref": "common.json#/$defs/FactId" },
         "state": { "type": "string", "enum": ["open", "accepted", "rejected", "lapsed"] },
@@ -352,6 +823,7 @@
       }
     },
     "DeviceRecord": {
+      "description": "`opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. `openedVault`: it was removed, and it had the key that the vault still has. Another key for the vault takes that from it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "kind", "state", "canApprove", "hostInstalled", "presence"],
@@ -363,6 +835,8 @@
         "revokedAt": { "$ref": "common.json#/$defs/Millis" },
         "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
         "canApprove": { "type": "boolean" },
+        "opensVault": { "type": "boolean" },
+        "openedVault": { "type": "boolean" },
         "approvalKeyId": { "type": "string" },
         "hostInstalled": { "type": "boolean" },
         "presence": { "type": "string", "enum": ["active", "idle", "offline"] }
@@ -389,7 +863,14 @@
       "properties": {
         "shape": { "type": "string" },
         "colour": { "type": "string" },
-        "picture": { "description": "Of the owner, cut to the shape.", "$ref": "common.json#/$defs/Sha256" },
+        "picture": {
+          "description": "A picture that the owner chose. It is square and is shown round. The drawn figure stands wherever it is missing or still loads.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
+        "small": {
+          "description": "The same picture, at most 256 pixels wide, for places of up to 85 points. Without it `picture` is for all of them.",
+          "$ref": "common.json#/$defs/Sha256"
+        },
         "gone": { "description": "Of a bot that was removed: drawn greyed.", "type": "boolean" }
       }
     },
@@ -451,11 +932,560 @@
       }
     },
     "AutomationHold": {
-      "description": "cause: owner, budget, restore, unread, failures or account:<id>.",
+      "description": "cause: owner, budget, restore, unread, failures, mandate, check_failed, model, account:<id>, or one that its owner has named.",
       "type": "object",
       "additionalProperties": false,
       "required": ["cause", "since"],
       "properties": { "cause": { "type": "string" }, "since": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "ComputerState": { "type": "string", "enum": ["awake", "asleep", "starting", "unavailable"] },
+    "ComputerHolder": { "type": "string", "enum": ["agent", "owner", "none"] },
+    "ControlScope": {
+      "description": "full: the whole computer. challenge: the check that waits for the owner, and nothing beside it. public: a page without any sign-in.",
+      "type": "string",
+      "enum": ["full", "challenge", "public"]
+    },
+    "ControlState": {
+      "description": "Who holds a computer. gen rises at every change. takeId is told to the device that holds it alone. waits: the owner had it, nobody holds it now, and no bot goes on there before the owner gives it back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["holder", "gen", "since"],
+      "properties": {
+        "holder": { "$ref": "#/$defs/ComputerHolder" },
+        "gen": { "type": "integer", "minimum": 0 },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "scope": { "$ref": "#/$defs/ControlScope" },
+        "waits": { "type": "boolean" }
+      }
+    },
+    "ComputerSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "scale"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "scale": { "type": "number", "minimum": 0 }
+      }
+    },
+    "ComputerWork": {
+      "description": "The bot at work in it, and its task as the owner knows it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "runId"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "task": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "ComputerInfo": {
+      "description": "A bot's computer (R-197). reason says why it cannot start; startsWithinMs, how long a start takes at most.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "space", "name", "machine", "state", "control"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ComputerId" },
+        "source": { "type": "string", "maxLength": 40 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string", "maxLength": 120 },
+        "machine": { "type": "string", "maxLength": 120 },
+        "state": { "$ref": "#/$defs/ComputerState" },
+        "reason": { "$ref": "common.json#/$defs/ErrorCode" },
+        "startsWithinMs": { "type": "integer", "minimum": 0 },
+        "size": { "$ref": "#/$defs/ComputerSize" },
+        "control": { "$ref": "#/$defs/ControlState" },
+        "work": { "$ref": "#/$defs/ComputerWork" }
+      }
+    },
+    "ComputerCursor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+    },
+    "FrameMeta": {
+      "description": "What a picture shows. origin is read by code and drawn by the app; without one the place is not known. sensitive: it is not shown while the screen of the device is recorded or mirrored, whatever the owner chose. secureFocus: the keys go into a field for a secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "t", "gen", "width", "height", "key", "sensitive", "secureFocus"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 0 },
+        "t": { "$ref": "common.json#/$defs/Millis" },
+        "gen": { "type": "integer", "minimum": 0 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "key": { "type": "boolean" },
+        "origin": { "type": "string", "maxLength": 300 },
+        "sensitive": { "type": "boolean" },
+        "secureFocus": { "type": "boolean" },
+        "cursor": { "$ref": "#/$defs/ComputerCursor" }
+      }
+    },
+    "InputPointer": {
+      "description": "x and y are pixels of the frame that the batch names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "phase", "x", "y"],
+      "properties": {
+        "kind": { "const": "pointer" },
+        "phase": { "type": "string", "enum": ["down", "move", "up"] },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "button": { "type": "string", "enum": ["left", "right"] }
+      }
+    },
+    "InputScroll": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "x", "y", "dx", "dy"],
+      "properties": {
+        "kind": { "const": "scroll" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "dx": { "type": "number" },
+        "dy": { "type": "number" }
+      }
+    },
+    "InputKey": {
+      "description": "code: the name of the key as the web calls it (KeyboardEvent.code).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code", "down"],
+      "properties": {
+        "kind": { "const": "key" },
+        "code": { "type": "string", "maxLength": 32 },
+        "down": { "type": "boolean" }
+      }
+    },
+    "InputText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": { "kind": { "const": "text" }, "text": { "type": "string", "maxLength": 4000 } }
+    },
+    "InputEvent": {
+      "oneOf": [
+        { "$ref": "#/$defs/InputPointer" },
+        { "$ref": "#/$defs/InputScroll" },
+        { "$ref": "#/$defs/InputKey" },
+        { "$ref": "#/$defs/InputText" }
+      ]
+    },
+    "InputBatch": {
+      "description": "seq counts from 1 within a take. frame: the picture the owner saw.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gen", "takeId", "seq", "frame", "events"],
+      "properties": {
+        "gen": { "type": "integer", "minimum": 0 },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "seq": { "type": "integer", "minimum": 1 },
+        "frame": { "type": "integer", "minimum": 0 },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/InputEvent" }, "maxItems": 200 }
+      }
+    },
+    "InputAnswer": {
+      "description": "Every number up to applied was carried out, but for those in refused, which go back over the last 1,000.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applied", "refused"],
+      "properties": {
+        "applied": { "type": "integer", "minimum": 0 },
+        "refused": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 1000 }
+      }
+    },
+    "LookReason": { "type": "string", "enum": ["filled_field", "password_field", "owner_tab"] },
+    "LookCheck": {
+      "description": "What of the owner's is still on the computer before it goes back to the bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "why"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "why": { "type": "array", "items": { "$ref": "#/$defs/LookReason" }, "maxItems": 3 }
+      }
+    },
+    "ChangeNote": {
+      "description": "Where things stood before and after the owner's time, by site or name of an app alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fromGen", "toGen", "before", "after"],
+      "properties": {
+        "fromGen": { "type": "integer", "minimum": 0 },
+        "toGen": { "type": "integer", "minimum": 0 },
+        "before": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 20 },
+        "after": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 20 }
+      }
+    },
+    "ComputerTab": {
+      "description": "Another tab of the run, by the name of its site as code knows it, never the title of a page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "name"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/LeaseId" },
+        "name": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "ComputerChallenge": {
+      "description": "A check that waits for the owner in this tab. signed: it takes one Face ID (R-501).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "name", "signed"],
+      "properties": {
+        "at": { "$ref": "common.json#/$defs/LeaseId" },
+        "name": { "type": "string", "maxLength": 120 },
+        "signed": { "type": "boolean" }
+      }
+    },
+    "ComputerStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "at", "label"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 1 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "label": { "type": "string", "maxLength": 160 }
+      }
+    },
+    "HouseAbility": {
+      "type": "string",
+      "enum": [
+        "power",
+        "level",
+        "colour",
+        "white",
+        "target",
+        "mode",
+        "lock",
+        "cover",
+        "sensor",
+        "media",
+        "vacuum",
+        "energy",
+        "camera"
+      ]
+    },
+    "HouseKind": {
+      "type": "string",
+      "enum": [
+        "light",
+        "plug",
+        "switch",
+        "lock",
+        "garage",
+        "gate",
+        "thermostat",
+        "blind",
+        "speaker",
+        "fan",
+        "vacuum",
+        "sensor",
+        "camera",
+        "alarm",
+        "valve",
+        "cooker",
+        "heater",
+        "siren",
+        "other"
+      ]
+    },
+    "HouseClass": { "type": "string", "enum": ["open", "safer", "guarded"] },
+    "HouseReach": {
+      "description": "unconfirmed: nobody knows how it is, for it did not confirm an act or says itself that it does not know. lost: what speaks with it is gone, so its state is of before since. It is worked out when it is asked for and never stored.",
+      "type": "string",
+      "enum": ["ok", "no_answer", "sleeping", "away", "unconfirmed", "lost"]
+    },
+    "HouseState": {
+      "description": "The form of value goes by the ability (contracts, section 7).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ability", "value", "at", "source"],
+      "properties": {
+        "ability": { "$ref": "#/$defs/HouseAbility" },
+        "value": { "x-json": true },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "source": { "type": "string", "enum": ["told", "read", "set", "assumed"] }
+      }
+    },
+    "HouseLimits": {
+      "description": "min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it by itself, 0 to 100; without it 50. A number that the owner names counts as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "heats": { "type": "boolean" },
+        "modes": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 16 },
+        "tellsOnly": { "type": "array", "items": { "$ref": "#/$defs/HouseAbility" }, "maxItems": 13 },
+        "unsaid": { "type": "boolean" },
+        "missed": { "type": "boolean" },
+        "plays": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["next", "radio", "together", "step", "favourite"] },
+          "maxItems": 5
+        },
+        "loudest": { "type": "integer", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "HousePart": {
+      "description": "since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "device",
+        "name",
+        "nameBy",
+        "kind",
+        "icon",
+        "abilities",
+        "state",
+        "reach",
+        "since",
+        "class",
+        "choice",
+        "limits",
+        "leaveAlone",
+        "order"
+      ],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "device": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "nameBy": { "type": "string", "enum": ["device", "owner"] },
+        "kind": { "$ref": "#/$defs/HouseKind" },
+        "icon": { "type": "string", "maxLength": 40 },
+        "abilities": { "type": "array", "items": { "$ref": "#/$defs/HouseAbility" }, "maxItems": 13 },
+        "state": { "type": "array", "items": { "$ref": "#/$defs/HouseState" }, "maxItems": 13 },
+        "reach": { "$ref": "#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "class": { "$ref": "#/$defs/HouseClass" },
+        "choice": { "type": "string", "enum": ["always", "ask", "never"] },
+        "limits": { "$ref": "#/$defs/HouseLimits" },
+        "leaveAlone": { "type": "boolean" },
+        "order": { "type": "integer", "minimum": 0 },
+        "room": { "$ref": "common.json#/$defs/RoomId" },
+        "link": { "$ref": "common.json#/$defs/HouseLinkId" },
+        "runs": { "type": "string", "maxLength": 40 },
+        "asked": { "$ref": "#/$defs/HouseSetting" },
+        "untried": {
+          "description": "It is reached through a description, and no act was confirmed yet. Until then no bot moves it by itself; an order of the owner and a rule of theirs do.",
+          "type": "boolean"
+        },
+        "ofAccount": {
+          "description": "It came with an account of its maker and leaves with it, in Connections. DELETE /house/devices/{id} is refused for it.",
+          "type": "boolean"
+        },
+        "built": {
+          "description": "It is reached by a program that a bot wrote and the owner signed. That way is slower, and nothing that needs a signature goes through it.",
+          "type": "boolean"
+        },
+        "look": { "$ref": "#/$defs/HouseLookable" },
+        "home": {
+          "description": "The house elsewhere that it stands in: the id of the Mac there. Without it, the house of the server.",
+          "$ref": "common.json#/$defs/DeviceId"
+        }
+      }
+    },
+    "HouseLookable": {
+      "description": "Only of a camera whose picture can be shown. rev rises with every change of the camera and of these two, and a look names the one that its tile was drawn with. picture and sound: what the owner has switched on, each with a signature of its own. With the picture a bot of the owner may take one still too, on their order or in a routine that names the camera. silent: the way to this camera carries no sound, so there is nothing to switch on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "picture", "sound"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 0 },
+        "picture": { "type": "boolean" },
+        "sound": { "type": "boolean" },
+        "silent": { "type": "boolean" }
+      }
+    },
+    "HouseRoom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "order"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/RoomId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "order": { "type": "integer", "minimum": 0 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "HouseGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "members"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/HouseGroupId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["group", "scene"] },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/HouseMember" }, "maxItems": 500 }
+      }
+    },
+    "HouseMember": {
+      "description": "set, of a scene only: what the part is put to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part"],
+      "properties": {
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "set": { "type": "array", "items": { "$ref": "#/$defs/HouseSetting" }, "maxItems": 13 }
+      }
+    },
+    "HouseSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ability", "value"],
+      "properties": {
+        "ability": { "$ref": "#/$defs/HouseAbility" },
+        "value": { "x-json": true, "x-maxSize": 500 }
+      }
+    },
+    "HouseLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "driver", "kind", "name", "reach", "since", "devices"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/HouseLinkId" },
+        "driver": { "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "enum": ["bridge", "hub", "fabric"] },
+        "name": { "type": "string", "maxLength": 64 },
+        "reach": { "$ref": "#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "devices": { "type": "integer", "minimum": 0 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "HouseCandidate": {
+      "description": "shown is what it says of itself, as a quotation. says is ours: what it is and how it can be added.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "driver", "sign", "shown", "way", "says", "isNew"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 128 },
+        "driver": { "type": "string", "maxLength": 40 },
+        "sign": { "type": "string", "maxLength": 40 },
+        "shown": { "type": "string", "maxLength": 64 },
+        "way": { "type": "string", "enum": ["code", "nothing", "none"] },
+        "says": { "type": "string", "maxLength": 300 },
+        "isNew": { "type": "boolean" },
+        "kind": { "$ref": "#/$defs/HouseKind" },
+        "maker": { "type": "string", "maxLength": 64 },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "HouseCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "noAnswer", "candidates", "hubs", "speakers"],
+      "properties": {
+        "on": { "type": "integer", "minimum": 0 },
+        "noAnswer": { "type": "integer", "minimum": 0 },
+        "candidates": { "type": "integer", "minimum": 0 },
+        "hubs": { "type": "integer", "minimum": 0 },
+        "speakers": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HouseDevice": {
+      "description": "name is its model or its maker, as it says itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "reach", "since"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "kind": { "$ref": "#/$defs/HouseKind" },
+        "reach": { "$ref": "#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "room": { "$ref": "common.json#/$defs/RoomId" },
+        "home": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
+    "HouseElsewhere": {
+      "description": "Another house of the owner, whose things a Mac of theirs that stands there reaches. id: that Mac. place: here, it answers and stands in that house; away, it does not; unknown, nobody can say it yet. line: how the things there are, or why they cannot be reached.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "place", "line"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 40 },
+        "place": { "type": "string", "enum": ["here", "away", "unknown"] },
+        "line": { "type": "string", "maxLength": 500 },
+        "since": { "description": "Since when it is away.", "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseView": {
+      "description": "homes: the houses elsewhere. place and line are those of the house of the server alone. names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. network: the one that the server stands in, while it is not called home. homeMark identifies just the current confirmed network for removal. discoveryOff means the host cannot search for devices.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asOf",
+        "place",
+        "line",
+        "rooms",
+        "parts",
+        "groups",
+        "links",
+        "candidates",
+        "names",
+        "counts"
+      ],
+      "properties": {
+        "asOf": { "$ref": "common.json#/$defs/Millis" },
+        "place": { "type": "string", "enum": ["here", "away", "unknown"] },
+        "line": { "type": "string", "maxLength": 500 },
+        "rooms": { "type": "array", "items": { "$ref": "#/$defs/HouseRoom" }, "maxItems": 200 },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HousePart" }, "maxItems": 2000 },
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/HouseGroup" }, "maxItems": 500 },
+        "links": { "type": "array", "items": { "$ref": "#/$defs/HouseLink" }, "maxItems": 200 },
+        "candidates": { "type": "array", "items": { "$ref": "#/$defs/HouseCandidate" }, "maxItems": 500 },
+        "names": { "type": "array", "items": { "$ref": "#/$defs/HouseName" }, "maxItems": 5000 },
+        "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
+        "often": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 20 },
+        "counts": { "$ref": "#/$defs/HouseCounts" },
+        "held": { "$ref": "#/$defs/HouseHeld" },
+        "homes": { "type": "array", "items": { "$ref": "#/$defs/HouseElsewhere" }, "maxItems": 3 },
+        "homeMark": { "type": "string", "maxLength": 128 },
+        "discoveryOff": { "type": "boolean" },
+        "network": { "$ref": "#/$defs/HouseNetwork" }
+      }
+    },
+    "HouseNetwork": {
+      "description": "The network the server stands in, which bears no name here. It is there only while the server is not at home. asks: first, the owner never said where the home is; changed, they have a home and this is another network; no, they have said that this is not their home. since: how long the server has been there. passing: nothing tells this network from another one, so a yes is good until the connection breaks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mark", "link", "since", "asks"],
+      "properties": {
+        "mark": { "type": "string", "maxLength": 128 },
+        "link": { "type": "string", "enum": ["wifi", "ethernet"] },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "asks": { "type": "string", "enum": ["first", "changed", "no"] },
+        "passing": { "type": "boolean" }
+      }
+    },
+    "HouseHeld": {
+      "description": "So many rules for the home stand still, and why. Without it none does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules", "words"],
+      "properties": {
+        "rules": { "type": "integer", "minimum": 1 },
+        "words": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "HouseName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alias"],
+      "properties": {
+        "alias": { "type": "string", "maxLength": 40 },
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "group": { "$ref": "common.json#/$defs/HouseGroupId" }
+      }
     }
   }
 }

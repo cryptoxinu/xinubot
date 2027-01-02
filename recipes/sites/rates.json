@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "bank": "European Central Bank",
+  "base": "EUR",
+  "address": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+  "readOn": "2026-12-27"
+}

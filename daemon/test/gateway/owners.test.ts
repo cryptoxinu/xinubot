@@ -20,8 +20,12 @@ function lane(work: () => Promise<void>, calls: string[]): DaemonModule {
       mount('GET /bots', { handle: () => called('route', { status: 200, response: { bots: [] } }) });
       h.provide('botList', { list: () => called('list', [BOT]) });
       h.provide('nextDelivery', { at: () => called('next', 5) });
-      h.provide('notify', { cardAgain: () => called('notify', Promise.resolve([])) });
+      h.provide('notify', {
+        askBack: () => undefined,
+        cardAgain: () => called('notify', Promise.resolve([])),
+      });
       h.provide('healthParts', {
+        also: () => undefined,
         components: () => called('health', [{ component: 'helper', state: 'ok' }]),
         dates: () => [],
       });

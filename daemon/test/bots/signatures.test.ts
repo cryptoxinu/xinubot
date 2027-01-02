@@ -203,7 +203,7 @@ test('bot.loosens: a right that goes back to nothing said is judged by what the 
   const { diff } = await b.route<{ diff: string }>('POST /policy/pending', {
     body: { items: [{ kind: 'bot_permission', key: 'primary.spaces', value: null }] },
   });
-  assert.match(diff, /\(loosens\)$/);
+  assert.match(diff, /\(loosens\)\nThe bot primary goes back to the spaces that it began with\.$/);
 });
 
 test('bot.rights_change: an automation is asked about with what the bot has when nothing is said', async (t) => {
@@ -233,7 +233,10 @@ test('bot.rights_change: an automation is asked about with what the bot has when
 
 test('proposal.pending: the answer says what still waits for a signature', async (t) => {
   const b = await botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
   await b.made('ada');
   b.write('bots/ada/BOT.yaml', `${b.text('bots/ada/BOT.yaml') ?? ''}mode: run_everything\n`);

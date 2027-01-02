@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Try } from '../../src/host.ts';
 import { settle } from '../support/fake-clock.ts';
 import { fakeModule, fakeStart } from '../support/fake-start.ts';
@@ -9,9 +10,11 @@ const MINUTE = 60_000;
 const hang = (): Promise<never> => new Promise(() => undefined);
 
 test('start.isolated: a module that throws or hangs is off with its reason, and is tried after 1, 5 and 30 minutes', async (t) => {
-  for (const [work, why] of [
-    [() => Promise.reject(new Error('the words of the owner')), 'broken is off: it failed with Error.'],
-    [hang, 'broken is off: it did not start within 10 seconds.'],
+  const full = (): Promise<never> => Promise.reject(new XinuError('disk_low', 'the disk is full'));
+  for (const [work, why, code] of [
+    [() => Promise.reject(new Error('the words of the owner')), 'broken is off: it failed with Error.', null],
+    [hang, 'broken is off: it did not start within 10 seconds.', 'timeout'],
+    [full, 'broken is off: the disk is full.', 'disk_low'],
   ] as const) {
     const f = fakeStart(t);
     const tries: number[] = [];
@@ -33,7 +36,7 @@ test('start.isolated: a module that throws or hangs is off with its reason, and 
     ]);
     await f.clock.advance(MINUTE - 1);
     assert.deepEqual(daemon.health().slice(1), [
-      { module: 'broken', state: 'degraded', reason: why },
+      { module: 'broken', state: 'degraded', reason: why, ...(code === null ? {} : { code }) },
       { module: 'fine', state: 'ready' },
     ]);
     assert.ok(!f.lines.join('').includes('words of the owner'));
@@ -53,7 +56,7 @@ test('start.isolated: a module that throws or hangs is off with its reason, and 
   }
 });
 
-test('start.isolated: core modules begin first, the others over the first minute, and one that is needed at once', async (t) => {
+test('start.isolated: core modules begin first, the others over the first minute, and at once what is needed or says so', async (t) => {
   const f = fakeStart(t);
   const began = f.clock.now();
   const at = new Map<string, number>();
@@ -65,15 +68,23 @@ test('start.isolated: core modules begin first, the others over the first minute
   const names = ['a', 'b', 'c', 'd'];
   const daemon = await f.start([
     ...names.map((n) => fakeModule(n, { work: work(n) })),
+    { module: fakeModule('line', { work: work('line') }), atOnce: true },
     fakeModule('engine', { core: true, work: work('engine') }),
   ]);
   await f.clock.advance(0);
-  assert.deepEqual(Object.fromEntries(at), { engine: 0, a: 0 });
+  assert.deepEqual(Object.fromEntries(at), { engine: 0, a: 0, line: 0 });
   // As a tool call does it, through the host. Two at once make one try.
   assert.deepEqual(await Promise.all([f.host?.need('d'), daemon.need('d')]), ['ready', 'ready']);
   assert.equal(at.get('d'), 0);
   await f.clock.advance(MINUTE);
-  assert.deepEqual(Object.fromEntries(at), { engine: 0, a: 0, b: MINUTE / 4, c: MINUTE / 2, d: 0 });
+  assert.deepEqual(Object.fromEntries(at), {
+    engine: 0,
+    a: 0,
+    b: MINUTE / 5,
+    c: (2 * MINUTE) / 5,
+    d: 0,
+    line: 0,
+  });
   assert.deepEqual(f.host?.health(), daemon.health());
   await assert.rejects(async () => daemon.need('nobody'), codeIs('not_found'));
 });
@@ -102,6 +113,20 @@ test('start.isolated: a module that works again is ready, and its waits begin an
     ],
   );
   assert.equal(await daemon.need('flaky'), 'ready');
+});
+
+test('start.isolated: the code of an old failure goes with it when the next one has none', async (t) => {
+  const f = fakeStart(t);
+  const fails = [new XinuError('disk_low', 'the disk is full'), new Error('no')];
+  const daemon = await f.start([
+    fakeModule('flaky', { work: () => Promise.reject(fails.shift() ?? new Error('no')) }),
+  ]);
+  await f.clock.advance(0);
+  assert.equal(daemon.health()[1]?.code, 'disk_low');
+  await f.clock.advance(MINUTE);
+  assert.deepEqual(daemon.health()[1], {
+    ...{ module: 'flaky', state: 'degraded', reason: 'flaky is off: it failed with Error.' },
+  });
 });
 
 test('start.late_answer: the answer of an old try writes nothing', async (t) => {

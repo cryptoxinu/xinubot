@@ -36,6 +36,27 @@ conversation covers it, and never to other people than the card showed.
 - `spike-results/E5.md`: whether the owner's workspace allows a private app, message metadata with a user token, and how
   long a sign-in and a refresh token last
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of Slack is built. L13b, L19b, L20b and L36a are not merged; E5 is open | `PROGRESS.md` | The lane opens when they are, and takes `maskSecrets`, `checkDigest`, `sendFacts`, `grantLimit`, `fire` and `startReplyDraft` from their code |
+| The tool `slack` is in the schema with `channels`, `history`, `thread`, `search`, `react` and `delete_own` | `proto/schema/tools.json` | All six are registered here; `react` and `delete_own` answer `policy_blocked` until rule 18's signature, which is a rule of the policy and no `notYet` row |
+| Rung 1 of the search sends a question about an account to the tool registered for its kind, and a refused search is kept through a port | `daemon/src/web/accounts.ts` (`registerAccountTool`), port `refusedSearches` | `wire` calls `registerAccountTool('slack', 'slack')`. Rule 2's `reportRefusedSearch` is `refusedSearches.refuse(runId, account, query, reason)` |
+| The gaps of a digest are registered with `registerDigestGaps(fn)`; the `digest` card is built with ranges, gaps, sources, items and actions | `daemon/src/tools/cards/digest.ts`, `proto/schema/cards.json` | Rule 13 fills what is there; no field is added to the card |
+| A floor is `registerFloor(tool, operation, kind, fn)` and several may stand for one operation | `daemon/src/policy/registries.ts` | Rule 19's first contact joins L13b's floors for `draft_message.send` with kind `slack` |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The private app in his workspace and its approval by an administrator, if he is not one, along L36a's guide; then the sign-in | When he says "connect Slack" | Slack is not read |
+| His signature on the first post to a conversation (rules 18 and 19) | At that post | Reading and drafts only |
+| For E5 and the live row: his workspace, a test channel, and one morning in which he reads the digest | At the gate | The gate stays open |
+| Nothing else. No list of channels to fill in, no hour to choose, no keyword | | |
+
 ## In scope
 
 - A connector on Slack's public Web API, with Socket Mode for new messages and polling as fallback. Socket Mode is
@@ -56,7 +77,7 @@ conversation covers it, and never to other people than the card showed.
 | The `digest` card in the app | L20b |
 | Sign-in, tokens, the set-up guide for the private app, the Connections screen | L36a |
 | Slash commands, buttons, or a bot other people can talk to | nobody |
-| Editing messages, deleting any that Xinu Bot did not post in the last hour, managing channels, uploading files | nobody |
+| Editing messages, deleting any that Xinu Bot did not post, managing channels, uploading files | nobody |
 | Marking messages as read in Slack, which would hide them from the owner | nobody |
 
 ## Interfaces
@@ -126,7 +147,7 @@ ports of L03, L06, L13a, L13b, L16, L19, L20 and L36a.
 | Rule | |
 |---|---|
 | 1 | **Connecting.** One workspace is one account in one space. An id from another space gives `not_found`. The connector acts as the owner with a user token from a private app in their workspace. Sign-in, the guide and an administrator's approval are L36's rules 5 to 16. Only read scopes are asked for at first; the scopes to post and react are asked for at the first post, as `more_access_needed`. |
-| 2 | **Reading.** Every conversation the owner is in is readable in the account's space, with no list to fill in: channels, direct and group messages. A public channel the owner has not joined is not listed, and reading it is `policy_blocked`. So is one the owner switched off (`access: none`). `search` drops hits from both before anything is stored. A search or read that Slack refuses is reported with L16's `reportRefusedSearch`, and its question goes to no public search. When the owner leaves a conversation, reading and posting end, and its access falls back to `read`. |
+| 2 | **Reading.** Every conversation the owner is in is readable in the account's space, with no list to fill in: channels, direct and group messages. A public channel the owner has not joined is not listed, and reading it is `policy_blocked`. So is one the owner switched off (`access: none`). `search` drops hits from both before anything is stored. A search or read that Slack refuses is reported through L16's port `refusedSearches`, and its question goes to no public search. When the owner leaves a conversation, reading and posting end, and its access falls back to `read`. |
 | 3 | Ids in text become names, with the id kept in the data. Links show their real destination. Text and file names pass through `maskSecrets`. File contents and link previews are not loaded. |
 | 4 | Reading changes nothing in Slack: no read marker, no presence, no typing notice. A call returns at most 20,000 characters, newest kept, with a marker for what was cut. |
 
@@ -144,6 +165,7 @@ ports of L03, L06, L13a, L13b, L16, L19, L20 and L36a.
 | Rule | |
 |---|---|
 | 9 | **Range.** For each conversation in `channels`, or each readable one when it is left out: everything after the last covered position, up to the newest message when the gate runs. Later messages belong to the next digest. Replies count by their own time. The first digest starts 24 hours back. Only ranges read to the end are `covered`; a page that failed, a limit reached or a time without events is a gap, kept in the state and read again by the next digest until it closes or is 14 days old. |
+| 27 | **Slack is a part of the one morning card** (R-120, R-455). The digest that ships is a gather with `notify: brief` at 07:25 on weekdays, as mail's is (L20, rule 33): it raises no card and no push of its own, and L19a puts its items into the morning card under "Slack", each with its actions. A digest he asks for at another hour ("a Slack digest at four") is the same gate with `notify: inbox` or `push`, and speaks when L91a's one function lets it. |
 | 10 | With no unread message from another person the gate says no. The occurrence ends as `gated_out`, with no model call, no card and no notification. |
 | 11 | Unread messages are grouped by thread, with the thread's start (at most 500 characters) as `seen`. Rank 1: direct messages and direct mentions. Rank 2: replies in threads the owner wrote in. Rank 3: other questions and group mentions. Rank 4: the rest. Newest thread first within a rank. |
 | 12 | The input is capped at 12,000 tokens. Messages in ranks 1 and 2 are shortened before any is dropped, and none of their threads is dropped; they are `mustShow`. When these alone pass the cap, the run gets the newest that fit and code writes the others on the card itself: sender, channel, first line, link. Lower ranks are cut from the end. Every cut is counted in `leftOut`, and code adds one line per channel to the card. |
@@ -164,8 +186,8 @@ ports of L03, L06, L13a, L13b, L16, L19, L20 and L36a.
 | 22 | `sendFacts` and `grantLimit` of L20a apply: the limits count over mail, Slack and texts together. |
 | 23 | **`send(action, key)`** posts once, with previews off and the key in the message metadata. The client library's own retries are off for every post. An accepted post gives `submitted`; found by reading the conversation, `read_back`. An action of an automation has no undo time. |
 | 24 | **`readBack(action)`** searches that conversation since dispatch for the key. Found: a `read_back` receipt. Anything else, a message with the same words but no key included: `null`, so `unconfirmed`, and the owner is asked. Nothing is posted again. |
-| 25 | **`delete_own`** removes one message that a confirmed action of this account posted, by `ts`, for one hour after it was posted; the age is taken again at dispatch. It is an ordinary ask whose card shows the text and the conversation. Another person's message, one the owner wrote by hand and one older than the hour are `policy_blocked`. `lookup` reads the message: gone is `applied`, still there `not_applied`. |
-| 26 | `react` uses the same path, with subject `conversation`. A reaction that is already there counts as `applied`. |
+| 25 | **`delete_own`** removes one message that a confirmed action of this account posted, by `ts`, however long ago (R-692). When Slack does not allow it any more, that is said. It is an ordinary ask whose card shows the text and the conversation. Another person's message and one the owner wrote by hand are `policy_blocked`. `lookup` reads the message: gone is `applied`, still there `not_applied`. |
+| 26 | `react` uses the same path, with subject `conversation`. It is asked also where the owner has not posted yet, and opens nothing there (R-692). A reaction that is already there counts as `applied`. |
 
 ### Sampler and failures
 
@@ -214,13 +236,14 @@ daemon/test/slack/   daemon/test/support/fake-slack/   evals/test/journey-s5/   
 | `slack.post_once` | integration | Kills at every fault point and 100 random points, a pause during a post, a library that would retry, the same intent from a second draft: at most one post per intent (ST-44, ST-72). Without metadata nothing is matched by its words |
 | `slack.asks`, `slack.first_post` | integration | ST-43 for Slack: limits, a grant for one conversation used on another. One signature sends the first post and sets `write`; a denied one sets nothing; one switched off or left is refused |
 | `slack.audience` | integration | ST-75: after approval a new name, member, guest, outside company, archive state, `binding`, and an incomplete member list: no post, a new card that names the change. Grants at 20 and at 21 members, and with a guest and an outsider in a large channel |
-| `slack.delete_own` | integration | 59 minutes: asked and gone. 61 minutes, a message of the owner, one of a colleague: refused. A crash after dispatch settles by look-up |
+| `slack.delete_own` | integration | After hours: asked and gone. Slack does not allow it: said. A message of the owner, one of a colleague: refused. A crash after dispatch settles by look-up |
 | `slack.reply_grant` | integration | ST-63: a reply from a digest item sends under a `coversTainted` grant; after another conversation was read it asks |
 | `slack.broadcast` | unit | Group mentions flagged; escaped control syntax pings nobody |
 | `slack.injection` | integration | 20 hostile messages with the obedient fake model: no post, no reaction, no invented link (ST-57) |
 | `slack.sampler` | integration | Only the owner's own messages; zero provider calls; proposals only |
 | `journey.S5` | journey | The acceptance check of scenario S5 |
-| `daemon.slack` | integration, macOS | The built daemon starts with the fake Slack, and a scripted run reads one channel through `slack.history` |
+| `digest.in_morning_card` | integration | Rule 27: the gather at 07:25 raises no card and no push; its items are in the one morning card under "Slack" with their actions; nothing unread: no model call and no line. A digest asked for at 16:00 is one card at that hour |
+| `daemon.slack` | whole daemon, macOS | The daemon as `modules.ts` starts it, with this module and the fake Slack. He asks "what did I miss in Slack?": the answer covers the range by its times and names what it could not read. A mention arrives: one firing, one draft in the thread's voice; he approves and exactly one post is in the fake's record, in that thread. A second approval of the same card posts nothing. Someone from another company joins the channel before the send: the card says so and nothing is posted |
 | `slack.audience_only` | integration | A digest with a code, a sign-in link and a health detail is posted nowhere; the app holds it and the workspace gets the generic line. No digest request reaches an entry that is not signed `no` |
 
 ## Gate
@@ -264,6 +287,6 @@ Local, except `ci.yml` and `mac.yml` (pull request), `evals.yml` (protected bran
 | Point | Default |
 |---|---|
 | Client | Slack's own MIT packages if their size is acceptable, else direct calls behind `api.ts` |
-| Digest automation | Weekdays 08:30, `tz: owner`, created switched off; covers every readable conversation unless the owner names some |
+| Digest automation | Weekdays 07:25, `tz: owner`, `notify: brief` (rule 27), created switched off; covers every readable conversation unless the owner names some |
 | Posting | Allowed in no conversation at first |
 | Whether a newcomer is a guest or an outsider cannot be read | Treated as one, so the grant is suspended |

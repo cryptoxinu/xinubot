@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
-import { registerFloor, registerGrantLimit, setUnattendedGate } from '../../src/policy/index.ts';
+import {
+  type Ask,
+  registerFloor,
+  registerGrantLimit,
+  setUnattendedGate,
+  term,
+} from '../../src/policy/index.ts';
 import { type Call, post, read, send } from '../fakes/fixture-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { BOTH, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
@@ -16,13 +22,13 @@ interface Ready {
   grant: string | null;
   id: string;
   /** Read by the floor and by the silence gate of this daemon. */
-  rule: { floor: string | null; mayAct: boolean };
+  rule: { floor: readonly Ask[]; mayAct: boolean };
 }
 type By = 'policy' | 'grant' | 'owner';
 
 /** An action that was allowed a moment ago and has not gone out. */
 async function ready(t: TestContext, by: By, run: Record<string, string | number> = {}): Promise<Ready> {
-  const rule: Ready['rule'] = { floor: null, mayAct: true };
+  const rule: Ready['rule'] = { floor: [], mayAct: true };
   const p = await policyStart(t, {
     wire() {
       registerFloor('fixture_send', 'send', null, () => rule.floor);
@@ -78,7 +84,7 @@ const CHANGES: Record<
     now: 'ask',
     does: ({ p }) => p.item('thing_setting', '*/*/fixture_send.send', 'always_ask'),
   },
-  'a floor': { now: 'ask', does: ({ rule }) => (rule.floor = 'group_text') },
+  'a floor': { now: 'ask', does: ({ rule }) => (rule.floor = [term('group')]) },
   'a label': {
     now: 'ask',
     does: ({ p, w }) => p.labels.threads.set(w.run.threadId, { labels: TAINTED, sources: [] }),
@@ -141,21 +147,18 @@ test('dispatch.judged_again', async (t) => {
     assert.deepEqual(body.covers, ['tainted', 'disclosure']);
     const next = p.action(body.actionId);
     assert.deepEqual([next.labels.privateSources, next.labels.untrusted], [['mail:box'], true]);
+    const { mandateId } = p.read((r) => r.prepare('SELECT mandate_id AS mandateId FROM grants').get()) ?? {};
+    const rule = `mandate.${String(mandateId)}.${grant}`;
     // The judgement that stopped it is written down with the action that waits now.
     const log = p.read((r) =>
       r.prepare('SELECT rule_id, answer FROM policy_log WHERE action_id = ?').all([next.id]),
     );
     assert.deepEqual(
       log.map((x) => `${String(x['rule_id'])} ${String(x['answer'])}`),
-      ['mode.ask ask', `grant.${grant} allow`, 'tight.untrusted ask', 'tight.disclosure ask'],
+      ['mode.ask ask', `${rule} allow`, 'tight.untrusted ask', 'tight.disclosure ask'],
     );
     const row = p.auditRows('decision').find((x) => x.body['actionId'] === next.id && 'effect' in x.body);
-    assert.deepEqual(row?.body['rules'], [
-      'mode.ask',
-      `grant.${grant}`,
-      'tight.untrusted',
-      'tight.disclosure',
-    ]);
+    assert.deepEqual(row?.body['rules'], ['mode.ask', rule, 'tight.untrusted', 'tight.disclosure']);
   });
 
   await t.test('a refusal leaves its rule with the action itself', async (t) => {
@@ -171,7 +174,10 @@ test('dispatch.judged_again', async (t) => {
         ['setting.block'],
         by,
       );
-      assert.equal(p.port('policy').askedMost(0)?.ruleId, by === 'owner' ? 'mode.ask' : undefined);
+      assert.equal(
+        p.port('policy').askedMost(0, p.phone.deviceId)?.ruleId,
+        by === 'owner' ? 'mode.ask' : undefined,
+      );
     }
   });
 
@@ -208,7 +214,6 @@ test('dispatch.judged_again', async (t) => {
     const gate = (): void => x.p.tx((t) => x.p.port('gate').verifyAndConsume(t, x.id));
     for (const by of ['', 'grant:', 'grant:grt_x', 'approval:', 'approval:apr_x', 'owner', 'policy:x:y']) {
       set(by);
-      if (by === 'policy:x:y') continue;
       assert.throws(gate, { name: /XinuError|StricterAnswer|Error/ }, by);
     }
     // A decision to ask cannot be turned into one of the policy.

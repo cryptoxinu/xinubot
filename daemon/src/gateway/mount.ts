@@ -4,12 +4,14 @@ import {
   type CardAnswer,
   type ExpandRef,
   type NoticeAct,
+  type RequestCheck,
   type SocketHandler,
   type SocketRoute,
   type TransientHandler,
   answerRefs,
   cardAnswers,
   noticeActs,
+  requestChecks,
   sockets,
   transients,
 } from './ports.ts';
@@ -38,7 +40,16 @@ export function registerAnswerRef(ref: string, expand: ExpandRef): void {
   answerRefs.add(ref, expand);
 }
 
-/** The buttons "Undo" and "Raise" of the notices with this code. */
-export function onNoticeAction(code: string, fn: NoticeAct): void {
-  noticeActs.add(code, fn);
+/**
+ * For a core module, whose own state may close the whole gateway: no handler and no upload path can miss it. It is asked
+ * before a body is read and once more when one has come. When its answer changes, `openStreams.askAgain()` asks it about
+ * what is open already.
+ */
+export function beforeEachRequest(name: string, check: RequestCheck): void {
+  requestChecks.add(name, check);
+}
+
+/** The buttons "Undo", "Undo all" and "Raise" of the notices with this code. `alsoSettled`: after an "OK" too. */
+export function onNoticeAction(code: string, act: NoticeAct, { alsoSettled = false } = {}): void {
+  noticeActs.add(code, { act, alsoSettled });
 }

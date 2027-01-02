@@ -1,0 +1,510 @@
+# The lines that XcodeGen makes of `project.yml`, for `take-project.sh`. That script says in this form what it refuses. When
+# it is what you have changed in `project.yml` yourself, write it down here.
+
+# The project
+// !$*UTF8*$!
+{
+archiveVersion = 1;
+classes = {
+};
+objectVersion = 77;
+objects = {
+/* Begin PBXBuildFile section */
+ID = {isa = PBXBuildFile; productRef = ID; };
+ID = {isa = PBXBuildFile; fileRef = ID; };
+ID = {isa = PBXBuildFile; fileRef = ID; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+/* Begin PBXContainerItemProxy section */
+ID = {
+isa = PBXContainerItemProxy;
+containerPortal = ID;
+proxyType = 1;
+remoteGlobalIDString = ID;
+remoteInfo = XinuPhone;
+remoteInfo = XinuNotices;
+remoteInfo = XinuShare;
+remoteInfo = XinuWidgets;
+remoteInfo = XinuWatch;
+/* End PBXContainerItemProxy section */
+/* Begin PBXCopyFilesBuildPhase section */
+isa = PBXCopyFilesBuildPhase;
+buildActionMask = 2147483647;
+dstPath = "";
+dstSubfolderSpec = 13;
+files = (
+ID,
+);
+name = "Embed Foundation Extensions";
+dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+dstSubfolderSpec = 16;
+name = "Embed Watch Content";
+runOnlyForDeploymentPostprocessing = 0;
+/* End PBXCopyFilesBuildPhase section */
+/* Begin PBXFileReference section */
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = Look; path = ../shared/Packages/Look; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuPlatform; path = ../shared/Packages/XinuPlatform; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Identity.xcconfig; sourceTree = "<group>"; };
+ID = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NAME.swift; sourceTree = "<group>"; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuFeatures; path = ../shared/Packages/XinuFeatures; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XinuPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XinuPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSecurity; path = ../shared/Packages/XinuSecurity; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuNotices.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuShared; path = Packages/XinuShared; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuLink; path = ../shared/Packages/XinuLink; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path = ../shared/Packages/XinuSync; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path = ../shared/Packages/XinuCards; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuRooms; path = ../shared/Packages/XinuRooms; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSpeech; path = ../shared/Packages/XinuSpeech; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuWrist; path = ../shared/Packages/XinuWrist; sourceTree = SOURCE_ROOT; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = XinuPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+/* Begin PBXFrameworksBuildPhase section */
+isa = PBXFrameworksBuildPhase;
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXGroup section */
+isa = PBXGroup;
+children = (
+path = FOLDER;
+sourceTree = "<group>";
+name = Packages;
+name = Products;
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+isa = PBXNativeTarget;
+buildConfigurationList = ID;
+buildPhases = (
+buildRules = (
+dependencies = (
+name = XinuPhone;
+packageProductDependencies = (
+productName = XinuPhone;
+productReference = ID;
+productType = "com.apple.product-type.application";
+name = XinuPhoneUITests;
+productName = XinuPhoneUITests;
+productType = "com.apple.product-type.bundle.ui-testing";
+name = XinuNotices;
+productName = XinuNotices;
+name = XinuShare;
+productName = XinuShare;
+name = XinuWidgets;
+productName = XinuWidgets;
+name = XinuWatch;
+productName = XinuWatch;
+productType = "com.apple.product-type.app-extension";
+name = XinuPhoneTests;
+productName = XinuPhoneTests;
+productType = "com.apple.product-type.bundle.unit-test";
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+isa = PBXProject;
+attributes = {
+BuildIndependentTargetsInParallel = YES;
+LastUpgradeCheck = 1600;
+TargetAttributes = {
+TestTargetID = ID;
+developmentRegion = en;
+hasScannedForEncodings = 0;
+knownRegions = (
+Base,
+en,
+mainGroup = ID;
+minimizedProjectReferenceProxies = 1;
+packageReferences = (
+preferredProjectObjectVersion = 77;
+productRefGroup = ID;
+projectDirPath = "";
+projectRoot = "";
+targets = (
+/* End PBXProject section */
+/* Begin PBXResourcesBuildPhase section */
+isa = PBXResourcesBuildPhase;
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXSourcesBuildPhase section */
+isa = PBXSourcesBuildPhase;
+/* End PBXSourcesBuildPhase section */
+/* Begin PBXTargetDependency section */
+isa = PBXTargetDependency;
+target = ID;
+targetProxy = ID;
+/* End PBXTargetDependency section */
+/* Begin XCBuildConfiguration section */
+isa = XCBuildConfiguration;
+buildSettings = {
+BUNDLE_LOADER = "$(TEST_HOST)";
+GENERATE_INFOPLIST_FILE = YES;
+LD_RUNPATH_SEARCH_PATHS = (
+"$(inherited)",
+"@executable_path/Frameworks",
+"@loader_path/Frameworks",
+PRODUCT_BUNDLE_IDENTIFIER = dev.example.xinubot.phone.uitests;
+SDKROOT = iphoneos;
+TARGETED_DEVICE_FAMILY = "1,2";
+TEST_TARGET_NAME = XinuPhone;
+name = Debug;
+PRODUCT_BUNDLE_IDENTIFIER = dev.example.xinubot.phone.tests;
+TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Xinu Bot.app/Xinu Bot";
+CODE_SIGN_ENTITLEMENTS = Config/XinuNotices.entitlements;
+INFOPLIST_FILE = "Config/XinuNotices-Info.plist";
+"@executable_path/../../Frameworks",
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_NOTICES_ID)";
+PRODUCT_NAME = XinuNotices;
+CODE_SIGN_ENTITLEMENTS = Config/XinuShare.entitlements;
+INFOPLIST_FILE = "Config/XinuShare-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_SHARE_ID)";
+PRODUCT_NAME = XinuShare;
+CODE_SIGN_ENTITLEMENTS = Config/XinuWidgets.entitlements;
+INFOPLIST_FILE = "Config/XinuWidgets-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WIDGETS_ID)";
+PRODUCT_NAME = XinuWidgets;
+INFOPLIST_FILE = "Config/XinuWatch-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WATCH_ID)";
+PRODUCT_NAME = XinuWatch;
+"PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*]" = "$(XINU_WATCH_PROFILE)";
+SDKROOT = watchos;
+TARGETED_DEVICE_FAMILY = 4;
+WATCHOS_DEPLOYMENT_TARGET = 27.0;
+"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_WIDGETS_PROFILE)";
+"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_SHARE_PROFILE)";
+"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_NOTICES_PROFILE)";
+SKIP_INSTALL = YES;
+TARGETED_DEVICE_FAMILY = 1;
+name = Release;
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+CODE_SIGN_ENTITLEMENTS = Config/XinuPhone.entitlements;
+CODE_SIGN_IDENTITY = "iPhone Developer";
+INFOPLIST_FILE = "Config/XinuPhone-Info.plist";
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = YES;
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+INFOPLIST_KEY_NSCameraUsageDescription = "The camera reads the code that pairs this phone with your Mac and the code of a device that you add to Rooms, and takes the photos and scans that you send to your bots and the pictures that you give them.";
+INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.";
+INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone hears you while you talk to your bots. Your words become text on this phone, and the sound stays on it. Only when you take over a phone call that a bot is in does your voice go into that call.";
+INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and signs what you approve.";
+INFOPLIST_KEY_NSHealthShareUsageDescription = "Four numbers a day, if you switch it on: steps, sleep, resting pulse and training. They go to your own Mac, and no model in a cloud ever sees them.";
+INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Xinu Bot writes nothing into Apple Health. It only reads the numbers that you switch on.";
+INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "When you ask about the weather or a nearby place, this phone shares your rough location with your Mac for that question. Your Mac gives the area to Open-Meteo or OpenStreetMap without your name. This phone remembers places you choose for reminders and home for Rooms.";
+INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "This phone checks for arrivals and departures even when the app is closed. It tells your server when a chosen reminder is due or when you are home or away for Rooms, without sending your coordinates.";
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To reach your Mac directly when you are at home. Without this it works through a relay.";
+INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_PHONE_ID)";
+PRODUCT_MODULE_NAME = XinuPhone;
+PRODUCT_NAME = "Xinu Bot";
+"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_PHONE_PROFILE)";
+baseConfigurationReference = ID;
+ALWAYS_SEARCH_USER_PATHS = NO;
+CLANG_ANALYZER_NONNULL = YES;
+CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+CLANG_CXX_LIBRARY = "libc++";
+CLANG_ENABLE_MODULES = YES;
+CLANG_ENABLE_OBJC_ARC = YES;
+CLANG_ENABLE_OBJC_WEAK = YES;
+CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+CLANG_WARN_BOOL_CONVERSION = YES;
+CLANG_WARN_COMMA = YES;
+CLANG_WARN_CONSTANT_CONVERSION = YES;
+CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+CLANG_WARN_EMPTY_BODY = YES;
+CLANG_WARN_ENUM_CONVERSION = YES;
+CLANG_WARN_INFINITE_RECURSION = YES;
+CLANG_WARN_INT_CONVERSION = YES;
+CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+CLANG_WARN_STRICT_PROTOTYPES = YES;
+CLANG_WARN_SUSPICIOUS_MOVE = YES;
+CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+CLANG_WARN_UNREACHABLE_CODE = YES;
+CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+COPY_PHASE_STRIP = NO;
+CURRENT_PROJECT_VERSION = 1;
+DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+ENABLE_NS_ASSERTIONS = NO;
+ENABLE_STRICT_OBJC_MSGSEND = YES;
+ENABLE_USER_SCRIPT_SANDBOXING = YES;
+GCC_C_LANGUAGE_STANDARD = gnu11;
+GCC_NO_COMMON_BLOCKS = YES;
+GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+GCC_WARN_UNDECLARED_SELECTOR = YES;
+GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+GCC_WARN_UNUSED_FUNCTION = YES;
+GCC_WARN_UNUSED_VARIABLE = YES;
+IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+MARKETING_VERSION = 0.0.0;
+MTL_ENABLE_DEBUG_INFO = NO;
+MTL_FAST_MATH = YES;
+PRODUCT_NAME = "$(TARGET_NAME)";
+SWIFT_COMPILATION_MODE = wholemodule;
+SWIFT_OPTIMIZATION_LEVEL = "-O";
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+SWIFT_VERSION = 6.0;
+XINU_MADE_AT = "";
+XINU_PUSH_ENVIRONMENT = development;
+DEBUG_INFORMATION_FORMAT = dwarf;
+ENABLE_TESTABILITY = YES;
+GCC_DYNAMIC_NO_PIC = NO;
+GCC_OPTIMIZATION_LEVEL = 0;
+GCC_PREPROCESSOR_DEFINITIONS = (
+"DEBUG=1",
+MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+ONLY_ACTIVE_ARCH = YES;
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) SURFACES";
+SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+isa = XCConfigurationList;
+buildConfigurations = (
+defaultConfigurationIsVisible = 0;
+defaultConfigurationName = Debug;
+/* End XCConfigurationList section */
+/* Begin XCLocalSwiftPackageReference section */
+isa = XCLocalSwiftPackageReference;
+relativePath = ../shared/Packages/XinuPlatform;
+relativePath = ../shared/Packages/XinuSecurity;
+relativePath = ../shared/Packages/XinuSync;
+relativePath = ../shared/Packages/XinuFeatures;
+relativePath = ../shared/Packages/Look;
+relativePath = ../shared/Packages/XinuCards;
+relativePath = ../shared/Packages/XinuRooms;
+relativePath = ../shared/Packages/XinuLink;
+relativePath = ../shared/Packages/XinuSpeech;
+relativePath = ../shared/Packages/XinuWrist;
+relativePath = Packages/XinuShared;
+/* End XCLocalSwiftPackageReference section */
+/* Begin XCSwiftPackageProductDependency section */
+isa = XCSwiftPackageProductDependency;
+productName = XinuPlatform;
+productName = XinuCompat;
+productName = XinuDemo;
+productName = XinuSecurity;
+productName = XinuCards;
+productName = XinuRooms;
+productName = Look;
+productName = XinuLink;
+productName = XinuSync;
+productName = XinuShared;
+productName = XinuFeatures;
+productName = XinuSpeech;
+productName = XinuSpeechSystem;
+productName = XinuWrist;
+/* End XCSwiftPackageProductDependency section */
+rootObject = ID;
+}
+
+# Its workspace
+<?xml version="1.0" encoding="UTF-8"?>
+<Workspace
+version = "1.0">
+<FileRef
+location = "self:">
+</FileRef>
+</Workspace>
+
+# Its scheme
+<Scheme
+LastUpgradeVersion = "1600"
+version = "1.7">
+<BuildAction
+parallelizeBuildables = "YES"
+buildImplicitDependencies = "YES"
+buildArchitectures = "Automatic"
+runPostActionsOnFailure = "NO">
+<BuildActionEntries>
+<BuildActionEntry
+buildForTesting = "YES"
+buildForRunning = "YES"
+buildForProfiling = "YES"
+buildForArchiving = "YES"
+buildForAnalyzing = "YES">
+<BuildableReference
+BuildableIdentifier = "primary"
+BlueprintIdentifier = "ID"
+BuildableName = "XinuPhone.app"
+BlueprintName = "XinuPhone"
+ReferencedContainer = "container:XinuPhone.xcodeproj">
+</BuildableReference>
+</BuildActionEntry>
+buildForRunning = "NO"
+buildForProfiling = "NO"
+buildForArchiving = "NO"
+buildForAnalyzing = "NO">
+BuildableName = "XinuPhoneTests.xctest"
+BlueprintName = "XinuPhoneTests"
+BuildableName = "XinuPhoneUITests.xctest"
+BlueprintName = "XinuPhoneUITests"
+</BuildActionEntries>
+</BuildAction>
+<TestAction
+buildConfiguration = "Debug"
+selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
+selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
+shouldUseLaunchSchemeArgsEnv = "YES"
+onlyGenerateCoverageForSpecifiedTargets = "NO">
+<MacroExpansion>
+</MacroExpansion>
+<Testables>
+<TestableReference
+skipped = "NO"
+parallelizable = "NO">
+</TestableReference>
+</Testables>
+<CommandLineArguments>
+</CommandLineArguments>
+</TestAction>
+<LaunchAction
+launchStyle = "0"
+useCustomWorkingDirectory = "NO"
+ignoresPersistentStateOnLaunch = "NO"
+debugDocumentVersioning = "YES"
+debugServiceExtension = "internal"
+allowLocationSimulation = "YES">
+<BuildableProductRunnable
+runnableDebuggingMode = "0">
+</BuildableProductRunnable>
+</LaunchAction>
+<ProfileAction
+buildConfiguration = "Release"
+savedToolIdentifier = ""
+debugDocumentVersioning = "YES">
+</ProfileAction>
+<AnalyzeAction
+buildConfiguration = "Debug">
+</AnalyzeAction>
+<ArchiveAction
+revealArchiveInOrganizer = "YES">
+</ArchiveAction>
+</Scheme>
+
+# Config/XinuPhone-Info.plist
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>CFBundleDevelopmentRegion</key>
+<string>$(DEVELOPMENT_LANGUAGE)</string>
+<key>CFBundleExecutable</key>
+<string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key>
+<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key>
+<string>6.0</string>
+<key>CFBundleName</key>
+<string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key>
+<string>APPL</string>
+<key>CFBundleShortVersionString</key>
+<string>$(MARKETING_VERSION)</string>
+<key>CFBundleURLTypes</key>
+<array>
+<key>CFBundleURLName</key>
+<string>dev.example.xinubot</string>
+<key>CFBundleURLSchemes</key>
+<string>xinubot</string>
+<string>xinu</string>
+</array>
+</dict>
+# A shared bot: its file and its kind.
+<key>CFBundleDocumentTypes</key>
+<key>CFBundleTypeName</key>
+<string>Shared bot</string>
+<key>CFBundleTypeRole</key>
+<string>Viewer</string>
+<key>LSHandlerRank</key>
+<string>Owner</string>
+<key>LSItemContentTypes</key>
+<string>dev.example.xinubot.bot</string>
+<key>LSSupportsOpeningDocumentsInPlace</key>
+<false/>
+<key>UTExportedTypeDeclarations</key>
+<key>UTTypeConformsTo</key>
+<string>public.json</string>
+<key>UTTypeDescription</key>
+<string>Shared bot of Xinu Bot</string>
+<key>UTTypeIdentifier</key>
+<key>UTTypeTagSpecification</key>
+<key>public.filename-extension</key>
+<key>CFBundleVersion</key>
+<string>$(CURRENT_PROJECT_VERSION)</string>
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
+<key>UIBackgroundModes</key>
+<string>audio</string>
+<string>fetch</string>
+<string>remote-notification</string>
+# Without it the phone sets no alarm for a reminder that the owner wants to hear as one. It is no entitlement (CHANGES 1328).
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
+<key>NSBonjourServices</key>
+<string>_xinu-link._udp</string>
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
+<key>XinuMadeAt</key>
+<string>$(XINU_MADE_AT)</string>
+<key>XinuSharedGroup</key>
+<string>$(XINU_SHARED_GROUP)</string>
+</plist>
+
+# Config/XinuNotices-Info.plist
+<key>CFBundleDisplayName</key>
+<string>Xinu Bot</string>
+<string>XPC!</string>
+<string>A notice makes no second sound when the real alarm for the same reminder rings on this phone.</string>
+<key>NSExtension</key>
+<key>NSExtensionPointIdentifier</key>
+<string>com.apple.usernotifications.service</string>
+<key>NSExtensionPrincipalClass</key>
+<string>$(PRODUCT_MODULE_NAME).NoticeService</string>
+
+# Config/XinuShare-Info.plist
+<key>XinuAppGroup</key>
+<string>$(XINU_APP_GROUP)</string>
+<string>com.apple.share-services</string>
+<string>ShareController</string>
+<key>NSExtensionAttributes</key>
+<key>NSExtensionActivationRule</key>
+<key>NSExtensionActivationDictionaryVersion</key>
+<integer>2</integer>
+<key>NSExtensionActivationSupportsText</key>
+<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
+<integer>1000</integer>
+<key>NSExtensionActivationSupportsImageWithMaxCount</key>
+<integer>1000</integer>
+<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
+<integer>1000</integer>
+<key>NSExtensionActivationSupportsFileWithMaxCount</key>
+<integer>1000</integer>
+
+# Config/XinuWidgets-Info.plist
+<string>com.apple.widgetkit-extension</string>
+<key>NSSupportsLiveActivities</key>
+<key>NSAlarmKitUsageDescription</key>
+<string>A reminder for which you ask for a real alarm sounds also when this phone is silent.</string>
+
+# Config/XinuWatch-Info.plist, and that the phone has it
+<key>WKApplication</key>
+<key>WKCompanionAppBundleIdentifier</key>
+<string>$(XINU_PHONE_ID)</string>
+<key>XinuHasWatch</key>
+
+# Config/*.entitlements
+<key>aps-environment</key>
+<string>$(XINU_PUSH_ENVIRONMENT)</string>
+<key>com.apple.developer.healthkit</key>
+<key>com.apple.developer.usernotifications.time-sensitive</key>
+<true/>
+<key>keychain-access-groups</key>
+<key>com.apple.security.application-groups</key>
+<string>$(XINU_TEAM).$(XINU_PHONE_ID)</string>

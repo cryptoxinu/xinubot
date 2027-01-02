@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { HomeFile, JsonObject } from '@xinu/proto';
 import { type BotsTest, RECIPE, botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { gitIn } from '../support/real-git.ts';
@@ -32,7 +32,10 @@ test('home.seed: one commit makes both spaces and one bot, once', async (t) => {
 
 test('home.outside_edit', async (t) => {
   const b = await botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
   // A card stands in a thread.
   b.thread();
@@ -133,33 +136,79 @@ test('home.outside_edit', async (t) => {
   });
 });
 
+for (const size of [60_000, 104_000])
+  test(`home.routes: an edit too long to preview cannot be taken back unseen with ${size} letters`, async (t) => {
+    const b = await botsStart(t);
+    const path = 'spaces/work/notes/long.md';
+    const text = 'a'.repeat(size);
+    const { commit = '' } = await b.edit(path, text, '');
+    const { commits } = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path } });
+    assert.deepEqual([commits[0]?.['stays'], commits[0]?.['back']], ['unavailable', undefined]);
+    await assert.rejects(
+      b.route('POST /home/revert', { body: { commit, clientOpId: 'op' } }),
+      codeIs('conflict'),
+    );
+    assert.equal(b.text(path), text);
+  });
+
 test('home.routes: an edit names what it changed, and is taken back', async (t) => {
   const b = await botsStart(t);
   const old = b.commitOf(SOUL);
   const was = b.text(SOUL);
   const { commit = '', changeId = '' } = await b.edit(SOUL, 'One.\n');
   assert.deepEqual(await b.route('GET /home/file', { query: { path: SOUL } }), {
-    ...{ path: SOUL, text: 'One.\n', commit },
+    ...{ path: SOUL, text: 'One.\n', commit, cap: 2000 },
   });
   await assert.rejects(b.edit(SOUL, 'Two.\n', old), (e: unknown) => {
     const { code, details } = e as { code: string; details: JsonObject };
     assert.deepEqual([code, details['text']], ['conflict', 'One.\n']);
     return true;
   });
-  const history = await b.route<{ commits: JsonObject[] }>('GET /home/history', {
+  const history = await b.route<{ commits: Record<string, string | undefined>[] }>('GET /home/history', {
     query: { path: SOUL, limit: 10 },
   });
   assert.deepEqual(
     history.commits.map((c) => c['commit']),
     [commit, old],
   );
+  // Each says what it changed, and what taking it back would change now, before anybody does that.
+  const [newest, first] = history.commits;
+  assert.match(newest?.['diff'] ?? '', /^\+One\.$/m);
+  assert.match(newest?.['back'] ?? '', /^-One\.$/m);
+  assert.deepEqual([newest?.['stays'], first?.['stays']], [undefined, 'first']);
   await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
   assert.equal(b.text(SOUL), was);
+  const after = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path: SOUL } });
+  const undone = after.commits.find((c) => c['changeId'] === changeId);
+  assert.deepEqual([undone?.['stays'], undone?.['back']], ['done', undefined]);
   for (const path of ['../xinu.db', 'bots/primary/../../x', 'spaces/work/accounts.yaml', 'nothing.txt'])
     await assert.rejects(b.edit(path, 'x'), codeIs('invalid_argument'), path);
   await assert.rejects(b.edit('rules/rules.yaml', 'items: []', ''), codeIs('invalid_argument'));
   await assert.rejects(b.route('GET /home/file', { query: { path: '../xinu.db' } }), codeIs('not_found'));
   await assert.rejects(b.edit('bots/nobody/SOUL.md', 'x', ''), codeIs('not_found'));
+});
+
+test('home.shipped: what nobody has changed yet can be read, listed and changed', async (t) => {
+  const b = await botsStart(t);
+  const file = (path: string) => b.route<HomeFile>('GET /home/file', { query: { path } });
+  const card = 'owner/voices/work-team/CARD.md';
+  const ours = await file(card);
+  assert.deepEqual([ours.commit, ours.cap], ['', 1500]);
+  assert.equal((ours.data as JsonObject)['register'], 'business');
+  const map = (await file('owner/audiences.yaml')).data as JsonObject;
+  assert.ok(Array.isArray(map['audiences']) && Array.isArray(map['map']));
+
+  const { commit = '' } = await b.edit(card, `${ours.text}Say hello first.\n`, '');
+  const mine = await file(card);
+  assert.deepEqual([mine.commit, mine.text.endsWith('Say hello first.\n')], [commit, true]);
+  // A folder names the ones that ship beside his own, each once.
+  const { files = [] } = await file('owner/voices/');
+  assert.deepEqual(
+    files.filter((f) => f.path === card),
+    [{ path: card, commit }],
+  );
+  assert.ok(files.some((f) => f.path === 'owner/voices/owner-chat/CARD.md' && f.commit === ''));
+  await assert.rejects(file('spaces/nowhere'), codeIs('not_found'));
 });
 
 test('bot.archive', async (t) => {
@@ -184,7 +233,7 @@ test('bot.archive', async (t) => {
   };
   assert.ok((await scopes()).includes('bot:ada@work'));
 
-  const { changeId } = await say(true);
+  await say(true);
   await rest();
   assert.ok(w.ctx.signal.aborted, 'the run at work ends');
   assert.deepEqual(slugs(b), ['primary active', 'ada archived', 'ben active']);
@@ -203,8 +252,10 @@ test('bot.archive', async (t) => {
   await say(false);
   assert.deepEqual(slugs(b), ['primary active', 'ada active', 'ben active']);
   // One tap takes it back from the history too.
-  await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } }).catch(() => undefined);
-  await say(false);
+  const { changeId } = await say(true);
+  assert.deepEqual(slugs(b), ['primary active', 'ada archived', 'ben active']);
+  await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
+  assert.deepEqual(slugs(b), ['primary active', 'ada active', 'ben active']);
 
   await assert.rejects(say(true, 'primary'), codeIs('conflict'));
   const path = 'bots/ada/BOT.yaml';
@@ -267,9 +318,13 @@ test('bot.remove_keeps: what is shared, what ends and what a revert brings back'
     assert.deepEqual([state, report.error], ['failed', 'conflict']);
   });
   await t.test('a revert brings the folder back, and no right before a signature', async () => {
-    const back = await b.route<{ pendingId: string }>('POST /home/revert', {
+    const back = await b.route<{ pendingId: string; changeId: string }>('POST /home/revert', {
       body: { commit: changeId, clientOpId: 'op' },
     });
+    await assert.rejects(
+      b.route('POST /home/revert', { body: { commit: back.changeId, clientOpId: 'op' } }),
+      codeIs('conflict'),
+    );
     const rights = () => b.read((r) => b.port('roster').find(r, 'ada')?.rights);
     assert.equal(b.text('bots/ada/SOUL.md'), 'Ada keeps the reading list.\n');
     assert.deepEqual([rights()?.spaces, rights()?.allow], [[], []]);
@@ -285,12 +340,28 @@ test('bot.remove_keeps: what is shared, what ends and what a revert brings back'
     assert.deepEqual(shared, []);
     await assert.rejects(remove('primary', false), codeIs('conflict'));
   });
-  await t.test('taking back the making of a bot is a removal', async () => {
+  await t.test('the history of even one file cannot remove a bot', async () => {
     await b.made('cleo');
-    const [made] = b.read((r) =>
-      r.prepare('SELECT change_id FROM home_changes ORDER BY n DESC LIMIT 1').all([]),
-    );
-    await b.route('POST /home/revert', { body: { commit: made?.['change_id'] as Json, clientOpId: 'op' } });
-    assert.ok(!slugs(b).some((s) => s.startsWith('cleo')));
+    const permission = b.grant({
+      ...{ tool: 'fixture_send', operation: 'send', bot: 'cleo' },
+      subject: { kind: 'account', account: b.mail },
+    });
+    const state = b.grantRow(permission).state;
+    const path = 'bots/cleo/SOUL.md';
+    const { commits } = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path } });
+    const [made] = commits;
+    assert.deepEqual([made?.['stays'], made?.['back']], ['remove', undefined]);
+    const before = b.commits();
+    for (const commit of [made?.['changeId'], made?.['commit']]) {
+      assert.ok(typeof commit === 'string');
+      await assert.rejects(
+        b.route('POST /home/revert', { body: { commit, clientOpId: 'op' } }),
+        codeIs('conflict'),
+      );
+    }
+    assert.equal(b.commits(), before);
+    assert.equal(b.grantRow(permission).state, state);
+    assert.ok(slugs(b).includes('cleo active'));
+    assert.deepEqual(shared, []);
   });
 });

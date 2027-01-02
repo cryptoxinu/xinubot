@@ -43,6 +43,8 @@ public actor PairingDesk {
 
   /// The daemon stops waiting for `local_auth` after 120 seconds. Ending first leaves both sides with the same answer.
   static let patience: Double = 115
+  /// The bytes of a one-time code. A phone takes no other text for one.
+  private static let codeLength = 16
 
   private let state: StateBox
   private let secrets: Secrets
@@ -50,6 +52,10 @@ public actor PairingDesk {
   private let clock: any HostClock
   private let isLocked: @Sendable () -> Bool
   private let wantsEnclave: Bool
+  /// How a phone finds this Mac. Nil where the daemon knows it itself.
+  private let place: @Sendable () throws -> LinkPlace?
+  /// Signs what this Mac itself says. A phone gets its public half with the code.
+  private let signer: (any HostSigning)?
   private var current: Current?
   /// What was stored before the new device answered.
   private var stored = false
@@ -57,32 +63,82 @@ public actor PairingDesk {
   /// `wantsEnclave` is true in a release: an approval key made in software is then refused.
   public init(
     state: StateBox, secrets: Secrets, prompts: any OwnerPrompts, clock: any HostClock,
-    wantsEnclave: Bool, isLocked: @escaping @Sendable () -> Bool
+    wantsEnclave: Bool, place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+    signer: (any HostSigning)? = nil, isLocked: @escaping @Sendable () -> Bool
   ) {
     self.state = state
     self.secrets = secrets
     self.prompts = prompts
     self.clock = clock
     self.wantsEnclave = wantsEnclave
+    self.place = place
+    self.signer = signer
     self.isLocked = isLocked
   }
 
   /// Only the window of the app calls this. It takes the place of the attempt before it, whose question closes.
   public func open(_ daemon: any DaemonCalling) async throws -> PairingBegun {
     guard !isLocked() else { throw Self.locked }
+    let link = try place()
     if let before = current { await end(before, "Another code took its place.") }
     let new = Current(daemon: daemon)
     current = new
-    let begun: PairingBegun = try await daemon.call(.daemonPairingBegin, Nothing())
+    var begun: PairingBegun = try await daemon.call(
+      .daemonPairingBegin, PairingBeginParams(link: link))
     // The window may be gone and the Mac locked by now.
     guard current?.id == new.id, !isLocked() else {
       if current?.id == new.id { current?.stage = .ended(Self.wasLocked) }
       await Self.cancel(begun.pairingId, daemon)
-      throw isLocked() ? Self.locked : HelperFailure(.conflict, "the window was closed")
+      throw isLocked() ? Self.locked : HelperFailure(.conflict, "The window was closed.")
     }
     current?.pairingId = begun.pairingId
+    do { begun.qr = try text(of: begun, link) } catch {
+      // The daemon has opened its code already, so it must hear that nobody will scan it.
+      current?.stage = .ended("The code could not be made.")
+      await Self.cancel(begun.pairingId, daemon)
+      throw error
+    }
     current?.stage = .code(begun)
     return begun
+  }
+
+  /// What the phone reads. This Mac writes it itself, and the daemon gives only the one-time code: the keys in it are
+  /// those that the phone will trust, and a daemon that was taken over must not name one of its own. The name of a Mac
+  /// that is found without the link is known to the daemon alone, and leads to nobody without the key beside it.
+  private func text(of begun: PairingBegun, _ link: LinkPlace?) throws -> String {
+    guard bytes(ofBase64url: begun.code)?.count == Self.codeLength else {
+      throw HelperFailure(.toolFailed, "the daemon gave no code")
+    }
+    let own = base64url(try secrets.identity().publicKey.x963Representation)
+    var text: JSONObject = [
+      "v": .integer(1), "code": .string(begun.code),
+      "daemonKeyHash": .string(daemonKeyHash(of: own)),
+    ]
+    if let link {
+      text["link"] = try jsonValue(link)
+    } else {
+      let given = try? JSONDecoder().decode(JSONValue.self, from: Data(begun.qr.utf8))
+      guard case .string(let host)? = given?.fields["host"], !host.isEmpty else {
+        throw HelperFailure(.toolFailed, "the daemon named no place for this Mac")
+      }
+      text["host"] = .string(host)
+    }
+    if let key = try signingKey() { text["hostSign"] = .string(base64url(key)) }
+    return try canonicalJson(.object(text))
+  }
+
+  /// The way out when that key cannot be read. The window calls it once the owner has said so, and no daemon can.
+  public func replaceSigningKey() throws {
+    guard !isLocked() else { throw Self.locked }
+    try signer?.replaceUnreadable()
+  }
+
+  /// Compressed, so that the code stays easy to scan. A Mac without a Secure Enclave has none, and the phone knows then
+  /// that nothing the daemon says of this Mac's keys is proven.
+  private func signingKey() throws -> Data? {
+    do { return try signer?.publicKey().compressedRepresentation } catch let error as HelperFailure
+      where error.code == .vaultUnavailable
+    { return nil }
   }
 
   /// How it stands now. The window asks every second, so a code that is over, or a Mac that was locked, shows at once.

@@ -16,11 +16,9 @@ import { stringify } from 'yaml';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
 import type { PolicyChanges } from './changes.ts';
 import {
@@ -35,7 +33,7 @@ import {
 } from './file-state.ts';
 import { type Entry, GRANT_FIELDS, LIST, Unusable, entriesIn, entry, onLine } from './rules-text.ts';
 import { itemsInForce } from './signed-items.ts';
-import { FILE_KINDS, mintFrom, settingItem, wholeEntry } from './staging.ts';
+import { FILE_KINDS, settingItem, wholeEntry } from './staging.ts';
 import type { FileLine } from './waiting.ts';
 
 const HEAD =
@@ -48,8 +46,6 @@ export interface RulesFileParts {
   clock: Clock;
   log: Logger;
   changes: PolicyChanges;
-  bots: Bots;
-  newId: ReturnType<typeof idMaker>;
   /** `home/rules` in the data folder. */
   folder: string;
 }
@@ -129,7 +125,7 @@ export class RulesFiles {
       if (!isOpen(e.key, e.digest) || current?.digest === e.digest) continue;
       const isItem = file === 'rules.yaml';
       const line = onLine(isItem ? e.valueLine : e.line, () =>
-        isItem ? this.#itemLine(t, e, base, current) : this.#grantLine(t, e, base, current),
+        isItem ? this.#itemLine(t, e, base, current) : this.#grantLine(e, base, current),
       );
       if (line !== null) lines.push(line);
     }
@@ -157,21 +153,14 @@ export class RulesFiles {
     return { key: e.key, digest: e.digest, item: whole };
   }
 
-  #grantLine(t: Tx, e: Entry, base: Written['entries'], current: Entry | undefined): FileLine | null {
+  #grantLine(e: Entry, base: Written['entries'], current: Entry | undefined): null {
     const wanted = pick(e.content, GRANT_FIELDS);
-    if (current !== undefined && digestOf(pick(current.content, GRANT_FIELDS)) === digestOf(wanted)) {
-      if (base[e.key] === undefined) return null;
-      throw new Unusable('the state and the end of a grant are changed in the app');
-    }
-    const { newId, clock, bots } = this.#o;
-    const { item, body } = mintFrom(t, [{ kind: 'grant', ...wanted }], {
-      ...{ grantId: newId('grt'), now: clock.now(), bots },
-    });
-    const switches = { tainted: item.coversTainted === true, disclosure: item.coversDisclosure === true };
-    return {
-      ...{ key: e.key, digest: e.digest, grant: { body, switches } },
-      ...(current === undefined ? {} : { ends: e.key }),
-    };
+    const isSame =
+      current !== undefined && digestOf(pick(current.content, GRANT_FIELDS)) === digestOf(wanted);
+    if (isSame && base[e.key] === undefined) return null;
+    throw new Unusable(
+      'what a bot may do without asking is a term of a mandate, which is changed in the app',
+    );
   }
 
   /** The file stays as it is, and the owner hears of it once. */
@@ -207,6 +196,42 @@ export class RulesFiles {
     }
     renameSync(fresh, path);
     return true;
+  }
+}
+
+/** The files of `home/rules/` with something of the owner's that has no answer yet, or that cannot be used. */
+export interface RulesEdits {
+  /** Made on the same rules as the older data has. So a way back brings the file along, and it asks again. */
+  edits: RulesFile[];
+  /** Made on others, or nobody can say so. A file holds all rules, and some of these are not in force there. */
+  lies: RulesFile[];
+}
+/** `r`: the data that was in force with this `home/`, `older` the data that comes back. Null: it cannot be read. */
+export function rulesEdits(r: Reader | null, older: Reader | null, home: string): RulesEdits {
+  const found: RulesEdits = { edits: [], lies: [] };
+  for (const file of RULES_FILES) {
+    try {
+      const text = readFile(join(home, 'rules', file));
+      if (text === null) continue;
+      const base = baseOf(r, file, sha256Hex(text));
+      if (base === 'untouched') continue;
+      const then = older === null ? null : (readState(older, file).written?.entries ?? null);
+      const isSameBase = base !== null && then !== null && sameJson(base, then);
+      found[isSameBase ? 'edits' : 'lies'].push(file);
+    } catch {
+      // What is no plain file was told, and is not brought along.
+      found.lies.push(file);
+    }
+  }
+  return found;
+}
+/** What a file with this text was made from. Null: the data says it in another way. */
+function baseOf(r: Reader | null, file: RulesFile, text: string): Written['entries'] | 'untouched' | null {
+  try {
+    const { written, next } = r === null ? { written: null } : readState(r, file);
+    return [written?.text, next?.text].includes(text) ? 'untouched' : (written?.entries ?? null);
+  } catch {
+    return null;
   }
 }
 

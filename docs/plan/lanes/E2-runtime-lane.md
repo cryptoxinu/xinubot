@@ -19,7 +19,36 @@ judged alone.
 **ACP** is the Agent Client Protocol: JSON-RPC between a client and an agent program over standard input and output.
 **MCP** is the Model Context Protocol, by which an agent program calls tools that a server offers.
 
-## What needs the owner
+**Narrowed by L39 for Claude (2026-12-23, R-147).** Claude Code on the owner's plan is served for attended turns by lane
+L39 through the official Claude Agent SDK, so this spike no longer needs to run Claude Code to decide whether to build a
+Claude adapter: run E2 for **Codex and Antigravity** (and keep Claude Code here only if a future ACP-specific need for
+Claude appears). Everything else in this spike is unchanged.
+
+**Codex done early (2026-12-25, R-565).** A bot is to use OpenAI's models on the owner's own ChatGPT plan, so the Codex part
+ran before Phase 6 and in another form: the pages were read by the builder and recorded with address and date, the
+unmodified program was started on a GitHub runner **without a login**, and it was driven through its own `app-server`
+and not over ACP. `spike-results/E2.md` says what that shows and what only the first real sign-in can show. What follows
+holds for the next vendor.
+
+## Antigravity (2026-12-27, R-638): three gates
+
+This wins over the rest of this page where they differ.
+
+| Gate | Needs of the owner | Passes when |
+|---|---|---|
+| 1. The look, on a GitHub runner, without a sign-in | Nothing. The terms were read and are recorded in R-638 with their date | The list below is filled in `spike-results/E2.md`, each line with "seen, good", "seen, bad" or "not seen" |
+| 2. Whether the adapter is built | Nothing | Every line is "seen, good". One "seen, bad" ends the slice. One "not seen" lets it wait; it is never read as a pass |
+| 3. The first real sign-in, after the adapter has passed against its stand-in | Presence: signs in by hand, confirms that data use is off, starts each try, looks at the usage page after it | The live tests of the table "Tests to write first", and memory at or under 1.2 GB. Until then the plan is offered to no bot |
+
+**What gate 1 has to see:** (1) the version, where it comes from, and the digest by which it is pinned; (2) that the
+chosen copy runs and no other; (3) every tool that the program offers a model, recorded at a stand-in of ours, with all
+its switches off and with our MCP server alone; (4) that a call which was never offered does nothing; (5) that a hostile
+project file, hook, plug-in or foreign server changes nothing; (6) which files it writes and which hosts it asks for, in the
+command sandbox; (7) whether a token of ours can change every turn, and whether cancel leaves no child; (8) whether it
+keeps to one conversation over ACP and never to single model requests. If it asks for a sign-in before it talks to a
+model, lines 3, 4, 5 and 8 are "not seen", and gate 2 says wait.
+
+## What needs the owner, for any other vendor
 
 The first item comes before any code runs. Without it the spike does not start.
 

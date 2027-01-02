@@ -17,7 +17,8 @@ import type {
   Wire,
 } from '../../../daemon/src/models/types.ts';
 import type { Clock } from '../../../daemon/src/ports.ts';
-import { type RouteHandler, routes } from '../../../daemon/src/routes.ts';
+import { type RouteHandler, type RouteInput, routes } from '../../../daemon/src/routes.ts';
+import { openEyes } from '../../../daemon/test/support/open-eyes.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.ts';
 import { NO_LABELS } from '../../../daemon/test/support/temp-store.ts';
@@ -95,7 +96,9 @@ export async function liveLab(
   ]);
   const f = fakeStart(t as TestContext);
   const stand = fakeModule('stand-ins', {
-    wire: (h) =>
+    wire(h) {
+      // The picture of the probe is drawn by the probe itself and small enough to go as it is.
+      h.provide('pictures', openEyes(h));
       h.provide('secretSource', {
         get: (name) => {
           const value = keys.get(name) ?? '';
@@ -103,7 +106,8 @@ export async function liveLab(
             ? Promise.reject(new XinuError('provider_auth', `there is no key for ${slug}`))
             : Promise.resolve(value);
         },
-      }),
+      });
+    },
   });
   const daemon = await f.start([stand, modelsModule()], { clock });
   const { host, store } = f;
@@ -138,10 +142,10 @@ export async function liveLab(
 
   // The product's own way to a first entry: it reads the catalogue and names a model for each role (rule 29).
   const route = routes.get('GET /models') as RouteHandler<
-    { provider: string; spaces: string },
+    RouteInput<null, { provider: string; spaces: string }>,
     { models: ModelInfo[]; suggested: { entry: { models: { model: string; role?: string }[] } }[] }
   >;
-  const q = { provider: slug, spaces: 'personal' };
+  const q = { params: {}, query: { provider: slug, spaces: 'personal' }, body: null };
   const caller = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
   const prepared = await route.prepare?.(q, caller);
   const { models, suggested } = store.tx((tx) => route.handle(tx, q, caller, prepared)).response;
@@ -172,7 +176,10 @@ export async function liveLab(
   const highest = new Map<string, number>();
   const measured: Measured = { ratios: [], firstTextMs: [], abortMs: [] };
   const attempts: AttemptGate = {
-    ratio: (ref) => lab.ratio(ref.model),
+    // Charge up to one token per UTF-8 byte of the serialized request, including all framing.
+    // The price book adds the image allowance and the full reply limit separately.
+    frameBytes: 8192,
+    ratio: () => 1,
     before(a) {
       const ticket = ledger.reserve(a.worstCaseMicro);
       under.set(ticket, { bytes: a.requestBytes, model: a.ref.model });
@@ -182,7 +189,7 @@ export async function liveLab(
     after(ticket, r) {
       // It was handed back, so nothing left.
       if (r === null) lab.sent -= 1;
-      ledger.settle(ticket, r?.costMicro ?? 0, r?.assumedFreeMicro);
+      ledger.settle(ticket, r?.costMicro ?? 0, r?.assumedFreeMicro, r?.estimated);
       const { bytes: size, model } = under.get(ticket) ?? { bytes: 0, model: '' };
       const all = r === null ? 0 : r.usage.input + r.usage.cachedRead + r.usage.cacheWrite;
       if (size > 0 && all > 0) {
@@ -201,8 +208,8 @@ export async function liveLab(
       return { provider: slug, model, profile: strange };
     },
     request: (r) => ({
-      ...{ chain: [], tools: [], system: [], messages: [], attempts },
-      policy: { spaces: ['personal'], dataClass: 'public', private: false },
+      ...{ threadId: 'thr_lab', chain: [], tools: [], system: [], messages: [], attempts },
+      policy: { spaces: ['personal'], dataClass: 'public', private: false, health: false },
       ...{ maxOutputTokens: 1_000, cacheTtl: 'short' },
       ...r,
     }),

@@ -6,7 +6,7 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
   public var pid: Int32
   /// Unix seconds.
   public var startedAt: Int
-  /// `host`, `daemon`, `browser`, `container` or `job`.
+  /// `host`, one of `HostChild`, `browser`, `container` or `job`.
   public var role: String
   /// It leads a group of its own, which ends with it.
   public var group: Bool
@@ -29,6 +29,35 @@ public struct ProcessRecord: Codable, Sendable, Equatable {
     self.init(
       pid: pid, startedAt: facts.seconds, role: role, group: group, startedMicros: facts.micros,
       boot: boot)
+  }
+}
+
+/// Why a process of ours could not be written down. Stop would not find it, so it may not run.
+public struct Unrecorded: Error, Equatable {
+  /// What the system answered. Nil when it does not say which process it is, or when the reason is none of the system's.
+  let code: Int32?
+  let said: String
+  static let unseen = Unrecorded(code: nil, said: "it does not say when the program began")
+
+  init(code: Int32) { self.init(code: code, said: "\(String(cString: strerror(code))) (\(code))") }
+  private init(code: Int32?, said: String) {
+    self.code = code
+    self.said = said
+  }
+  /// Foundation carries the answer of the system inside of its own error.
+  init(_ error: any Error) {
+    let all = sequence(first: error as NSError) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }
+    if let one = all.first(where: { $0.domain == NSPOSIXErrorDomain }) {
+      self.init(code: Int32(clamping: one.code))
+    } else {
+      self.init(code: nil, said: error.localizedDescription)
+    }
+  }
+
+  var isFull: Bool { code == ENOSPC }
+  var sentence: String {
+    "Xinu Host could not write down what it runs, which Stop needs. "
+      + "So Xinu Bot was not started. This Mac says: \(said)."
   }
 }
 
@@ -62,19 +91,56 @@ public struct RunFolder: Sendable {
   private func write(_ data: Data, to file: URL) throws {
     let new = folder.appending(path: ".\(UUID().uuidString)")
     let path = new.path(percentEncoded: false)
-    guard
-      FileManager.default.createFile(
-        atPath: path, contents: data, attributes: [.posixPermissions: 0o600]),
-      rename(path, file.path(percentEncoded: false)) == 0
-    else {
-      try? FileManager.default.removeItem(at: new)
-      throw CocoaError(.fileWriteUnknown)
+    let end = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+    guard end >= 0 else { throw Self.failure() }
+    do {
+      defer { close(end) }
+      try data.withUnsafeBytes { all in
+        var sent = 0
+        while sent < all.count {
+          let count = Darwin.write(end, all.baseAddress! + sent, all.count - sent)
+          if count < 0 && errno == EINTR { continue }
+          guard count > 0 else { throw Self.failure() }
+          sent += count
+        }
+      }
+      guard rename(path, file.path(percentEncoded: false)) == 0 else { throw Self.failure() }
+    } catch {
+      unlink(path)
+      throw error
     }
+  }
+  /// What the system answered last.
+  private static func failure() -> POSIXError {
+    POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
   }
 
   private static func isMissing(_ file: URL) -> Bool {
     var info = stat()
     return lstat(file.path(percentEncoded: false), &info) != 0 && errno == ENOENT
+  }
+
+  func replaceReader(with token: String?) throws {
+    var info = stat()
+    guard lstat(folder.path(percentEncoded: false), &info) == 0, info.st_uid == getuid(),
+      info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o077 == 0
+    else { throw POSIXError(.EACCES) }
+    let file = folder.appending(path: "update-reader")
+    if let token {
+      try write(Data(token.utf8), to: file)
+    } else if unlink(file.path(percentEncoded: false)) != 0 && errno != ENOENT {
+      throw Self.failure()
+    }
+  }
+
+  /// The file of the lock of the one that writes here, made as the daemon makes it.
+  func lockFile() throws -> String {
+    try make(folder)
+    let path = folder.appending(path: "writer.lock").path(percentEncoded: false)
+    let file = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
+    guard file >= 0 else { throw CocoaError(.fileWriteUnknown) }
+    close(file)
+    return path
   }
 
   public var mark: StopMark {
@@ -100,6 +166,20 @@ public struct RunFolder: Sendable {
     try make(processes)
     let file = processes.appending(path: "\(record.pid).json")
     try write(JSONEncoder().encode(record), to: file)
+  }
+  /// Writes down a program that was just started. Where that fails Stop would not find it, and then it may not run.
+  func add(_ child: HostChild, _ process: any RunningDaemon, _ table: any ProcessTable)
+    throws(Unrecorded) -> ProcessRecord
+  {
+    try add(pid: process.pid, role: child.rawValue, group: true, table)
+  }
+  func add(pid: Int32, role: String, group: Bool, _ table: any ProcessTable)
+    throws(Unrecorded) -> ProcessRecord
+  {
+    guard case .there(let facts) = table.look(pid) else { throw .unseen }
+    let record = ProcessRecord(pid: pid, facts, role: role, group: group, boot: table.boot())
+    do { try add(record) } catch { throw Unrecorded(error) }
+    return record
   }
   /// False when it is still there. Whoever says that everything ended has to look at the answer.
   @discardableResult

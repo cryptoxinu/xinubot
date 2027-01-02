@@ -60,7 +60,7 @@ async function lab(t: TestContext, answer: Answer, kind: string | null = 'phone'
         got.push(m);
         return give.answer(m, ctx);
       });
-      registerTurnHandler('b', 1, passes('b'));
+      registerTurnHandler('b', 2, passes('b'));
       registerTurnHandler('a', 1, passes('a'));
     },
     prepare: (tx) => {
@@ -91,7 +91,7 @@ test('handlers.handled: the run ends with the card and no request, and the next 
   assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-5).join(''));
   assert.equal(handledBy(run), 'the test');
   assert.deepEqual([x.asked.length, x.run(run).spentMicro, shown()], [0, 0, [SHOWN]]);
-  assert.deepEqual(asked, ['a', 'b', 'the test'], 'by order, then by name, and none after it');
+  assert.deepEqual(asked, ['a', 'b', 'the test'], 'by order, and none after it');
   const [m] = x.messages(thread);
   assert.deepEqual(got, [
     { id: m?.id, words: ASKED, threadId: thread, runId: run, bot: 'primary', space: 'work' },
@@ -144,7 +144,7 @@ test('handlers.history: what was answered stays with its message over a quiet ti
   assert.ok(all.includes(SHOWN), all);
 });
 
-test('handlers.pass: one that throws, shows nothing or is late has written nothing, and the model is asked', async (t) => {
+test('handlers.pass: one that throws or shows nothing has written nothing, and the model is asked', async (t) => {
   const { x, thread, give, handledBy, shown, asked } = await lab(t, () => 'pass');
   const wrong = (what: (t: Tx, m: FirstMessage) => unknown): Answer => {
     return (m) => ({ handled: (tx) => what(tx, m) as undefined });
@@ -164,10 +164,6 @@ test('handlers.pass: one that throws, shows nothing or is late has written nothi
       card(tx, m);
       return Promise.resolve();
     }),
-    'its writes take too long': wrong((tx, m) => {
-      card(tx, m);
-      void x.clock.jump(201);
-    }),
   };
   for (const [name, answer] of Object.entries(cases)) {
     give.answer = answer;
@@ -179,6 +175,29 @@ test('handlers.pass: one that throws, shows nothing or is late has written nothi
     assert.deepEqual(asked.slice(before), ['a', 'b', 'the test', 'last'], name);
     assert.equal(count(textOf(x.script.seen.at(-1)), name), 1, name);
   }
+});
+
+test('handlers.stall: an answer that is there is used, although the computer stood still before or while it was written', async (t) => {
+  const { x, thread, give, handledBy, shown } = await lab(t, () => 'pass');
+  const stalls: Record<string, Answer> = {
+    'before it answers': (m, ctx) => {
+      void x.clock.jump(5_000);
+      return shows('before')(m, ctx);
+    },
+    'while it writes': (m) => ({
+      handled: (tx) => {
+        void x.clock.jump(5_000);
+        return card(tx, m, 'while') as undefined;
+      },
+    }),
+  };
+  for (const [name, answer] of Object.entries(stalls)) {
+    give.answer = answer;
+    const run = await x.ask(thread, name);
+    assert.deepEqual([x.run(run).state, handledBy(run)], ['succeeded', 'the test'], name);
+  }
+  assert.deepEqual(shown(), ['before', 'while']);
+  assert.equal(x.script.seen.length, 0, 'no model was asked');
 });
 
 test('handlers.late: after 200 ms the run goes on, and what the handler answers then is not written', async (t) => {

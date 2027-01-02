@@ -40,22 +40,62 @@
           "space": "work",
           "notify": "inbox"
         },
+        "gate": {
+          "builtin": "pipeline.participant",
+          "params": {}
+        },
         "missed": "run_once",
         "model": "background",
         "name": "After mail from an investor",
         "priority": "normal",
-        "prompt": "A mail from an investor has arrived. Bring the row of this firm in the pipeline up to date. When the mail asks for something, raise a card that says what, with the offer to draft a reply.",
+        "prompt": "Write each mail or meeting of the list into the pipeline, as the list says.",
         "slug": "investor-mail",
         "tools": [
-          "mail",
-          "memory",
           "tracker"
         ],
         "trigger": {
           "kind": "message",
-          "filter": []
+          "filter": [
+            {
+              "field": "authenticated",
+              "op": "equals",
+              "value": "true"
+            }
+          ]
         },
-        "why": "What an investor asks for is in the words of the mail and in no field."
+        "why": "What an investor writes is in the words of the mail and in no field."
+      }
+    },
+    {
+      "slug": "after-the-meeting",
+      "automation": {
+        "budget": {
+          "perRunMicro": 100000,
+          "perDayMicro": 300000
+        },
+        "delivery": {
+          "space": "work",
+          "notify": "inbox"
+        },
+        "gate": {
+          "builtin": "pipeline.participant",
+          "params": {}
+        },
+        "missed": "run_once",
+        "model": "background",
+        "name": "After a meeting with an investor",
+        "priority": "normal",
+        "prompt": "Write each mail or meeting of the list into the pipeline, as the list says.",
+        "slug": "after-the-meeting",
+        "tools": [
+          "tracker"
+        ],
+        "trigger": {
+          "kind": "calendar",
+          "after": true,
+          "offset": 15
+        },
+        "why": "What comes next is in the words of the invitation and in no field."
       }
     },
     {
@@ -89,6 +129,32 @@
           "offset": 120
         },
         "why": "A brief joins mail, notes and rows that differ for every firm."
+      }
+    },
+    {
+      "slug": "investors-on-friday",
+      "automation": {
+        "budget": {
+          "perRunMicro": 0,
+          "perDayMicro": 0
+        },
+        "delivery": {
+          "space": "work",
+          "notify": "inbox"
+        },
+        "job": {
+          "runner": "pipeline.friday",
+          "params": {}
+        },
+        "missed": "run_once",
+        "name": "Your investors on Friday",
+        "priority": "normal",
+        "slug": "investors-on-friday",
+        "trigger": {
+          "kind": "cron",
+          "expr": "0 9 * * 5",
+          "tz": "owner"
+        }
       }
     }
   ],

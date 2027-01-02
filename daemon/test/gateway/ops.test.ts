@@ -3,17 +3,22 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ROUTES, type JsonObject, type RouteId } from '@xinu/proto';
+import { type JsonObject, type OwnerSigned, ROUTES, type RouteId } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Budget } from '../../src/engine/types.ts';
 import { mountTransient } from '../../src/gateway/mount.ts';
 import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { PhoneBox } from '../support/fake-push.ts';
+import { NOT_ME, cardOf, isTheirs } from '../support/newcomers.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+import { PairOfKeys } from '../support/vault-keys.ts';
+import { vaultLab } from '../support/vault-lab.ts';
+import { askOf } from '../support/vault-owner.ts';
 
-/** All that a request can change, but the stored answers. */
+/** All that a request can change, but the stored answers, and when a device was last seen: once a minute that is any contact. */
 const effects = (g: FakeGateway): unknown => [
   ...[
     'events',
@@ -25,7 +30,12 @@ const effects = (g: FakeGateway): unknown => [
     'approval_keys',
     'push_tokens',
     'audit_log',
-  ].map((table) => g.rows(`SELECT * FROM ${table}`)),
+    'vault_items',
+    'vault_versions',
+    'vault_takes',
+    'vault_keys',
+    'vault_asks',
+  ].map((table) => g.rows(`SELECT * FROM ${table}`).map((row) => ({ ...row, last_seen_at: null }))),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
   [...g.mac.calls],
@@ -43,22 +53,38 @@ const everything = (g: FakeGateway): string =>
 
 test('ops.idempotent: every mutation, twice at once and again after a restart, has one effect and one answer', async (t) => {
   const secrets: string[] = [];
-  const { g, phone, add } = await paired(t, {
+  const x = await vaultLab(t, {
     wire(h) {
-      h.provide('notify', { cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]) });
-      h.provide('secretCarrier', { put: (name) => (secrets.push(name), Promise.resolve()) });
+      h.provide('notify', {
+        askBack: () => undefined,
+        cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]),
+      });
+      h.provide('secretCarrier', {
+        put: (name) => (secrets.push(name), Promise.resolve()),
+        aside: () => Promise.reject(new Error('every device here is the owner’s')),
+      });
     },
   });
+  const { g, phone, add } = x;
   const mac = await add('mac');
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
   const run = async (): Promise<string> => (await phone.send(g.thread(), 'go'))['runId'] as string;
-  const own = (d: ScriptedDevice, body: JsonObject & { kind: 'resume' }): JsonObject => ({
+  const own = (
+    d: ScriptedDevice,
+    body: JsonObject & { kind: 'resume' | 'link_relay' | 'owner_place' },
+  ): JsonObject => ({
     authority: d.own(body) as unknown as JsonObject,
   });
+  /** The page "Connection" as it stands, with this Mac on both relays. */
+  const rev = async (): Promise<number> => {
+    g.host.port('linkSwitch').seen({ free: 'https://free.example/', freeOn: true, ownOn: true });
+    return Number((await phone.call('GET', '/link'))['rev']);
+  };
   const cases: Partial<Record<RouteId, () => Promise<[string, JsonObject, ScriptedDevice?]>>> = {
     'POST /threads': () => Promise.resolve(['/threads', { bot: 'primary', space: 'work', title: 'New' }]),
     'POST /threads/{id}/messages': () => Promise.resolve([`/threads/${thread}/messages`, text('hello')]),
+    'PUT /threads/{id}/place': () => Promise.resolve([`/threads/${g.thread()}/place`, { place: 'away' }]),
     'POST /runs/{id}/steer': async () => [`/runs/${await run()}/steer`, text('to the left')],
     'POST /runs/{id}/cancel': async () => [`/runs/${await run()}/cancel`, {}],
     'POST /cards/{id}/answer': () =>
@@ -77,11 +103,28 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     },
     'POST /pause': () => Promise.resolve(['/pause', {}]),
     'POST /resume': () => Promise.resolve(['/resume', own(phone, { kind: 'resume' })]),
+    'PUT /link/relay': () =>
+      Promise.resolve(['/link/relay', own(phone, { kind: 'link_relay', url: 'https://relay.example/' })]),
+    'PUT /owner-place': () => Promise.resolve(['/owner-place', own(phone, { kind: 'owner_place' })]),
+    'DELETE /owner-place': () => Promise.resolve(['/owner-place', {}]),
+    'PUT /link/choice': async () => ['/link/choice', { choice: 'free', rev: await rev() }],
+    'POST /link/more': async () => {
+      const month = new Date(g.clock.now()).toISOString().slice(0, 7);
+      return ['/link/more', { month, rev: await rev() }];
+    },
+    'POST /devices/continuity': () => Promise.resolve(['/devices/continuity', { secret: 'A'.repeat(43) }]),
     'POST /push/register': () =>
       Promise.resolve([
         '/push/register',
-        { kind: 'alert', token: 'abc', environment: 'sandbox', topic: 'app', pushKey: 'key' },
+        {
+          kind: 'alert',
+          token: 'abc',
+          environment: 'sandbox',
+          topic: 'app',
+          pushKey: new PhoneBox().pushKey,
+        },
       ]),
+    'POST /push/unfollow': () => Promise.resolve(['/push/unfollow', { token: 'def' }]),
     'POST /secrets/{name}': () => Promise.resolve(['/secrets/a-key', { value: 'a value' }]),
     'POST /devices/enrol': () => {
       const next = mac.offer({ approve: true });
@@ -93,7 +136,88 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       return [`/devices/${other.id}/drop-approval`, { keyId: other.approve?.keyId ?? '' }, other];
     },
     'POST /devices/{id}/revoke': async () => [`/devices/${(await add('cli')).id}/revoke`, {}],
+    'POST /devices/{id}/stop': async () => {
+      const gone = await add('cli');
+      await phone.change('POST', `/devices/${gone.id}/revoke`);
+      return [`/devices/${gone.id}/stop`, {}];
+    },
+    'POST /vault/save': () =>
+      Promise.resolve(['/vault/save', { message: { threadId: g.thread(), ...text('under the blue pot') } }]),
+    'POST /vault/items/{id}/put-back': async () => {
+      const { messageId } = await x.say(g.thread(), 'the door code is 4471');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'code')?.id}/put-back`, { messageId }];
+    },
+    'POST /vault/items/{id}/use': async () => {
+      await x.say(g.thread(), 'my password for https://point.me is marmaladejar7');
+      const { messageId } = await x.say(g.thread(), '> my password for https://point.me is kettledrum55');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'login')?.id}/use`, { messageId }];
+    },
+    'POST /vault/items/{id}/edge': async () => {
+      const { messageId } = await x.say(g.thread(), 'the hulu password is salt and pepper');
+      const item = x.items().find((i) => i.title === 'Hulu');
+      return [`/vault/items/${item?.id}/edge`, { messageId, reads: 'longer' }];
+    },
+    'POST /vault/items/{id}/forget': async () => {
+      await x.say(g.thread(), 'the alarm code is 9082');
+      const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed');
+      return [`/vault/items/${item?.id}/forget`, {}];
+    },
   };
+  const signedBy = (authority: OwnerSigned): JsonObject => ({
+    authority: authority as unknown as JsonObject,
+  });
+  const vault: typeof cases = {
+    'POST /vault/setup': () => {
+      const wraps = [x.owner.letIn(phone.id, x.chip.pub)];
+      const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps });
+      return Promise.resolve(['/vault/setup', signedBy(setup)]);
+    },
+    'POST /vault/device': async () => {
+      // The owner has not said yet that it is theirs, and its new key from above waits for its first word.
+      await mac.call('GET', '/inbox');
+      await isTheirs(x, mac);
+      const { deviceId: forDevice, ...of } = x.owner.letIn(mac.id, x.chip.pub);
+      const its = { ownerPub: x.owner.pub, forDevice, ...of };
+      return ['/vault/device', signedBy(phone.own({ kind: 'vault_device', ...its }))];
+    },
+    'POST /secrets/vault': () => {
+      const item = { kind: 'key', space: 'personal', fields: [{ name: 'key', value: 'under the blue pot' }] };
+      return Promise.resolve(['/secrets/vault', { item }]);
+    },
+    'POST /vault/items/{id}/choice': async () => {
+      const item = x.items().find((i) => i.kind === 'key')?.id ?? '';
+      return [`/vault/items/${item}/choice`, signedBy(await x.signChoice(item, 'always'))];
+    },
+    'POST /vault/ask': () => Promise.resolve(['/vault/ask', { ask: askOf(mac, new PairOfKeys()) }, mac]),
+    'POST /vault/locks': async () => {
+      const { locks } = await x.prepareRekey();
+      return ['/vault/locks', { locks: locks as unknown as JsonObject[] }];
+    },
+    'POST /vault/rekey': async () => ['/vault/rekey', signedBy(phone.own((await x.prepareRekey()).body))],
+    'POST /vault/show': async () => {
+      const lost = await add('mac');
+      await x.say(g.thread(), 'the safe code is 7306');
+      const item = x.items().find((i) => i.kind === 'code' && i.state !== 'removed')?.id ?? '';
+      const own = g.thread({ privateTo: lost.id });
+      g.host.store.tx((tx) =>
+        tx.prepare('UPDATE vault_versions SET source_thread = ? WHERE item_id = ?').run([own, item]),
+      );
+      await phone.change('POST', `/devices/${lost.id}/revoke`);
+      const { items, digest } = (await phone.call('GET', '/vault/items'))['unseen'] as JsonObject;
+      return [
+        '/vault/show',
+        signedBy(phone.own({ kind: 'vault_show', items: items ?? 0, digest: digest ?? '' })),
+      ];
+    },
+    'POST /vault/throw-away': async () => {
+      const stranger = await add('mac');
+      await x.say(g.thread({ privateTo: stranger.id }), 'the gate code is 5528', stranger);
+      await phone.answer(cardOf({ g }, stranger), NOT_ME);
+      const { items, digest } = (await phone.call('GET', '/vault/items'))['notYours'] as JsonObject;
+      return ['/vault/throw-away', { items: items ?? 0, digest: digest ?? '' }];
+    },
+  };
+  Object.assign(cases, vault);
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(
     (id) => ROUTES[id].mutation && !ROUTES[id].transient && routes.get(id) !== undefined,
   );
@@ -102,17 +226,18 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   for (const [id, make] of Object.entries(cases)) {
     const [path, body, by = phone] = await make();
     const op = { clientOpId: randomUUID(), ...body };
-    const [a, b] = await Promise.all([by.call('POST', path, op), by.call('POST', path, op)]);
+    const method = id.split(' ')[0] ?? '';
+    const [a, b] = await Promise.all([by.call(method, path, op), by.call(method, path, op)]);
     assert.deepEqual(a, b, id);
     const after = effects(g);
-    assert.deepEqual(await by.call('POST', path, op), a, id);
+    assert.deepEqual(await by.call(method, path, op), a, id);
     assert.deepEqual(effects(g), after, id);
     await g.restart();
     // A Mac shows that it has its new key, and the helper hears again of a key it retired. That is not this request.
     const kept = effects(g);
-    assert.deepEqual(await by.call('POST', path, op), a, id);
+    assert.deepEqual(await by.call(method, path, op), a, id);
     assert.deepEqual(effects(g), kept, id);
-    const other = by.call('POST', path, {
+    const other = by.call(method, path, {
       ...op,
       ...(id === 'POST /threads' ? { title: 'Other' } : { x: 1 }),
     });
@@ -188,6 +313,42 @@ test('ops.transient_routes: run once, and nothing of query, body or error is kep
   assert.ok(!everything(g).includes(canary));
 });
 
+test('ops.transient_ended: a repeat that has waited tells nothing to a device that was removed meanwhile', async (t) => {
+  const canary = 'papaya-of-the-page';
+  const [ends, goes] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let waiting = 0;
+  const { g, phone } = await paired(t, {
+    wire(h) {
+      mountTransient('POST /accounts/{id}/reauth', {
+        async run() {
+          waiting += 1;
+          await ends.promise;
+          return { status: 200, response: { status: 'connected' } };
+        },
+        async present() {
+          waiting += 1;
+          await goes.promise;
+          return { status: 200, response: { status: 'on_page', card: canary } };
+        },
+      });
+      void h;
+    },
+  });
+  const body = { clientOpId: randomUUID(), mode: 'sign_in' };
+  const ask = () => phone.raw('POST', '/accounts/acc_1/reauth', body);
+  const first = ask();
+  await until(() => waiting === 1);
+  const repeat = ask();
+  await until(() => waiting === 2);
+  g.host.port('devices').revoke(phone.id, 'cli');
+  goes.resolve();
+  const told = await repeat;
+  assert.equal(told.body['code'], 'device_revoked');
+  assert.ok(!told.bytes.toString().includes(canary));
+  ends.resolve();
+  await first;
+});
+
 test('secrets.pass_through: the value reaches the carrier and nothing else', async (t) => {
   const canary = 'papaya-secret-value';
   const got: [string, string][] = [];
@@ -199,6 +360,7 @@ test('secrets.pass_through: the value reaches the carrier and nothing else', asy
           got.push([name, value]);
           return broken ? Promise.reject(new Error(`cannot store ${value}`)) : Promise.resolve();
         },
+        aside: () => Promise.reject(new Error('the phone is the owner’s')),
       }),
   });
   const body = { clientOpId: randomUUID(), value: canary };

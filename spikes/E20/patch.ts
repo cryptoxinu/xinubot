@@ -1,7 +1,7 @@
 // Candidate 2: the smallest literal patch. It sets literal values in cells, takes away the stored value of every formula
 // that depends on them, and asks the app for a full calculation. It works out no formula. What it cannot bound, it refuses.
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { Edit, Value } from './fixtures.ts';
+import type { Edit, Value } from '../../daemon/test/fixtures/workbooks/edits.ts';
 import { Refused, readZip, replaceParts, unpack } from './zip.ts';
 
 /** `was` and `now` are byte offsets in the part before and after. Everything outside them is equal. */

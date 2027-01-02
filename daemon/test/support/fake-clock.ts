@@ -7,12 +7,15 @@ export class FakeClock implements Clock {
   /** What the time of day is ahead of that. */
   #offset: number;
   #timers: { at: number; fn: () => void }[] = [];
+  /** So many milliseconds pass whenever somebody looks at the time of day. */
+  passes = 0;
 
   constructor(now = 1_800_000_000_000) {
     this.#offset = now;
   }
 
   now(): number {
+    this.#offset += this.passes;
     return this.#offset + this.#elapsed;
   }
 
@@ -60,6 +63,10 @@ export class FakeClock implements Clock {
     this.#timers = [];
   }
 
+  /** In how many milliseconds each timer falls due. */
+  get due(): number[] {
+    return this.#timers.map((t) => t.at - this.#elapsed);
+  }
   get waiting(): number {
     return this.#timers.length;
   }

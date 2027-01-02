@@ -1,62 +1,72 @@
+import AppKit
 import HelperCore
+import PermissionGuide
 import SwiftUI
+import XinuProtocol
 
-/// One switch for each thing the Mac lends to Xinu Bot. All are off at first.
+/// Walks the owner through what macOS asks for itself. It reads only while it is open.
 struct PermissionsWindow: View {
   let model: HostModel
-  @State private var on: Set<String> = []
-  @State private var busy: String?
+  let guide: GuideModel
+  let stop: () -> Void
+  @State private var folders: [FolderInfo] = []
+  @Environment(\.controlActiveState) private var activity
 
   var body: some View {
-    Form {
-      Section {
-        ForEach(Switches.namespaces, id: \.self) { row($0) }
-      } footer: {
-        Text(
-          "Reading and writing go together. Xinu Bot still asks you before it sends or changes something."
-        )
-      }
-      if on.contains("apple.messages") {
-        Section {
-          row(Switches.textGrants)
-        } footer: {
-          Text("Lets a standing permission you signed send texts without asking each time.")
-        }
-      }
-    }
-    .formStyle(.grouped)
-    .frame(minWidth: 460, minHeight: 420)
-    .onAppear(perform: read)
-  }
-
-  @ViewBuilder private func row(_ name: String) -> some View {
-    let isBuilt = model.available.contains(name) || name == Switches.textGrants
-    LabeledContent {
-      if on.contains(name) {
-        Button("Turn Off") {
-          Task {
-            await model.attempt { try model.core.service.switches.turnOff(name) }
-            read()
+    ScrollView {
+      GuidePage(
+        guide, isStopped: model.isStopped, start: { Task { await model.startAgain() } }, stop: stop)
+      VStack(alignment: .leading) {
+        Text("Folders on this Mac").font(.headline)
+        Text("Choose a folder here, then share it with a space in Xinu Bot under Permissions.")
+          .foregroundStyle(.secondary)
+        ForEach(folders, id: \.folderId) { folder in
+          HStack {
+            Text(verbatim: folder.path).textSelection(.enabled)
+            Spacer()
+            Text(folder.access == .write ? "Read and change" : "Read only")
+            Button("Stop sharing") {
+              do {
+                try model.core.service.chosenFolders.remove(folder.folderId)
+                folders = model.core.service.chosenFolders.choices
+              } catch { model.fault = "This folder is still shared. Try again." }
+            }
           }
         }
-      } else {
-        Button("Grant…") { Task { await grant(name) } }.disabled(!isBuilt || busy != nil)
-      }
-    } label: {
-      Text(namespaceTitle(name))
-      Text(!isBuilt ? "Not in this version yet" : on.contains(name) ? "On" : "Off")
+        Menu("Choose a folder…") {
+          Button("Read only") { choose(changing: false) }
+          Button("Read and change") { choose(changing: true) }
+        }
+      }.padding()
+    }
+    .frame(minWidth: 520, minHeight: 480)
+    .task {
+      folders = model.core.service.chosenFolders.choices
+      await guide.open()
+    }
+    .onDisappear { guide.close() }
+    .onChange(of: activity) {
+      if activity == .key { Task { await guide.look() } }
     }
   }
 
-  private func grant(_ name: String) async {
-    busy = name
-    defer { busy = nil }
-    await model.attempt { _ = try await model.core.service.switches.turnOn(name) }
-    read()
-  }
-
-  private func read() {
-    let switches = model.core.service.switches
-    on = Set((Switches.namespaces + [Switches.textGrants]).filter(switches.isOn))
+  private func choose(changing: Bool) {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.resolvesAliases = false
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    Task {
+      do {
+        let access = changing ? "read and change" : "read"
+        guard
+          try await OwnerWindow.authenticate(
+            "Let Xinu Bot \(access) files in \(url.lastPathComponent).")
+        else { return }
+        try model.core.service.chosenFolders.choose(url, changing: changing)
+        folders = model.core.service.chosenFolders.choices
+        await guide.look()
+      } catch { model.fault = "Choose the folder itself on this Mac." }
+    }
   }
 }

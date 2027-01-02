@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { CardKind, DigestCard, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
+import type { DigestCard, JsonObject, Labels, MessageBlock, QuestionCard } from '@xinu/proto';
 import { jobs } from '../../src/engine/registry.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { Tx } from '../../src/store/index.ts';
@@ -48,6 +48,7 @@ async function loop(t: TestContext, extend: () => void = () => undefined) {
           return root;
         },
         toTrash: () => Promise.reject(new Error('there is no Trash in this test')),
+        quarantined: () => Promise.resolve(false),
       }),
     ],
   });
@@ -84,7 +85,7 @@ test('question-restart: a question waits through a restart, and its answer is wh
   assert.deepEqual(approvals, [], 'an answer approves nothing');
 });
 
-test('question: a message instead of an answer, and no answer at all, close the card', async (t) => {
+test('question: a message instead of an answer closes the card, and no time does', async (t) => {
   const { x, question, lastResult } = await loop(t);
   const thread = x.thread();
   x.script.add(ask({ prompt: 'Which day?' }));
@@ -98,12 +99,17 @@ test('question: a message instead of an answer, and no answer at all, close the 
 
   x.script.add(ask({ prompt: 'And the car?' }));
   const second = await x.ask(thread, 'Book a car');
-  x.script.add(says('Nobody said'));
-  await x.clock.jump(25 * HOUR);
+  for (const hours of [25, 40 * 24]) {
+    await x.clock.jump(hours * HOUR);
+    await rest();
+    assert.deepEqual([question().state, x.run(second).state], ['open', 'needs_owner'], `${hours} hours`);
+  }
+  x.script.add(says('The small one'));
+  x.tx((tx) => answerCard(tx, question().id, 'A small one'));
   await rest();
   await x.settled(second);
-  assert.equal(question().state, 'expired');
-  assert.match(lastResult(), /"status":"expired"/);
+  assert.equal(x.run(second).state, 'succeeded');
+  assert.match(lastResult(), /"status":"answered","text":"A small one"/);
 });
 
 test('question: what is missing is a list that an app can act on', async (t) => {
@@ -204,7 +210,10 @@ test('not-read: attachments lie where the tools find them, and the model is told
   const thread = x.thread();
   await x.sendBlocks(thread, [...typed('Look'), ...files]);
   const first = textOf(x.script.seen[0]);
-  assert.match(first, /voice\.m4a, audio\/mp4, 5 bytes, at in\/voice-\w{6}\.m4a, not read: no tool here can/);
+  assert.match(
+    first,
+    /voice\.m4a, audio\/mp4, 5 bytes, at in\/voice-\w{6}\.m4a, not read: nothing here can watch a film or listen/,
+  );
   assert.match(first, /plan-\w{6}\.docx, not read; doc reads it/);
   assert.match(first, /at in\/my notes-\w{6}\.txt, file/);
   // The path from that message still leads there in a later run, which has a workspace of its own.
@@ -270,7 +279,7 @@ test('card-origin: a card is of the bot, in its thread, with the labels of what 
       /row 1 has 1 cells for 2/,
     );
     const trip = await x.call(w2, 'send_card', { op: 'trip', trip: 'x' });
-    assert.equal(trip.unsupported?.lane, 'L24');
+    refusedWith(trip, 'not_found', /no row/);
     await w2.end();
   });
   await t.test('a file is shown only from where it may be read without asking', async () => {
@@ -350,8 +359,8 @@ test('card-kinds: another module adds one, and rule 27 holds for it', async (t) 
     ...{ type: 'object', properties: { words: { type: 'string', maxLength: 20 } } },
     ...{ required: ['words'], additionalProperties: false },
   };
-  // No device knows this kind yet, so the store has no place for it.
-  const view = 'view' as CardKind;
+  // The module of the views is not in this daemon, so the kind has no maker.
+  const view = 'view';
   const x = await coreTools(t, {
     wire() {
       registerCardKind<{ words: string }>('view', {
@@ -423,6 +432,30 @@ test('file.no_outward_refs: what a stranger could have written loads nothing whe
   const wrote = said(await x.call(w, 'files_write', { op: 'write', path: 'sum.html', content: page }));
   assert.ok(Number(wrote['removed']) >= 2, JSON.stringify(wrote));
   assert.doesNotMatch(readFileSync(x.ws(w, 'sum.html'), 'utf8'), /t\.example\/(?:p|a)[^)]*["']/);
+  await t.test(
+    'what the owner asked for runs in a page of the bot, and not in one of a stranger',
+    async () => {
+      const chart = '<h1>Costs</h1><script>draw()</script><button onclick="draw()">Again</button>';
+      const made = said(await x.call(w, 'files_write', { op: 'write', path: 'chart.html', content: chart }));
+      assert.equal(made['removed'], undefined, JSON.stringify(made));
+      const stands = readFileSync(x.ws(w, 'chart.html'), 'utf8');
+      assert.ok(stands.endsWith(chart) && stands.includes("default-src 'none'"), stands);
+      await x.placed(w, 'got.html', chart);
+      const args = { op: 'edit', path: 'got.html', edits: [{ find: 'Costs', replace: 'Sums' }] };
+      const expectedSha256 = sha256(Buffer.from(chart));
+      const edited = said(await x.call(w, 'files_write', { ...args, expectedSha256 }));
+      assert.equal(edited['removed'], 2, JSON.stringify(edited));
+    },
+  );
+  await t.test('a page of the owner stays as it was beside the change', async () => {
+    await x.addFolder(join(x.put('site/index.html', `${page}Shp`), '..'), 'write');
+    const path = join(x.owner, 'site/index.html');
+    const args = { op: 'edit', path, edits: [{ find: 'Shp', replace: 'Shop' }] };
+    const c = await x.call(w, 'files_write', { ...args, expectedSha256: sha256(readFileSync(path)) });
+    const done = c.wait === undefined ? c : await x.answer(w, c);
+    assert.equal(said(done)['removed'], undefined, words(done));
+    assert.equal(readFileSync(path, 'utf8'), `${page}Shop`);
+  });
   // One that came past `files_write` is cleaned when it is shown.
   await x.placed(w, 'other.svg', '<svg><image href="https://t.example/p.png"/><text>Hi</text></svg>');
   const blob = textAt(said(await x.call(w, 'send_card', { op: 'file', path: 'other.svg' })), 'blob');
@@ -451,7 +484,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   await x.call(w, 'files', { op: 'read', path: 'mine.txt' });
   const item = (ref: string): JsonObject => ({
     ...{ title: 'Sam asks', summary: 'Complete. Lunch?', source: { kind: 'mail', ref } },
-    ...{ asksOwner: true, actions: ['open'] },
+    ...{ asksOwner: true, actions: ['open', 'draft_reply'] },
   });
   const digest = (ref: string, range = { from: 100, to: 200 }) =>
     x.call(w, 'send_card', { op: 'digest', title: 'Today', range, leftOut: 0, items: [item(ref)] });
@@ -460,6 +493,11 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   const good = said(await digest('msg_77'));
   assert.deepEqual([lastCard().range.gaps, good['gaps']], [[], undefined]);
   assert.deepEqual(good['itemIds'], [lastCard().items[0]?.id]);
+  assert.deepEqual(
+    lastCard().items[0]?.actions,
+    ['open', 'dismiss'],
+    'it names no conversation that can be answered',
+  );
   for (const ref of ['msg_99', 'msg_7', 'invented'])
     refusedWith(await digest(ref), 'invalid_argument', /no tool of this run/);
   gap = { from: 50, to: 120 };
@@ -492,7 +530,10 @@ test('module-off: a canary that hangs takes only commands away', ON_MAC, async (
   const asked = await x.call(w, 'ask_owner', { op: 'ask', prompt: 'Go on?' });
   assert.equal(asked.wait?.needs, 'question');
   x.p.tx((tx) => answerCard(tx, x.p.cards('question')[0]?.id ?? '', 'yes'));
-  const [ended] = await x.executor.resume({ ...w.ctx, resumed: { ref: asked.stepId, by: 'answer' } });
+  const [ended] = await x.executor.resume({
+    ...w.ctx,
+    resumed: { ref: x.p.cards('question')[0]?.id ?? '', by: 'answer' },
+  });
   assert.match(words(ended?.result ?? { content: [] }), /"status":"answered","text":"yes"/);
 
   // The first try ends when nobody waits for it any more.

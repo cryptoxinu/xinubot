@@ -13,6 +13,8 @@ export type SendKind<A> = {
   schema: JSONSchema;
   /** `read` for one that makes no card and only tells the bot something. */
   effect?: 'read';
+  /** One short sentence for the description of the tool, when the name alone does not tell when to use it. */
+  says?: string;
 } & (
   | {
       /** Makes the card through `ctx.cards`, which gives it the thread, the labels and `createdBy: bot` (rule 27). */

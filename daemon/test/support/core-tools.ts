@@ -6,7 +6,12 @@ import type { ApprovalDecision, JsonObject, Labels, Origin } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import type { Action, RunContext } from '../../src/engine/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import type { Helper } from '../../src/helper/client.ts';
+import type { VolumeReader } from '../../src/tools/files/local-volume.ts';
+import type { MarkOf, MarkOutside, Quarantined } from '../../src/tools/files/outside.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import type { ReadOwner } from '../../src/policy/owner-reader.ts';
+import type { Clock } from '../../src/ports.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
 import type { ThreadLabels } from '../../src/tools/labels.ts';
@@ -16,16 +21,17 @@ import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import type { AtWork } from './engine-start.ts';
 import { folderAdder, ownerRoot } from './folders.ts';
+import { hostOfFiles, oneDisk } from './mac-disk.ts';
 import { changesStart } from './policy-changes.ts';
 import type { PolicyTest } from './policy-start.ts';
 import { NO_LABELS } from './temp-store.ts';
 
-/** Processes, unlike the rest of these tests, need a clock that goes on by itself. */
-export const onRealTime = (m: DaemonModule): DaemonModule => {
+/** A module with a clock of its own, made of the one of its daemon. */
+export const onClock = (m: DaemonModule, clockOf: (clock: Clock) => Clock): DaemonModule => {
   const real = (h: Host): Host =>
     new Proxy(h, {
       get(target, k) {
-        if (k === 'clock') return systemClock;
+        if (k === 'clock') return clockOf(target.clock);
         const v: unknown = Reflect.get(target, k, target);
         return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
       },
@@ -37,6 +43,8 @@ export const onRealTime = (m: DaemonModule): DaemonModule => {
     ...(work === undefined ? {} : { work: (h, t) => work(real(h), t) }),
   };
 };
+/** Processes, unlike the rest of these tests, need a clock that goes on by itself. */
+export const onRealTime = (m: DaemonModule): DaemonModule => onClock(m, () => systemClock);
 
 export interface CoreTools {
   p: PolicyTest;
@@ -47,6 +55,8 @@ export interface CoreTools {
   owner: string;
   /** What lies in the Trash. */
   trash: string;
+  /** Set to be asked before each file goes there. */
+  beforeTrash: ((real: string) => Promise<void>) | null;
   addFolder: ReturnType<typeof folderAdder>;
   /** Makes a file of the owner and gives its path. */
   put: (path: string, text: string | Uint8Array) => string;
@@ -94,16 +104,37 @@ export const refusedWith = (c: Called, code: string, why: RegExp): void => {
 /** The five tools as the daemon runs them: real store, engine, policy, signatures and executor. Only the Trash is ours. */
 export async function coreTools(
   t: TestContext,
-  { wire, ...shell }: ShellTestParts & { wire?: (h: Host) => void } = {},
+  {
+    wire,
+    volumes = oneDisk(),
+    helper = hostOfFiles(),
+    more,
+    readOwner,
+    quarantined = () => Promise.resolve(false),
+    marks = {},
+    ...shell
+  }: ShellTestParts & {
+    wire?: (h: Host) => void;
+    volumes?: VolumeReader;
+    helper?: Pick<Helper, 'call'>;
+    /** What macOS marked as brought from outside: here nothing, unless the test says so. */
+    quarantined?: Quarantined;
+    /** How a file is marked, and which mark it bears: as on this computer, unless the test says so. */
+    marks?: { markOutside?: MarkOutside; markOf?: MarkOf };
+    more?: (root: string) => DaemonModule[];
+    /** Plays the model that reads what the owner has ordered. */
+    readOwner?: ReadOwner;
+  } = {},
 ): Promise<CoreTools> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const owner = ownerRoot(t);
   const trash = join(owner, 'Trash');
   mkdirSync(trash);
+  const x = { beforeTrash: null } as CoreTools;
   let n = 0;
-  const toTrash = (real: string): Promise<void> => {
+  const toTrash = async (real: string): Promise<void> => {
+    await x.beforeTrash?.(real);
     renameSync(real, join(trash, `${++n}-${basename(real)}`));
-    return Promise.resolve();
   };
   const { p } = await changesStart(
     t,
@@ -112,13 +143,15 @@ export async function coreTools(
       wire?.(h);
     },
     {
+      ...(readOwner === undefined ? {} : { readOwner }),
       tools: ({ root }) => [
-        coreToolsModule({ folder: root, toTrash }),
+        coreToolsModule({ folder: root, toTrash, volumes, helper, quarantined, ...marks }),
         onRealTime(coreShellModule({ folder: root, ...shell })),
+        ...(more?.(root) ?? []),
       ],
     },
   );
-  const x = { p, owner, trash, addFolder: folderAdder(p) } as CoreTools;
+  Object.assign(x, { p, owner, trash, addFolder: folderAdder(p) });
   for (const k of ['tools', 'labels', 'executor'] as const)
     Object.defineProperty(x, k, { get: () => got[k] });
   x.put = (path, text) => {

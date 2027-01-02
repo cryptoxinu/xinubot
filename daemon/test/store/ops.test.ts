@@ -80,6 +80,15 @@ test('ops.transient: only the state is kept, and a repeat after a restart gives 
   assert.ok(!s.everything().includes('state=canary'));
 });
 
+test('ops.transient: one operation is for one address, and of its body nothing is kept', (t) => {
+  const s = tempStore(t);
+  const op = { deviceId: s.newId('dev'), clientOpId: 'op-1', route: START, blindDigest: 'one' } as const;
+  assert.equal(s.store.claimOp(op).claimed, true);
+  s.reopen();
+  assert.equal(s.store.claimOp(op).claimed, false);
+  assert.throws(() => s.store.claimOp({ ...op, blindDigest: 'another' }), codeIs('conflict'));
+});
+
 test('accept.joins_active_run: a message joins the run that waits or works, and stays unread', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();

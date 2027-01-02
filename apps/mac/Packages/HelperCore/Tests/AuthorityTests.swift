@@ -21,7 +21,7 @@ private struct Case {
   init() throws {
     host = try TestHost()
     try host.add(phone)
-    try host.state.change { $0.switches = ["apple.messages", "cred"] }
+    try host.state.change { $0.switches = ["apple.messages"] }
     verifier = AuthorityVerifier(state: host.state)
   }
 
@@ -111,6 +111,35 @@ private struct Case {
       c.request(c.approval()), for: c.operation(), now: c.host.clock.now())
     try c.verifier.commitUse(v)
     #expect(code { try c.verifier.commitUse(v) } == .conflict)
+  }
+
+  /// The program of the house believes the same keys as this helper, and hears of each change after it was kept.
+  @Test func theHouseHearsOfTheKeysThatSignForTheOwner() throws {
+    let c = try Case()
+    let tablet = TestDevice("1")
+    #expect(HouseApprovals(HelperState()).keys.isEmpty)
+    let heard = Mutex<[HouseApprovals]>([])
+    let state = c.host.state
+    state.onChange { heard.withLock { $0.append(HouseApprovals(state.now)) } }
+    try c.host.add(tablet)
+    let both = try #require(heard.withLock { $0.last })
+    #expect(both.epoch == 7 && Set(both.keys.map(\.id)) == [c.phone.approveId, tablet.approveId])
+    let first = try #require(both.keys.first { $0.id == c.phone.approveId })
+    #expect(first.device == c.phone.id && first.pub == c.phone.approvePub)
+    // What the owner has not called theirs, what waits and what was revoked opens nothing.
+    try state.change { $0.devices[tablet.id]?.asked = true }
+    #expect(heard.withLock { $0.last }?.keys.map(\.id) == [c.phone.approveId])
+    try state.change { $0.keys[c.phone.approveId]?.state = .pending }
+    #expect(heard.withLock { $0.last }?.keys.isEmpty == true)
+    try state.change {
+      $0.keys[c.phone.approveId]?.state = .active
+      $0.devices[c.phone.id]?.revoked = true
+    }
+    #expect(heard.withLock { $0.last }?.keys.isEmpty == true)
+    // What changes nothing is no news.
+    let before = heard.withLock { $0.count }
+    try state.change { _ in }
+    #expect(heard.withLock { $0.count } == before)
   }
 
   @Test func whatIsNotAnActiveKeyIsRefused() throws {

@@ -1,0 +1,249 @@
+import type { ReadyAnswer, ReadyAutomation, ReadyDone, ReadyRequest, ReadyWhen } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { ownerZone } from '../../engine/zone.ts';
+import { XinuError } from '../../errors.ts';
+import { primaryOf, spacesOf } from '../../policy/settings.ts';
+import type { Tx } from '../../store/index.ts';
+import type { Tool } from '../../tools/types.ts';
+import { openable } from '../../web/fetch/pipeline.ts';
+import { type Automation, type AutomationId, fileOf } from '../automation.ts';
+import { inForce } from '../holds.ts';
+import type { Parts } from '../parts.ts';
+import type { Reminders } from '../reminders.ts';
+import { type Stored, automationsWhere, findAutomation, placeFor } from '../rows.ts';
+import { findSource } from '../triggers/port.ts';
+import type { Asked, Versions } from '../versions.ts';
+import { whenWords } from '../words.ts';
+import { canRunIdea, usableTools } from './capabilities.ts';
+import { DISK_ROOM, type Disk, leastOf, roomNow } from './free-disk.ts';
+import { IDEAS, type Idea, isStarter } from './ideas.ts';
+import type { Filled, Made } from './made.ts';
+
+const ABOUT_CHARS = 200;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export interface ReadyParts {
+  p: Parts;
+  versions: Versions;
+  reminders: Reminders;
+  /** Every tool that there is. */
+  tools: () => readonly Tool[];
+  disk: Disk;
+  hasWeb: () => boolean;
+}
+type Shows = (s: Stored) => boolean;
+type Blanks = Pick<ReadyRequest, 'at' | 'day' | 'about'>;
+
+const refuse = (what: string, field: string): never => {
+  throw new XinuError('invalid_argument', what, { field });
+};
+const isDate = (text: string): boolean => {
+  try {
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) && Temporal.PlainDate.from(text).toString() === text;
+  } catch {
+    return false;
+  }
+};
+
+/** What is ready to be switched on: which of it can work for this bot now, and what becomes of one that is picked. */
+export class Ready {
+  readonly #o: ReadyParts;
+
+  constructor(o: ReadyParts) {
+    this.#o = o;
+  }
+
+  /** Of a bot with several, the private one. */
+  #space(r: Reader, bot: string): string {
+    const all = spacesOf(r, bot);
+    const space = all.includes('personal') ? 'personal' : all[0];
+    if (space === undefined) throw new XinuError('not_found', 'this bot has no space');
+    return space;
+  }
+  #offered(r: Reader, bot: string): Idea[] {
+    const space = this.#space(r, bot);
+    const isPrimary = primaryOf(r) === bot;
+    const tools = this.#o.tools();
+    return IDEAS.filter(
+      (idea) =>
+        (idea.web !== true || (this.#o.hasWeb() && findSource('event:web') !== null)) &&
+        (isPrimary || idea.id !== 'morning-brief') &&
+        canRunIdea(r, bot, space, tools, idea),
+    );
+  }
+
+  #slug(r: Reader, bot: string, id: string, shows: Shows): string {
+    return placeFor(r, { bot, slug: this.#usualSlug(r, bot, id) }, shows).slug;
+  }
+  /** Reserve both starter paths even on older homes where the morning file could not be indexed. */
+  #usualSlug(r: Reader, bot: string, id: string): string {
+    if (!isStarter(id)) return id;
+    const old = findAutomation(r, { bot, slug: id });
+    if (old?.provenance === 'template') {
+      // A pending template owns its row, but an unreadable starter may still own the file.
+      if (inForce(this.#o.p, r, old)?.provenance === 'template') return id;
+      if (this.#o.p.home().view(r)?.read(fileOf(old)) === null) return id;
+    }
+    return `ready-${id}`;
+  }
+
+  /** `shows`: whether the device that asks may hear of this automation. */
+  list(r: Reader, asked: string | undefined, shows: Shows): ReadyAnswer {
+    const bot = asked ?? primaryOf(r);
+    this.#requireBot(r, bot);
+    const zone = ownerZone(r);
+    const space = this.#space(r, bot);
+    const active = "bot = ? AND space = ? AND enabled = 1 AND provenance = 'template'";
+    const running = automationsWhere(r, active, [bot, space]).flatMap((s) => {
+      if (s.holds.length > 0 || !shows(s)) return [];
+      const a = inForce(this.#o.p, r, s);
+      return a === null ? [] : [a];
+    });
+    const has = (i: Idea): Automation | undefined => {
+      if (i.many === true) return undefined;
+      const slug = this.#slug(r, bot, i.id, shows);
+      return running.find((a) => a.slug === slug);
+    };
+    return {
+      ...{ bot, space },
+      ready: this.#offered(r, bot).map((i): ReadyAutomation => {
+        const on = has(i);
+        return {
+          ...{ id: i.id, title: i.title, line: i.line, when: i.when, cost: this.#cost(r, i, bot) },
+          ...(i.about === undefined ? {} : { about: i.about }),
+          ...(on === undefined ? {} : { on: { slug: on.slug, when: whenWords(on.trigger, zone, r) } }),
+        };
+      }),
+    };
+  }
+  #requireBot(r: Reader, bot: string): void {
+    if (this.#o.p.roster().find(r, bot)?.state !== 'active')
+      throw new XinuError('not_found', 'there is no such bot at work', { bot });
+  }
+  /** Of one as it is offered: with the usual words, and a day that lies ahead where the owner names one. */
+  #cost(r: Reader, i: Idea, bot: string): string {
+    const now = this.#o.p.clock.now();
+    const soon = Temporal.Instant.fromEpochMilliseconds(now)
+      .toZonedDateTimeISO(ownerZone(r))
+      .add({ days: 30 });
+    const at = i.when.usual ?? soon.toPlainDate().toString();
+    const made = i.make(this.#filled(r, i, bot, { at, about: i.about?.usual ?? i.about?.example ?? '' }));
+    if ('reminders' in made) return 'No cost.';
+    const cost = this.#o.versions.costLine(made.automation, bot);
+    if (cost.monthMicroMax === 0) return 'No cost.';
+    return `At most ${(cost.monthMicroMax / 1_000_000).toFixed(2)} USD a month.`;
+  }
+
+  #filled(r: Reader, i: Idea, bot: string, b: Blanks, shows: Shows = () => true): Filled {
+    const space = this.#space(r, bot);
+    const slug =
+      i.many === true
+        ? `${i.id}-${this.#o.p.newId('occ').slice('occ_'.length).toLowerCase()}`
+        : this.#slug(r, bot, i.id, shows);
+    return {
+      ...{ at: this.#at(i.when, b.at), day: b.day ?? i.when.day ?? 0, about: this.#about(i, b.about) },
+      ...{ slug, space, zone: ownerZone(r) },
+      ...{
+        now: this.#o.p.clock.now(),
+        usable: (wanted: readonly string[]) => usableTools(r, bot, space, this.#o.tools(), wanted),
+      },
+    };
+  }
+  #at(when: ReadyWhen, at: string): string {
+    const fits =
+      when.kind === 'date'
+        ? isDate(at)
+        : when.kind === 'choice'
+          ? when.options?.some((o) => o.value === at) === true
+          : TIME.test(at);
+    return fits ? at : refuse('say when, as it is asked', 'at');
+  }
+  #about(i: Idea, said: string | undefined): string {
+    if (i.about === undefined) return '';
+    const about = (said ?? '').replaceAll(/\s+/g, ' ').trim() || (i.about.usual ?? '');
+    if (about === '' || about.length > ABOUT_CHARS)
+      return refuse(`say about what, in at most ${ABOUT_CHARS} characters`, 'about');
+    if (i.about.kind === 'link') {
+      if (!/^https?:\/\/\S+$/i.test(about)) return refuse('give the whole address of the page', 'about');
+      openable(about);
+    }
+    return about;
+  }
+
+  /** The one that was picked, as it would be. What is not offered to this bot now is not there. */
+  #made(r: Reader, id: string, q: ReadyRequest, shows?: Shows): Made {
+    this.#requireBot(r, q.bot);
+    if (q.space !== this.#space(r, q.bot)) throw new XinuError('not_found', 'the space has changed');
+    const idea = this.#offered(r, q.bot).find((i) => i.id === id);
+    if (idea === undefined) throw new XinuError('not_found', 'this is not ready for that bot');
+    return idea.make(this.#filled(r, idea, q.bot, q, shows));
+  }
+
+  /** What the owner sees of it before it is on. Nothing is kept, and what a model does is asked for by the owner alone. */
+  async show(id: string, q: ReadyRequest): Promise<ReadyDone> {
+    const { p, reminders, disk } = this.#o;
+    const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
+    const made = read((r) => this.#made(r, id, q));
+    if ('reminders' in made)
+      return {
+        shown: read((r) =>
+          made.reminders
+            .map(({ text, when }) => {
+              const { a } = reminders.plan(r, { bot: q.bot, space: q.space, text, when });
+              return `“${text}” comes ${whenWords(a.trigger, ownerZone(r))}.`;
+            })
+            .join('\n'),
+        ),
+      };
+    const { job, prompt, name } = made.automation;
+    if (job?.runner === DISK_ROOM)
+      return {
+        shown: `${roomNow(await disk())}. It tells you once when less than ${leastOf(job.params)} GB are left.`,
+      };
+    const page = made.addresses?.[0];
+    if (page !== undefined) return { message: `Show me what “${name}” would check on ${page} just once.` };
+    if (id === 'receipts')
+      return {
+        message: `Show me a table of receipts from my email over the last two days (${q.about?.trim() || 'all of them'}). Don’t save any rows.`,
+      };
+    // The digest of a run comes from its check, which a talk has not.
+    if (id === 'slack-digest')
+      return {
+        message: 'What is new in Slack since yesterday? Start with what waits for an answer from me.',
+      };
+    return { message: `Do this once now, so that I can see what “${name}” would be like. ${prompt ?? ''}` };
+  }
+
+  /** One of this name that the owner made another way is never written over. */
+  #requireOwn(r: Reader, id: AutomationId, space: string): void {
+    const there = findAutomation(r, id);
+    if (there !== null && (there.space !== space || there.provenance !== 'template'))
+      throw new XinuError('conflict', 'this bot has another automation of that name', { slug: id.slug });
+  }
+
+  /** Switches it on. What a model does waits for the signature of the owner, on the sheet that says all of it. */
+  switchOn(t: Tx, id: string, q: ReadyRequest, from: Asked, shows: Shows): ReadyDone {
+    const { versions, reminders } = this.#o;
+    const made = this.#made(t, id, q, shows);
+    if ('reminders' in made) {
+      const space = this.#space(t, q.bot);
+      return {
+        line: made.reminders
+          .map(({ text, when }) => reminders.make(t, { space, text, when }, from).line)
+          .join('\n'),
+      };
+    }
+    const { automation: a, addresses = [] } = made;
+    this.#requireOwn(t, { bot: q.bot, slug: a.slug }, q.space);
+    const given = addresses.map((url) => ({ url, from: 'owner' }));
+    const done = versions.propose(t, a, { ...from, provenance: 'template', given });
+    if (done.free) {
+      // A free edit alone keeps a disabled version off. The owner asked to start this exact version.
+      versions.enableAgain(t, done.ref, done.ref.digest);
+      return { line: `“${a.name}” is on.` };
+    }
+    const waits = versions.waitingSheet(t, { bot: q.bot, slug: a.slug });
+    if (waits === null) throw new Error('a version that needs a signature has no sheet');
+    return { sheet: waits.sheet };
+  }
+}

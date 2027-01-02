@@ -10,6 +10,7 @@ import type {
 } from '@xinu/proto';
 import { type SigningKey, keyIdOf, newKey } from '@xinu/proto/keys';
 import type { DaemonModule, Host, Running, StartOptions } from '../../src/host.ts';
+import { derivedFrom } from '../../src/helper/identity.ts';
 import { signProof } from '../../src/gateway/identity.ts';
 import { gatewayModule } from '../../src/gateway/module.ts';
 import { type Address, loopback } from '../../src/gateway/loopback.ts';
@@ -21,7 +22,7 @@ import type {
   PairingHost,
 } from '../../src/gateway/ports.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { PauseSwitch } from '../../src/engine/types.ts';
+import type { LinkedRunsPort, PauseSwitch } from '../../src/engine/types.ts';
 import { StoredAuditLog } from '../../src/audit/log.ts';
 import { mountAudit } from '../../src/policy/routes.ts';
 import type { AuditSink, EngineControl } from '../../src/ports.ts';
@@ -29,12 +30,14 @@ import type { Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { quickStore } from './quick-store.ts';
 import { shipped } from './shipped.ts';
 import { NO_LABELS } from './temp-store.ts';
 
 export const identityOf = (key: SigningKey): IdentityKey => ({
   publicKey: () => key.publicKey,
   sign: (data) => Buffer.from(key.sign(data), 'base64url'),
+  derive: (label) => derivedFrom(key.privateText(), label),
 });
 
 /** An engine that runs nothing, keeps what it was told, and stops a run at the words `stop` and `cancel`. */
@@ -63,6 +66,11 @@ export class FakeEngine implements EngineControl {
     return row === undefined ? null : String(row['id']);
   }
 
+  stopRunsOf(_: Tx, { runs }: { runs: readonly string[] }): number {
+    this.told.push(`stop runs ${runs.length}`);
+    return runs.length;
+  }
+
   pause(by: string): Promise<void> {
     this.told.push(`pause ${by}`);
     return Promise.resolve();
@@ -73,11 +81,25 @@ export class FakeEngine implements EngineControl {
     return Promise.resolve();
   }
 
+  lookAgain(actionId: string): Promise<void> {
+    this.told.push(`look again ${actionId}`);
+    return Promise.resolve();
+  }
+
+  underWay(runId: string): boolean {
+    const row = this.#h().store.readTx((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]));
+    return ['queued', 'running', 'needs_owner'].includes(String(row?.['state']));
+  }
+
   cancel(runId: string, by: string): void {
     this.told.push(`cancel ${runId} ${by}`);
     this.#h().store.tx((t) => {
       const row = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId]);
       t.prepare("UPDATE runs SET state = 'cancelled' WHERE id = ?").run([runId]);
+      // What the run was to read is its own, as the real engine has it.
+      t.prepare(
+        "UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL",
+      ).run([runId, String(row?.['thread_id'])]);
       const payload = { runId, state: 'cancelled' } as const;
       t.append({ type: 'run.state', threadId: String(row?.['thread_id']), payload });
     });
@@ -95,8 +117,17 @@ export class FakeSwitch implements PauseSwitch {
     this.#h = host;
   }
 
+  held: string | null = null;
+  get isHeld(): boolean {
+    return this.held !== null;
+  }
+
   begin(): void {
     this.barrier = true;
+  }
+
+  hold(by: string): void {
+    this.held = by;
   }
 
   write(t: Tx, on: boolean, by: string): void {
@@ -112,9 +143,14 @@ export class FakeSwitch implements PauseSwitch {
     t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
   }
 
+  /** It knows of one pause alone, which its resume ends. */
+  stillHeld(): null {
+    return null;
+  }
+
   after(): Promise<void> {
     const row = this.#h().store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get());
-    this.barrier = row?.['value'] === '1';
+    this.barrier = this.isHeld || row?.['value'] === '1';
     return Promise.resolve();
   }
 }
@@ -182,8 +218,12 @@ export class FakePairingHost implements PairingHost {
     owner: OwnerSigned;
     offer: PairingOffer;
   }): Promise<boolean> {
+    const isKnown = this.enrolled.some(
+      (e) => e.deviceId === p.deviceId && this.keys.get(e.keyId ?? '') === 'active',
+    );
     this.enrolled.push(p);
-    if (p.keyId !== undefined && this.helper !== 'no') this.keys.set(p.keyId, 'pending');
+    // The first key of a device counts at once, as at Xinu Host.
+    if (p.keyId !== undefined && this.helper !== 'no') this.keys.set(p.keyId, isKnown ? 'pending' : 'active');
     await this.meanwhile();
     if (this.helper === 'fails') throw new Error('the helper broke');
     return this.helper === 'yes';
@@ -242,6 +282,11 @@ export class FakeLedger implements LedgerPort {
   }
 
   hostApprovalOff(): void {}
+
+  purged(_t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof } {
+    const proof = this.add('purge', tombstoneId, refs);
+    return { n: this.lines.length, proof };
+  }
 
   apply(_t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] } {
     this.waits.delete(deviceId);
@@ -320,6 +365,8 @@ export interface GatewayOptions {
   /** The policy, the agent loop and the engine as `modules.ts` has them, in the place of the fakes. */
   realEngine?: boolean;
   modules?: DaemonModule[];
+  /** Another recogniser for the vault's intake. */
+  recognise?: Parameters<typeof gatewayModule>[0]['recognise'];
   /** Registers something as a module of its own, in its `wire`. */
   wire?: (h: Host) => void;
   address?: Address;
@@ -327,13 +374,15 @@ export interface GatewayOptions {
   listener?: Listener;
   release?: boolean;
   buildKind?: StartOptions['buildKind'];
+  /** A module may be left out of this start. */
+  mayBeShort?: true;
 }
 
-const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine']]);
+const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine', 'views']]);
 
 /** The gateway in a daemon with the real store, on a port of its own, with fakes for the lanes beside it. */
 export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promise<FakeGateway> {
-  const f = fakeStart(t);
+  const f = fakeStart(t, { open: quickStore });
   const identity = newKey();
   const { without = [], address = { port: 0 } } = o;
   const g = { f, clock: f.clock, dir: f.dir, identity } as FakeGateway;
@@ -356,6 +405,8 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
           host.provide('secretSource', { get: none });
         } else {
           host.provide('engine', g.engine);
+          // What it marks is stopped by the `cancel` behind it.
+          host.provide('linkedRuns', { cancelIn: () => undefined } as unknown as LinkedRunsPort);
           host.provide('pauseSwitch', g.switch);
           host.provide('audit', g.audit);
           mountAudit(new StoredAuditLog({ store: () => host.store, clock: f.clock }));
@@ -374,10 +425,14 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
         ? shipped({ dir: f.dir, redactor: f.redactor, address }).filter(({ module }) => REAL.has(module.name))
         : []),
       ...(o.modules ?? []),
-      gatewayModule({ listener, release: o.release ?? false }),
+      gatewayModule({
+        ...{ listener, release: o.release ?? false },
+        ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
+      }),
     ];
     g.running = await f.start(modules, {
       ...(o.buildKind === undefined ? {} : { buildKind: o.buildKind }),
+      ...(o.mayBeShort === undefined ? {} : { mayBeShort: o.mayBeShort }),
       steps: { serve: (host) => host.port('gateway').listen() },
     });
     // The address of the code is the one a client is given.

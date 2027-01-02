@@ -79,7 +79,7 @@ export class FakeGate implements DispatchGate {
 }
 
 /** A whole card; the engine reads none of it. */
-const cardFor = (actionId: string): ApprovalCard => ({
+export const cardFor = (actionId: string): ApprovalCard => ({
   ...{ actionId, summary: 'Send it', target: {}, machine: 'host', payload: 'cA==', digestInput: '{}' },
   ...{ expiresAt: 0, epoch: 1, policyVersion: 1, rule: 'test', floor: false },
   ...{ earlier: [], choices: ['once'], covers: [] },

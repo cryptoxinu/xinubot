@@ -1,9 +1,28 @@
+import type { UsageQuery } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { showsAutomationLimit, visibleOrigin } from './automation-visibility.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
 import { ceilingOf, narrowLimits } from '../policy/signed-items.ts';
-import type { UsageReport } from './types.ts';
-import { ALL, assumedFree, costBy, held, ofAutomation, ofBot, settled, shownTo } from './usage.ts';
-import { dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
+import { type Periods, daysUpTo, periodsNow } from './periods.ts';
+import type { UsageReport, UsageSelection } from './types.ts';
+import {
+  ALL,
+  type Stretch,
+  assumedFree,
+  costBy,
+  costOf,
+  held,
+  kept,
+  ofAutomation,
+  ofBot,
+  settled,
+  settledCost,
+  shownTo,
+  stretch,
+} from './usage.ts';
+import { foldedStretch, overrunOf } from './usage-months.ts';
+import { type Period, dayOf, dayStart, ownerZone } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 const DAYS_SHOWN = 31;
@@ -11,31 +30,42 @@ const PACE_DAYS = 7;
 const LEAST_OVERRUN = 0.1;
 
 /** What `GET /usage` answers from the engine. All of it comes from stored rows. */
-export function usageReport(r: Reader, now: number, deviceId?: string): UsageReport {
+export function usageReport(
+  r: Reader,
+  now: number,
+  { deviceId, asked = {} }: { deviceId?: string | undefined; asked?: UsageQuery } = {},
+): UsageReport {
   const zone = ownerZone(r);
-  const month = monthOf(now, zone);
+  const periods = periodsNow(r, now);
+  const { month } = periods;
   const inMonth = { ...ALL, period: month };
   const lines = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period: month };
-  const byDay = Array.from({ length: DAYS_SHOWN }, (_, i) =>
-    dayOf(dayStart(now, zone, i - DAYS_SHOWN + 1), zone),
-  );
+  // A hand-off can work in a shared thread even when the automation began in a private one.
+  const originVisible = deviceId === undefined ? '1' : visibleOrigin;
+  const shows = (bot: string, slug: string): boolean =>
+    deviceId === undefined || showsAutomationLimit(r, bot, slug, deviceId);
   return {
     zone,
-    byDay: byDay.map((day) => ({ day: day.name, costMicro: settled(r, { ...ALL, period: day }) })),
+    byDay: daysUpTo(r, now, DAYS_SHOWN).map((day) => ({
+      day: day.name,
+      ...settledCost(r, { ...ALL, period: day }),
+    })),
     byBot: costBy(r, 'r.bot AS bot', lines).map((c) => ({
       bot: String(c['bot']),
-      costMicro: Number(c['cost']),
+      ...costOf(c),
     })),
-    byAutomation: costBy(r, 'a.bot AS bot, a.automation AS automation', {
+    byAutomation: costBy(r, 'o.bot AS bot, o.automation AS automation', {
       ...lines,
-      where: `a.automation IS NOT NULL AND ${lines.where}`,
+      where: `o.automation IS NOT NULL AND ${lines.where} AND ${originVisible}`,
+      params: deviceId === undefined ? lines.params : [...lines.params, deviceId, deviceId],
+      byOrigin: true,
     }).map((c) => ({
-      ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
+      ...{ bot: String(c['bot']), automation: String(c['automation']), ...costOf(c) },
     })),
     byProvider: costBy(r, 'u.provider AS provider', lines).map((c) => ({
-      ...{ provider: String(c['provider']), costMicro: Number(c['cost']) },
+      ...{ provider: String(c['provider']), ...costOf(c) },
     })),
-    limits: limitsInForce(r, now, zone).map((l) => standing(r, l, now, zone)),
+    limits: limitsInForce(r, periods, shows).map((l) => standing(r, l, periods, zone)),
     credits: r
       .prepare('SELECT DISTINCT provider FROM credits ORDER BY provider')
       .all()
@@ -48,42 +78,83 @@ export function usageReport(r: Reader, now: number, deviceId?: string): UsageRep
       }),
     assumedFree: assumedFree(r, inMonth),
     possibleOverrunMicro: possibleOverrun(r),
+    selection: selected(r, asked, { month, deviceId }),
+  };
+}
+
+/** By mandate, and by work with and without the owner, for any stretch: what is settled, and what is held beside it. */
+function selected(
+  r: Reader,
+  { from, to, attended, mandate }: UsageQuery,
+  { month, deviceId }: { month: Period; deviceId: string | undefined },
+): UsageSelection {
+  const period = { name: '', from: from ?? month.from, to: to ?? month.to };
+  if (period.from >= period.to) throw new XinuError('invalid_argument', 'the stretch ends before it begins');
+  const all = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period };
+  const rows = [
+    ...stretch(r, 'usage', all),
+    ...stretch(r, 'held', all),
+    ...foldedStretch(r, period, deviceId),
+  ].filter(
+    (x) =>
+      (attended === undefined || x.attended === attended) && (mandate === undefined || x.mandate === mandate),
+  );
+  const sum = (of: readonly Stretch[]): { settledMicro: number; heldMicro: number } => {
+    const total = (kind: Stretch['kind']): number =>
+      of.reduce((n, x) => n + (x.kind === kind ? x.costMicro : 0), 0);
+    return { settledMicro: total('usage'), heldMicro: total('held') };
+  };
+  return {
+    ...{ from: period.from, to: period.to, ...sum(rows) },
+    byAttended: [...Map.groupBy(rows, (x) => x.attended)]
+      .map(([key, of]) => ({ attended: key, ...sum(of) }))
+      .sort((a, b) => (a.attended < b.attended ? -1 : 1)),
+    byMandate: [...Map.groupBy(rows, (x) => x.mandate)]
+      .flatMap(([key, of]) => (key === null ? [] : [{ mandateId: key, ...sum(of) }]))
+      .sort((a, b) => b.settledMicro - a.settledMicro || (a.mandateId < b.mandateId ? -1 : 1)),
   };
 }
 
 /** Those of the system, of each bot and of each automation. */
-function limitsInForce(r: Reader, now: number, zone: string): (Limit & { of?: string })[] {
-  const day = dayOf(now, zone);
+function limitsInForce(
+  r: Reader,
+  { day, month }: Periods,
+  shows: (bot: string, slug: string) => boolean,
+): (Limit & { of?: string })[] {
   const narrow = narrowLimits(r).flatMap((key): (Limit & { of: string })[] => {
     const name = key.startsWith('bot_day:') ? ('bot_day' as const) : ('automation' as const);
     const of = key.slice(name.length + 1);
     const [bot = '', slug = ''] = of.split('/');
+    if (name === 'automation' && !shows(bot, slug)) return [];
     const ceiling = ceilingOf(r, key);
     if (ceiling === null) return [];
     const money = name === 'bot_day' ? ofBot(bot) : ofAutomation(bot, slug);
     return [{ name, of, scope: `${key}:${day.name}`, money: { ...money, period: day }, ceiling }];
   });
-  return [...systemLimits(r, day, monthOf(now, zone)), ...narrow];
+  return [...systemLimits(r, day, month), ...narrow];
 }
 
 function standing(
   r: Reader,
   l: Limit & { of?: string },
-  now: number,
+  { at: now, day: today }: Periods,
   zone: string,
 ): UsageReport['limits'][number] {
   const spentMicro = settled(r, l.money);
-  const heldMicro = held(r, l.money);
+  const heldMicro = held(r, l.money) + kept(r, l.money);
   const leftMicro = Math.max(0, l.ceiling - spentMicro - heldMicro);
   const from = dayStart(now, zone, -PACE_DAYS);
-  const today = dayOf(now, zone);
   const aDay = settled(r, { ...l.money, period: { name: '', from, to: today.from } }) / PACE_DAYS;
   const { period } = l.money;
-  const at = leftMicro === 0 ? now : aDay > 0 ? dayStart(now, zone, Math.ceil(leftMicro / aDay)) : Infinity;
+  // No limit lasts for longer than a month. A day too far away is none that the calendar knows.
+  const days = leftMicro === 0 ? 0 : aDay > 0 ? Math.ceil(leftMicro / aDay) : Infinity;
+  const at = days === 0 ? now : days > DAYS_SHOWN ? Infinity : dayStart(now, zone, days);
   return {
     ...{ limit: l.name, spentMicro, heldMicro, ceilingMicro: l.ceiling, leftMicro },
     ...(l.of === undefined ? {} : { scope: l.of }),
-    ...(period !== undefined && at < period.to ? { reachedOn: dayOf(at, zone).name } : {}),
+    ...(period !== undefined && at < period.to
+      ? { reachedOn: days === 0 ? today.name : dayOf(at, zone).name }
+      : {}),
   };
 }
 
@@ -91,11 +162,5 @@ function standing(
 function possibleOverrun(r: Reader): number {
   const open = held(r, ALL);
   if (open === 0) return 0;
-  const row = r
-    .prepare(
-      `SELECT max(CAST(u.cost_micro - v.amount_micro AS REAL) / v.amount_micro) AS n
-       FROM usage u JOIN reservations v ON v.id = u.reservation_id WHERE u.estimated = 0 AND v.amount_micro > 0`,
-    )
-    .get();
-  return Math.ceil(open * Math.max(LEAST_OVERRUN, Number(row?.['n'] ?? 0)));
+  return Math.ceil(open * Math.max(LEAST_OVERRUN, overrunOf(r)));
 }

@@ -6,6 +6,7 @@ import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { SKILL_FILE, requireSize } from './folder.ts';
 import { listed } from './listed.ts';
+import { isLearned, taskFileBeside } from '../tasks/learned/types.ts';
 import { type SkillSettings, isVouched, settingsOf } from './settings.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillSource } from './types.ts';
 
@@ -16,32 +17,21 @@ export const isBroken = (x: Found): x is BrokenSkill => 'problem' in x;
  * The skills in `home/`: those of one bot, or those that all bots share. It reads what is in force, so an edit on the
  * disk counts once its proposal is accepted, and a change taken back is taken back here too.
  */
-export class HomeSkills implements SkillSource {
+export class HomeIndex {
   readonly origin: 'bot' | 'shared';
   readonly #home: () => HomeRepo;
-  readonly #store: () => Store;
+
   /** By folder. What is in it is read anew when a file or its origin has changed. */
   readonly #known = new Map<string, { as: string; found: Found }>();
   readonly #foreign = new Map<string, { last: string; is: boolean }>();
 
-  constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo; store: () => Store }) {
+  constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo }) {
     this.origin = origin;
     this.#home = o.home;
-    this.#store = o.store;
   }
 
   folder(bot: string): string {
     return this.origin === 'bot' ? `bots/${bot}/skills` : 'skills';
-  }
-
-  list(bot: string): Promise<ListedSkill[]> {
-    return Promise.try(() => this.#now(bot).filter((x): x is ListedSkill => !isBroken(x)));
-  }
-  broken(bot: string): Promise<BrokenSkill[]> {
-    return Promise.try(() => this.#now(bot).filter(isBroken));
-  }
-  #now(bot: string): Found[] {
-    return this.#store().readTx((r) => this.in(r, bot, this.#home().view(r), settingsOf(r)));
   }
 
   /** What there is in one state of `home/`, as a part of the caller's transaction. */
@@ -49,7 +39,9 @@ export class HomeSkills implements SkillSource {
     if (view === null) return [];
     const root = this.folder(bot);
     const folders = new Map<string, [path: string, oid: string][]>();
-    for (const [path, oid] of view.files(root)) {
+    const all = view.files(root);
+    for (const [path, oid] of all) {
+      if (isOfCode(path, (p) => all.has(p))) continue;
       const name = path.slice(root.length + 1).split('/', 1)[0] ?? '';
       folders.set(name, [...(folders.get(name) ?? []), [path, oid]]);
     }
@@ -62,7 +54,9 @@ export class HomeSkills implements SkillSource {
         const found = this.#kept(folder, [foreign, files], () =>
           this.#read(view, { name, folder, bot, paths, foreign }),
         );
-        if (!foreign || isBroken(found) || !isVouched(found, settings)) return found;
+        if (!foreign || isBroken(found)) return found;
+        if (!isVouched(found, settings))
+          return paths.includes(folder + '/task.json') ? { ...found, off: true } : found;
         return this.#kept(`${folder} vouched`, [found.digest], () =>
           this.#read(view, { name, folder, bot, paths, foreign: false }),
         );
@@ -103,17 +97,49 @@ export class HomeSkills implements SkillSource {
       return { qualifiedName: `${this.origin}:${o.name}`, problem: e.message, spaces };
     }
   }
+}
+
+export class HomeSkills extends HomeIndex implements SkillSource {
+  readonly #store: () => Store;
+  readonly #home: () => HomeRepo;
+  constructor(origin: 'bot' | 'shared', o: { home: () => HomeRepo; store: () => Store }) {
+    super(origin, o);
+    this.#store = o.store;
+    this.#home = o.home;
+  }
+  list(bot: string): Promise<ListedSkill[]> {
+    return Promise.try(() => this.#now(bot).filter((x): x is ListedSkill => !isBroken(x)));
+  }
+  broken(bot: string): Promise<BrokenSkill[]> {
+    return Promise.try(() => this.#now(bot).filter(isBroken));
+  }
+  #now(bot: string): Found[] {
+    return this.#store().readTx((r) => this.in(r, bot, this.#home().view(r), settingsOf(r)));
+  }
 
   read(ref: ListedSkill, bot: string): Promise<SkillFiles> {
     return Promise.try(() =>
       this.#store().readTx((r) => {
         const folder = `${this.folder(bot)}/${ref.name}`;
         const view = this.#home().view(r);
-        return view === null ? new Map() : bytesOf(view, folder, view.list(folder));
+        return view === null
+          ? new Map()
+          : bytesOf(
+              view,
+              folder,
+              view.list(folder).filter((path) => !isOfCode(path, (p) => view.read(p) !== null)),
+            );
       }),
     );
   }
 }
+
+/**
+ * The steps that code has learned at the sites of a taught task hold names of controls as those pages say them. They are
+ * for code alone: no bot loads them as a part of its skill, and they change nothing of what the owner has looked through.
+ */
+const isOfCode = (path: string, has: (path: string) => boolean): boolean =>
+  isLearned(path) && has(taskFileBeside(path));
 
 function bytesOf(view: HomeView, folder: string, paths: readonly string[]): SkillFiles {
   requireSize(paths.length, 0);

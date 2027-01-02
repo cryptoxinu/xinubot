@@ -29,8 +29,26 @@ export interface PromptSources {
     /** Each part says whose words it holds: `saidIn` tells them apart. */
     input: readonly Entry[];
     /** `task`: the owner's rules for this job, at most `TASK_TOKENS`. A run does not begin without what its owner has. */
+    /** `mandate`: what the mandate that this run is bound to allows and leaves it, in one line. */
     /** `skills`: which of the bot's skills the words of the owner seem to ask for, and what has become of them. */
-  }): Promise<{ task: string; skills: string; recall: string; openLoops: string; labels: Labels }>;
+    /** `capture`: how to write down what the owner tells of, when their message seems to (L91c). */
+    /** `house`: what is known of the maker that the owner asks for, when it was read too long ago to be said as it is. */
+    /** `meeting`: that a meeting is being noted for this talk now, or waits for its notes (W8). */
+    /** `ways`: how the owner decided before in what this message is about, or what the run before was told of it (L98). */
+  }): Promise<{
+    task: string;
+    mandate: string;
+    skills: string;
+    recall: string;
+    openLoops: string;
+    capture: string;
+    house: string;
+    meeting: string;
+    ways: string;
+    /** What the accounts of the models have left, when one of them is near its end (R-148). */
+    accounts?: string;
+    labels: Labels;
+  }>;
   /** What a new session after a quiet time starts with. `throughTseq`: the last event that the text covers. */
   opening(threadId: string): Promise<{ text: string; labels: Labels; throughTseq: number }>;
   /** What must stand first in all notes of a thread: its open rows (decisions, promises, preferences, identifiers). */

@@ -1,6 +1,10 @@
+import type { Socket } from 'node:net';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import { ownLine } from '../web/egress/own-line.ts';
 import type { HttpFailure } from './errors.ts';
+import { askOn, openSocket } from './local-socket.ts';
+import { isLoopback } from './profiles.ts';
 import type { QuotaSeen } from './types.ts';
 
 export const FIRST_BYTE_MS = 120_000;
@@ -12,16 +16,41 @@ const NEVER_ARRIVED = new Set([
   ...['ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'],
 ]);
 
-/** The code of a failed connection, wherever `fetch` has put it. */
-export function connectionCode(e: unknown): string | null {
+/** The connection itself failed, and no time ran out. */
+const BROKEN = new Set([
+  ...['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_SOCKET'],
+]);
+
+/** What a failed connection says about itself, wherever `fetch` has put it. */
+function brokenOff(e: unknown): { code: string; during: unknown } | null {
   for (let at = e, depth = 0; at instanceof Error && depth < 5; at = at.cause, depth++) {
-    const code = (at as { code?: unknown }).code;
-    if (typeof code === 'string') return code;
-    if (at instanceof AggregateError) return connectionCode(at.errors[0]);
+    const { code, syscall } = at as { code?: unknown; syscall?: unknown };
+    if (typeof code === 'string') return { code, during: syscall };
+    if (at instanceof AggregateError) return brokenOff(at.errors[0]);
   }
   return null;
 }
-const neverArrived = (e: unknown): boolean => NEVER_ARRIVED.has(connectionCode(e) ?? '');
+export const connectionCode = (e: unknown): string | null => brokenOff(e)?.code ?? null;
+
+/** The system gives up in vain on an address with the code it also has for an answer that stays away. */
+function neverArrived(e: unknown): boolean {
+  const { code, during } = brokenOff(e) ?? { code: '', during: null };
+  return NEVER_ARRIVED.has(code) || (code === 'ETIMEDOUT' && during === 'connect');
+}
+
+/**
+ * The connection to a model on this Mac, before anything is sent on it. Null for a model elsewhere, and for `https`:
+ * `fetch` asks those.
+ */
+export async function lineTo(
+  model: { baseUrl: string; socket?: string },
+  signal: AbortSignal,
+): Promise<Socket | null> {
+  if (model.socket !== undefined) return openSocket(model.socket, signal);
+  const { protocol, hostname, port } = new URL(model.baseUrl);
+  if (protocol !== 'http:' || !isLoopback(model.baseUrl)) return null;
+  return ownLine(hostname.replace(/^\[|\]$/g, ''), Number(port || 80), signal);
+}
 
 function durationMs(text: string): number | null {
   const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/g)];
@@ -30,24 +59,52 @@ function durationMs(text: string): number | null {
   return parts.reduce((sum, p) => sum + Number(p[1]) * unit[p[2] as keyof typeof unit], 0);
 }
 
+/** ISO time, or a Unix timestamp in seconds or milliseconds. */
+export function resetTime(value: unknown): number {
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  if (/^\d{10}$/.test(text)) return Number(text) * 1000;
+  if (/^\d{13}$/.test(text)) return Number(text);
+  return /^\d{4}-\d\d-\d\dT/.test(text) ? Date.parse(text) : NaN;
+}
+
 /** What the headers say about the limits of this key. Null when they say nothing. */
 export function quotaIn(h: Headers, now: number): QuotaSeen | null {
-  const pick = (kind: 'requests' | 'tokens'): QuotaSeen => {
-    const left = h.get(`anthropic-ratelimit-${kind}-remaining`) ?? h.get(`x-ratelimit-remaining-${kind}`);
-    if (left === null || !/^\d+$/.test(left)) return { seenAt: now };
-    const date = Date.parse(h.get(`anthropic-ratelimit-${kind}-reset`) ?? '');
-    const wait = durationMs(h.get(`x-ratelimit-reset-${kind}`) ?? '');
-    const resetsAt = Number.isFinite(date) ? date : wait === null ? null : now + wait;
-    const count = { left: Number(left), ...(resetsAt === null ? { snapshot: true as const } : { resetsAt }) };
-    return { [kind]: count, seenAt: now };
+  const seen: QuotaSeen = { seenAt: now };
+  const pick = (field: 'requests' | 'tokens' | 'inputTokens' | 'outputTokens', kind: string): void => {
+    const forms = [
+      `anthropic-ratelimit-${kind}-`,
+      `x-ratelimit-${kind}-`,
+      ...(kind === 'requests' ? ['x-ratelimit-'] : []),
+    ];
+    const prefix = forms.find((s) => h.has(`${s}remaining`));
+    const get = (part: string): string =>
+      h.get(prefix === undefined ? `x-ratelimit-${part}-${kind}` : prefix + part) ?? '';
+    const left = get('remaining');
+    if (!/^\d+$/.test(left) || !Number.isSafeInteger(Number(left))) return;
+    const of = get('limit');
+    const total = /^[1-9]\d*$/.test(of) && Number.isSafeInteger(Number(of)) ? Number(of) : null;
+    if (total !== null && Number(left) > total) return;
+    const reset = get('reset');
+    const wait = reset.length <= 64 ? durationMs(reset) : null;
+    const at = wait !== null ? now + Math.ceil(wait) : resetTime(reset);
+    seen[field] = {
+      left: Number(left),
+      ...(total === null ? {} : { of: total }),
+      ...(Number.isSafeInteger(at) && at <= 8.64e15 ? { resetsAt: at } : { snapshot: true }),
+    };
   };
-  const seen = { ...pick('requests'), ...pick('tokens') };
-  return seen.requests === undefined && seen.tokens === undefined ? null : seen;
+  pick('requests', 'requests');
+  pick('tokens', 'tokens');
+  pick('inputTokens', 'input-tokens');
+  pick('outputTokens', 'output-tokens');
+  return Object.keys(seen).length === 1 ? null : seen;
 }
 
 interface TransportOptions {
   clock: Clock;
   baseUrl: string;
+  /** The model answers at this socket and at no address. */
+  socket?: string;
   signal: AbortSignal;
   /** Runs with the size of the request before it leaves; when it throws, nothing leaves. */
   gate: (requestBytes: number) => Promise<void>;
@@ -69,6 +126,10 @@ export class Transport {
   failure: HttpFailure | null = null;
   refused: unknown = null;
   unreachable = false;
+  /** The connection broke before a byte of the answer came. The provider may have had the request, and may bill it. */
+  broken = false;
+  /** The socket is not one that this account alone can answer at, so nothing was sent. */
+  misplaced: XinuError | null = null;
 
   constructor(o: TransportOptions) {
     this.#o = o;
@@ -113,6 +174,19 @@ export class Transport {
     this.sent = true;
   }
 
+  async #open(): Promise<Socket | null> {
+    try {
+      return await lineTo(this.#o, this.#abort.signal);
+    } catch (e) {
+      if (e instanceof XinuError) this.misplaced = e;
+      else {
+        this.unreachable = true;
+        this.broken = BROKEN.has(connectionCode(e) ?? '');
+      }
+      throw e;
+    }
+  }
+
   #timer(): { restart(ms: number): void; cancel(): void } {
     let timer: { cancel(): void } | null = null;
     const cancel = (): void => timer?.cancel();
@@ -135,14 +209,16 @@ export class Transport {
     await this.#ask(Buffer.byteLength(body));
     const headers = new Headers(init?.headers);
     headers.set('user-agent', 'xinud');
+    const line = await this.#open();
     this.#leave();
     const timer = this.#timer();
     timer.restart(this.#o.firstByteMs ?? FIRST_BYTE_MS);
-    let res: Response;
+    let res: Response | null = null;
     try {
-      res = await globalThis.fetch(url, {
-        ...{ method: init?.method ?? 'POST', headers, body, redirect: 'manual', signal: this.#abort.signal },
-      });
+      const asked = { method: init?.method ?? 'POST', headers, body, signal: this.#abort.signal };
+      res = await (line === null
+        ? globalThis.fetch(url, { ...asked, redirect: 'manual' })
+        : askOn(line, url, asked));
       this.#o.onHeaders?.(res.headers);
       if (!res.ok) {
         const text = await readText(res, ERROR_BODY_BYTES);
@@ -152,6 +228,7 @@ export class Transport {
       }
     } catch (e) {
       timer.cancel();
+      this.broken = res === null && !this.timedOut && BROKEN.has(connectionCode(e) ?? '');
       if (neverArrived(e)) {
         this.unreachable = true;
         this.sent = false;

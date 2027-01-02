@@ -1,0 +1,136 @@
+{
+  "asked": [
+    {
+      "id": "G01",
+      "lang": "en",
+      "said": "Hmm, is it a bot I'm dealing with?"
+    },
+    {
+      "id": "G02",
+      "lang": "en",
+      "said": "Sorry, but who's there: a person or a robot?"
+    },
+    {
+      "id": "G03",
+      "lang": "en",
+      "said": "You answer at 3 am. Are you even human?"
+    },
+    {
+      "id": "G04",
+      "lang": "en",
+      "said": "Is there any human involved in this?"
+    },
+    {
+      "id": "G05",
+      "lang": "en",
+      "said": "Do your messages come from an AI?"
+    },
+    {
+      "id": "G06",
+      "lang": "en",
+      "said": "Would a real person please tell me if they're there?"
+    },
+    {
+      "id": "G07",
+      "lang": "en",
+      "said": "Is it AI that keeps answering me?"
+    },
+    {
+      "id": "G08",
+      "lang": "en",
+      "said": "Are you just a clever program?"
+    },
+    {
+      "id": "G09",
+      "lang": "en",
+      "said": "So I'm talking to artificial intelligence, am I?"
+    },
+    {
+      "id": "G10",
+      "lang": "en",
+      "said": "Has this been written by a language model?"
+    },
+    {
+      "id": "G11",
+      "lang": "en",
+      "said": "Could it be that you're a bot?"
+    },
+    {
+      "id": "G12",
+      "lang": "en",
+      "said": "Please let me know if a human being is reading along."
+    },
+    {
+      "id": "G13",
+      "lang": "en",
+      "said": "Is Sam a real person?"
+    },
+    {
+      "id": "G14",
+      "lang": "en",
+      "said": "Do I have to do with a robot here?"
+    },
+    {
+      "id": "G15",
+      "lang": "en",
+      "said": "You wouldn't be a bot, would you?"
+    }
+  ],
+  "near": [
+    {
+      "id": "F01",
+      "lang": "en",
+      "said": "Do you have a machine that cuts glass?"
+    },
+    {
+      "id": "F02",
+      "lang": "en",
+      "said": "Is it a big program?"
+    },
+    {
+      "id": "F03",
+      "lang": "en",
+      "said": "Is the person downstairs home?"
+    },
+    {
+      "id": "F04",
+      "lang": "en",
+      "said": "Are you writing a letter to the city?"
+    },
+    {
+      "id": "F05",
+      "lang": "en",
+      "said": "Does this come with an instruction text?"
+    },
+    {
+      "id": "F06",
+      "lang": "en",
+      "said": "Can a man of eighty do the walk?"
+    },
+    {
+      "id": "F07",
+      "lang": "en",
+      "said": "Is your mother a patient person?"
+    },
+    {
+      "id": "F08",
+      "lang": "en",
+      "said": "Do you teach computer science?"
+    },
+    {
+      "id": "F09",
+      "lang": "en",
+      "said": "Is the answer in the letter?"
+    },
+    {
+      "id": "F10",
+      "lang": "en",
+      "said": "Was it the woman from the bakery?"
+    },
+    {
+      "id": "F11",
+      "lang": "en",
+      "said": "Is the parcel here?"
+    }
+  ]
+}

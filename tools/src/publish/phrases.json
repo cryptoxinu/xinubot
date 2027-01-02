@@ -1,0 +1,447 @@
+{
+  "lanes": {
+    "L00": [
+      "the build and its checks",
+      "build"
+    ],
+    "L01": [
+      "the protocol and the store",
+      "protocol"
+    ],
+    "L02": [
+      "the gateway",
+      "gateway"
+    ],
+    "L03": [
+      "the run engine",
+      "run-engine"
+    ],
+    "L04": [
+      "the model layer",
+      "model-layer"
+    ],
+    "L05": [
+      "the agent loop",
+      "agent-loop"
+    ],
+    "L06": [
+      "the policy engine",
+      "policy"
+    ],
+    "L07": [
+      "the core tools",
+      "core-tools"
+    ],
+    "L08": [
+      "Xinu Host",
+      "xinu-host"
+    ],
+    "L09": [
+      "the phone app",
+      "phone-app"
+    ],
+    "L09a": [
+      "the phone app",
+      "phone-app"
+    ],
+    "L09b": [
+      "the delivery of notices",
+      "notices"
+    ],
+    "L10": [
+      "the evaluations",
+      "evals"
+    ],
+    "L11": [
+      "bots and spaces",
+      "bots"
+    ],
+    "L12": [
+      "the memory",
+      "memory"
+    ],
+    "L13": [
+      "the voices",
+      "voices"
+    ],
+    "L13a": [
+      "the voices",
+      "voices"
+    ],
+    "L13b": [
+      "the way messages go out",
+      "outbound"
+    ],
+    "L14": [
+      "the work between bots",
+      "delegation"
+    ],
+    "L15": [
+      "the importer",
+      "importer"
+    ],
+    "L16": [
+      "search and fetch",
+      "web-search"
+    ],
+    "L17": [
+      "the browser service",
+      "browser"
+    ],
+    "L18": [
+      "the sign-in broker",
+      "sign-ins"
+    ],
+    "L19": [
+      "the scheduler",
+      "scheduler"
+    ],
+    "L19a": [
+      "the scheduler",
+      "scheduler"
+    ],
+    "L19b": [
+      "the triggers",
+      "triggers"
+    ],
+    "L20": [
+      "mail",
+      "mail"
+    ],
+    "L20a": [
+      "reading mail",
+      "mail-read"
+    ],
+    "L20b": [
+      "sending mail",
+      "mail-send"
+    ],
+    "L21": [
+      "calendar and contacts",
+      "calendar"
+    ],
+    "L22": [
+      "Slack",
+      "slack"
+    ],
+    "L23": [
+      "texting",
+      "texting"
+    ],
+    "L24": [
+      "the trackers",
+      "trackers"
+    ],
+    "L25": [
+      "the full phone app",
+      "phone-app-full"
+    ],
+    "L26": [
+      "speech",
+      "speech"
+    ],
+    "L27": [
+      "the skills",
+      "skills"
+    ],
+    "L27a": [
+      "the skills",
+      "skills"
+    ],
+    "L27b": [
+      "skills that bots propose",
+      "skill-proposals"
+    ],
+    "L28": [
+      "connectors",
+      "connectors"
+    ],
+    "L28b": [
+      "plug-ins",
+      "plug-ins"
+    ],
+    "L29": [
+      "desktop control",
+      "desktop"
+    ],
+    "L30": [
+      "the nodes",
+      "nodes"
+    ],
+    "L31": [
+      "the container for untrusted code",
+      "container"
+    ],
+    "L32": [
+      "the runtime build",
+      "runtime-build"
+    ],
+    "L33": [
+      "the installer and the updates",
+      "release"
+    ],
+    "L34": [
+      "backup and restore",
+      "backup"
+    ],
+    "L35": [
+      "the Mac chat app",
+      "mac-app"
+    ],
+    "L36": [
+      "the connections",
+      "connections"
+    ],
+    "L36b": [
+      "the directory of services",
+      "service-directory"
+    ],
+    "L37": [
+      "Telegram",
+      "telegram"
+    ],
+    "L38": [
+      "the wiki",
+      "wiki"
+    ],
+    "L38b": [
+      "the wiki",
+      "wiki"
+    ],
+    "L39": [
+      "the runtime for a Claude plan",
+      "claude-plan"
+    ],
+    "L40": [
+      "model control",
+      "model-control"
+    ],
+    "L41": [
+      "systems that a bot builds",
+      "systems"
+    ],
+    "L42": [
+      "the free list",
+      "free-list"
+    ],
+    "L43": [
+      "money",
+      "money"
+    ],
+    "L45": [
+      "workbooks and documents",
+      "documents"
+    ],
+    "L45a": [
+      "reading documents",
+      "documents-read"
+    ],
+    "L45b": [
+      "changing documents",
+      "documents-edit"
+    ],
+    "L45c": [
+      "online sheets",
+      "online-sheets"
+    ],
+    "L46": [
+      "web errands",
+      "web-errands"
+    ],
+    "L46a": [
+      "web errands",
+      "web-errands"
+    ],
+    "L46b": [
+      "long web errands",
+      "web-errands-long"
+    ],
+    "L47": [
+      "finding a document",
+      "find-document"
+    ],
+    "L47a": [
+      "finding a document",
+      "find-document"
+    ],
+    "L47b": [
+      "finding a document on the owner's Mac",
+      "find-on-mac"
+    ],
+    "L48": [
+      "pictures",
+      "pictures"
+    ],
+    "L48b": [
+      "reading pictures",
+      "pictures-read"
+    ],
+    "L50": [
+      "file jobs",
+      "file-jobs"
+    ],
+    "L51": [
+      "composing documents",
+      "compose"
+    ],
+    "L52": [
+      "the owner's passwords",
+      "passwords"
+    ],
+    "L53": [
+      "the permissions guide",
+      "permissions"
+    ],
+    "L54": [
+      "the view of a bot's computer",
+      "computer-view"
+    ],
+    "L60": [
+      "a bot's own Mac",
+      "own-mac"
+    ],
+    "L70": [
+      "hosted installations",
+      "hosting"
+    ],
+    "L70a": [
+      "the host side of hosting",
+      "hosting-host"
+    ],
+    "L70b": [
+      "joining and leaving a host",
+      "hosting-join"
+    ],
+    "L70c": [
+      "releases for hosted installations",
+      "hosting-release"
+    ],
+    "L71": [
+      "the isolation suite",
+      "isolation"
+    ],
+    "L80": [
+      "the vault",
+      "vault"
+    ],
+    "L81": [
+      "the vault's keys and screens",
+      "vault-keys"
+    ],
+    "L82": [
+      "the vault's use",
+      "vault-use"
+    ],
+    "L83": [
+      "paying with a card",
+      "checkout"
+    ],
+    "L84": [
+      "more ways into the vault",
+      "vault-ways"
+    ],
+    "L85": [
+      "staying up",
+      "staying-up"
+    ],
+    "L86": [
+      "updates from afar",
+      "updates"
+    ],
+    "L87": [
+      "long work",
+      "long-work"
+    ],
+    "L88": [
+      "the link",
+      "link"
+    ],
+    "L89": [
+      "taught tasks",
+      "tasks"
+    ],
+    "L89a": [
+      "taught tasks",
+      "tasks"
+    ],
+    "L89d": [
+      "the list of sites",
+      "task-sites"
+    ],
+    "L90": [
+      "screens that bots compose",
+      "views"
+    ],
+    "L90a": [
+      "screens that bots compose",
+      "views"
+    ],
+    "L90b": [
+      "kept screens",
+      "views-kept"
+    ],
+    "L90c": [
+      "the free page",
+      "free-page"
+    ],
+    "L91": [
+      "reminders and notices",
+      "attention"
+    ],
+    "L91b": [
+      "noticing things",
+      "noticing"
+    ],
+    "L92": [
+      "the house",
+      "house"
+    ],
+    "L92a": [
+      "the house",
+      "house"
+    ],
+    "L92b": [
+      "the rules of the house",
+      "house-rules"
+    ],
+    "L92c": [
+      "the guarded things of the house",
+      "house-guarded"
+    ],
+    "L92d": [
+      "the helped way",
+      "house-helped"
+    ],
+    "L92i": [
+      "the rooms in the apps",
+      "house-rooms"
+    ],
+    "L92j": [
+      "the house on a real network",
+      "house-network"
+    ],
+    "L93": [
+      "trackers that fill themselves",
+      "trackers-filling"
+    ],
+    "L94": [
+      "trackers in step with a sheet",
+      "trackers-sheet"
+    ]
+  },
+  "rules": {
+    "R-020": "the policy",
+    "R-025": "the sharing rules",
+    "R-101": "the start",
+    "R-102": "the policy",
+    "R-141": "the clean-up of slots",
+    "R-148": "the fallback rules",
+    "R-155": "the free list",
+    "R-268": "the search rules",
+    "R-274": "the forgetting rules",
+    "R-311": "the vault",
+    "R-470": "the names in the house",
+    "R-476": "the classes of acts",
+    "R-543": "the evaluation of delegation"
+  }
+}

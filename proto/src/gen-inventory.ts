@@ -32,7 +32,7 @@ export function generateInventory(schema: Schema): string {
       'Full-text mirrors',
       table(
         ['Mirror', 'Source', 'Columns'],
-        Object.entries(fts).map(([n, f]) => [code(n), code(f.source), list(f.columns)]),
+        Object.entries(fts).map(([n, f]) => [code(n), list([f.source].flat()), list(f.columns)]),
       ),
     ],
     [

@@ -1,0 +1,82 @@
+# Spike E26: the phone as the one that pairs. Removed when the result is recorded.
+name: E26
+options:
+  bundleIdPrefix: dev.example.xinubot
+  deploymentTarget: { iOS: '27.0' }
+settings:
+  base:
+    # Put an identifier of your own here. The app group follows from it.
+    E26_ID: dev.example.xinubot.e26
+    SWIFT_VERSION: '6.0'
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    TARGETED_DEVICE_FAMILY: '1'
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: 0.0.1
+    CURRENT_PROJECT_VERSION: 1
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+targets:
+  # Q1 to Q4 and Q7. Its only entitlement is an app group: that is what Q1 is about.
+  E26Pairs:
+    type: application
+    platform: iOS
+    sources: [App, Shared, ../../../apps/ios/App/Assets.xcassets]
+    dependencies: [{ target: E26Setup }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(E26_ID)
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To find the new device and to hand its code to the Mac of this test.
+    info:
+      path: Generated/E26Pairs-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        E26Group: group.$(E26_ID)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSBonjourServices: [_matter._tcp, _matterc._udp, _matterd._udp]
+    entitlements:
+      path: Generated/E26Pairs.entitlements
+      properties: { com.apple.security.application-groups: [group.$(E26_ID)] }
+  # The part that the system calls while its own screens are up.
+  E26Setup:
+    type: app-extension
+    platform: iOS
+    sources: [Setup, Shared]
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: $(E26_ID).setup }
+    info:
+      path: Generated/E26Setup-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        E26Group: group.$(E26_ID)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.matter.support.extension.device-setup
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).Setup
+    entitlements:
+      path: Generated/E26Setup.entitlements
+      properties: { com.apple.security.application-groups: [group.$(E26_ID)] }
+  # Q5 and Q6. An app of its own, so that HomeKit's entitlement is not in the build that answers Q1.
+  E26Home:
+    type: application
+    platform: iOS
+    sources: [Home, ../../../apps/ios/App/Assets.xcassets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(E26_ID).home
+        INFOPLIST_KEY_NSHomeKitUsageDescription: To show the names and rooms you already gave in Apple Home. Nothing in Apple Home is changed.
+    info:
+      path: Generated/E26Home-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+    entitlements:
+      path: Generated/E26Home.entitlements
+      properties: { com.apple.developer.homekit: true }
+schemes:
+  E26Pairs: { build: { targets: { E26Pairs: all, E26Setup: all } } }
+  E26Home: { build: { targets: { E26Home: all } } }

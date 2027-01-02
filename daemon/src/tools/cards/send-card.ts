@@ -12,15 +12,17 @@ export function sendCardTool(): Tool {
   const operations = [...all].map(([op, kind]): [string, Operation] => [
     op,
     {
-      ...{ schema: kind.schema, effect: kind.effect ?? 'internal_write' },
+      ...{ schema: kind.schema, effect: kind.effect ?? 'internal_write', deletes: false },
       labels: { readsPrivate: false, returnsUntrusted: false },
       ...('notYet' in kind ? { notYet: op } : {}),
     },
   ]);
   return {
     name: 'send_card',
-    description:
-      'Show a card in this conversation: a file you made, the progress of long work (give its cardId to update it), and so on.',
+    description: [
+      'Show here. cardId updates progress.',
+      ...[...all.values()].flatMap((k) => k.says ?? []),
+    ].join(' '),
     load: 'always',
     operations: Object.fromEntries(operations),
     notYet: Object.fromEntries([...all].flatMap(([op, k]) => ('notYet' in k ? [[op, k.notYet]] : []))),

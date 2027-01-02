@@ -1,0 +1,31 @@
+{
+  "example": 11,
+  "name": "Every state: a part that is left out",
+  "wish": "What did we spend in February?",
+  "bot": "ledger",
+  "now": "2027-03-01T08:02",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000014",
+    "rev": 1,
+    "title": "Spending in February",
+    "asOf": 1803888120000,
+    "lead": "spent",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "spent",
+        "value": 1284.3,
+        "unit": "EUR",
+        "note": "96 EUR less than in January"
+      },
+      {
+        "type": "left_out",
+        "id": "by_shop",
+        "was": "chart",
+        "why": "fault",
+        "text": "The split by shop didn’t add up. Ledger is checking it."
+      }
+    ]
+  }
+}

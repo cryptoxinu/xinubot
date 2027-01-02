@@ -25,6 +25,7 @@ export async function takeOutput(
     redactor: Redactor;
     workspaces: Workspace;
     runId: string;
+    threadId: string;
     name: string;
     as: Pick<FileRecord, 'origin' | 'labels'>;
   },
@@ -35,7 +36,7 @@ export async function takeOutput(
   } finally {
     rmSync(file, { force: true });
   }
-  const { text } = o.redactor.redact(raw, 'store');
+  const { text } = o.redactor.redact(raw, 'store', { thread: o.threadId });
   if (text.length <= HEAD + TAIL) return { text, omittedBytes: 0 };
   const [head, tail] = [headOf(text, HEAD), tailOf(text, TAIL)];
   const omittedBytes = Buffer.byteLength(text) - Buffer.byteLength(head) - Buffer.byteLength(tail);

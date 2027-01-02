@@ -15,6 +15,29 @@ export class NeverBegun extends EffectNotApplied {
 export class Stopped extends Error {}
 
 /**
+ * Right before a step outside. After a stop, or once the time of the call is over, nothing new goes out; what threw this
+ * has done nothing yet.
+ */
+export function requireGoing({ stopping, signal }: { stopping: AbortSignal; signal: AbortSignal }): void {
+  if (stopping.aborted || signal.aborted) throw new NeverBegun(null);
+}
+
+/** Whoever is stopped does not wait for `work` any more, which goes on for whoever else needs it. */
+export async function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const over = new AbortController();
+  const stop = new Promise<never>((_, reject) => {
+    const end = (): void => reject(new NeverBegun(null));
+    if (signal.aborted) end();
+    else signal.addEventListener('abort', end, { once: true, signal: over.signal });
+  });
+  try {
+    return await Promise.race([work, stop]);
+  } finally {
+    over.abort();
+  }
+}
+
+/**
  * The time and the signal of one call. Its clock runs from the start and stops for nothing but `outside`, the wait for
  * other calls. So whatever is done for the call counts, also what nobody thought of here: finding the tool, its facts,
  * the policy, the proposal, the question to the owner and the tool itself.
@@ -49,9 +72,11 @@ export class CallLimits {
     this.#ms = ms;
   }
 
-  /** Between the look at the signal and the time and the start of `work` there is no pause (rule 19). */
-  async run<T>(work: (signal: AbortSignal) => Promise<T>, also?: AbortSignal): Promise<T> {
-    const given = also === undefined ? this.#stop : AbortSignal.any([this.#stop, also]);
+  /**
+   * Between the look at the signal and the time and the start of `work` there is no pause (rule 19). `given` stands in
+   * place of the signal of the run.
+   */
+  async run<T>(work: (signal: AbortSignal) => Promise<T>, given = this.#stop): Promise<T> {
     const signal = AbortSignal.any([given, this.#over.signal]);
     const late = (): XinuError => new XinuError('timeout', `it took longer than ${this.#ms / 1000} seconds`);
     if (given.aborted) throw new NeverBegun(null);

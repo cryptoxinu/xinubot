@@ -56,6 +56,20 @@ const RULES: readonly SecretRule[] = [
  */
 const SWIFT_KEY_TYPES = String.raw`^(?:SecureEnclave\.)?(?:P256|P384|P521|Curve25519)\.(?:Signing|KeyAgreement)\.(?:Private|Public)Key$`;
 
+/**
+ * An id of ours names a row and opens nothing. In a store it can stand right after a word such as "key", and then it is
+ * chance whether its random letters look like one. With it the scanner may take the sign that closes a quoted name.
+ */
+const OWN_ID = String.raw`^[a-z]{2,3}_[0-9A-HJKMNP-TV-Z]{26}[>"']*$`;
+
+/**
+ * The scanner's rule for Sourcegraph takes any 40 hex digits for a key once its beginning, or the name of the service,
+ * stands anywhere in the same file. So it is what a commit is called beside that name, and in a large file with random
+ * letters by chance alone. Here the beginning stands right before the digits. It is the only rule of that shape: every
+ * other one has some of its own signs in the value itself.
+ */
+const SOURCEGRAPH_KEY = String.raw`(?i)\b(sgp_(?:(?:[0-9a-f]{16}|local)_)?[0-9a-f]{40})\b`;
+
 const quote = (s: string): string => `'''${s}'''`;
 
 /** The configuration the scanner gets, so that none in a scanned tree or on this machine counts. */
@@ -70,6 +84,7 @@ export function scannerConfig(): string {
       ...(r.spared === undefined ? [] : ['[[rules.allowlists]]', `regexes = [${quote(r.spared)}]`]),
     ].join('\n'),
   );
-  const spared = `[[rules]]\nid = 'generic-api-key'\n[[rules.allowlists]]\nregexes = [${quote(SWIFT_KEY_TYPES)}]`;
-  return ['[extend]\nuseDefault = true', spared, ...rules].join('\n\n') + '\n';
+  const spared = `[[rules]]\nid = 'generic-api-key'\n[[rules.allowlists]]\nregexes = [${[SWIFT_KEY_TYPES, OWN_ID].map(quote).join(', ')}]`;
+  const nearer = `[[rules]]\nid = 'sourcegraph-access-token'\nregex = ${quote(SOURCEGRAPH_KEY)}`;
+  return ['[extend]\nuseDefault = true', spared, nearer, ...rules].join('\n\n') + '\n';
 }

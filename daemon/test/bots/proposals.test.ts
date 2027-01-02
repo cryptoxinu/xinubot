@@ -13,7 +13,10 @@ import { newSigner } from '../support/signer.ts';
 
 const withClient = (t: Parameters<typeof botsStart>[0]): Promise<BotsTest> =>
   botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
 const look = async (b: BotsTest): Promise<void> => {
   await b.clock.advance(61_000);
@@ -41,6 +44,35 @@ const cardsOf = (b: BotsTest, id: string): Card[] =>
       })),
   );
 const badge = (b: BotsTest, deviceId = b.phone.deviceId) => b.f.store?.inbox(deviceId);
+
+test('proposal.wanted: only a device that sees every chat gets the count, from the queue', async (t) => {
+  const b = await withClient(t);
+  const hidden = b.thread('work');
+  b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([b.phone.deviceId, hidden]));
+  const source = { bot: 'ada', reason: 'Asked before', wantedCount: 99 };
+  const ask = () =>
+    b.tx((x) =>
+      b.port('proposals').queue(x, {
+        kind: 'soul',
+        target: 'bots/ada/SOUL.md',
+        diff: '+ Be brief.',
+        origin: 'agent',
+        source,
+        change: { text: 'Be brief.' },
+        tainted: false,
+      }),
+    );
+  const id = ask();
+  assert.equal(ask(), id);
+  const listed = async (device: typeof b.phone) => {
+    const c = b.context(device);
+    const { proposals } = await b.route<{ proposals: ProposalRecord[] }>('GET /proposals', {}, c);
+    return proposals.find((p) => p.id === id)?.source;
+  };
+  assert.deepEqual(await listed(b.phone), { ...source, wantedCount: 1 });
+  assert.deepEqual(await listed(newSigner(b.newId('dev'))), { bot: 'ada', reason: 'Asked before' });
+  assert.deepEqual(b.proposals().find((p) => p.id === id)?.source, source);
+});
 
 test('proposal.private: what a private chat asked for is told to its own device alone', async (t) => {
   const b = await withClient(t);
@@ -210,6 +242,26 @@ test('proposal.private_same: a wish in a private chat does not swallow that of a
   // A no in the private chat says nothing in the open one.
   await b.reject(first);
   assert.equal(await ask(b.thread('work', 'ada')), open);
+});
+
+test('proposal.not_yours_yet: a device that the owner is still asked about accepts none, and may put one away', async (t) => {
+  const b = await withClient(t);
+  await b.made('ada', { spaces: ['work'] });
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  const args = { bot: 'ada', path: 'SOUL.md', newText: 'Ada is brief.\n', reason: 'You said so' };
+  const { proposalId } = await b.admin(w, 'propose_edit', {
+    ...{ ...args, baseCommit: b.commitOf('bots/ada/SOUL.md') },
+  });
+  b.tx((x) =>
+    x
+      .prepare("UPDATE devices SET let_in_by = 'dev_other', vouched_at = NULL WHERE id = ?")
+      .run([b.phone.deviceId]),
+  );
+  for (const plain of [{ plain: true as const }, {}])
+    await assert.rejects(b.accept(proposalId, plain), { code: 'policy_blocked', message: /is yours/ });
+  assert.equal(cardsOf(b, proposalId).length, 1);
+  await b.reject(proposalId);
+  assert.equal(cardsOf(b, proposalId).length, 0);
 });
 
 test('proposal.line_space: a line and a name of the other space stand in no chat of this one', async (t) => {

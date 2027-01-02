@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { loadedAdapters } from '../../src/models/adapters/index.ts';
 import { isSubscriptionToken } from '../../src/models/secrets.ts';
 import type { CanonicalMessage, ModelRequest } from '../../src/models/types.ts';
+import { breakingVendor } from '../support/breaking-vendor.ts';
 import { WIRES, dayPrice, errorOf, modelLab, textOf, until, user } from '../support/model-lab.ts';
 import { SECRETS } from '../support/secrets.ts';
 import { fake } from '../support/temp-store.ts';
@@ -134,6 +135,79 @@ function everywhere(text: string): Partial<ModelRequest> {
     ],
   };
 }
+
+test('attempts.broken: a connection that breaks before any answer is asked once more where the caller wants it, and is paid for', async (t) => {
+  const lab = await twoProviders(t, []);
+  const { gate, script } = lab;
+  const breaks = breakingVendor(t, lab);
+  await lab.ready();
+  /** Asks one model, and lets the connection break so often. */
+  const asked = async (code: string, times: number, repeats: number) => {
+    breaks(code, times);
+    let may = repeats;
+    const from = gate.before_.length;
+    // A model that nobody reached is waited for a moment. This test is about what was asked before that.
+    const waits = (): number => lab.f.lines.filter((l) => l.includes('models.wait')).length;
+    const [before, stop] = [waits(), new AbortController()];
+    let isOver = false;
+    const answer = lab
+      .ask({ chain: [ONE], repeatsBroken: () => may-- > 0 }, stop.signal)
+      .finally(() => void (isOver = true));
+    await until('an answer or the wait', () => isOver || waits() > before);
+    const waited = waits() > before;
+    if (waited) stop.abort();
+    const events = await answer;
+    breaks('', 0);
+    const bills = gate.after_.slice(from).map((x) => x.r);
+    const held = gate.before_.slice(from).map((x) => x.worstCaseMicro);
+    // What was learned of the provider does not reach into the next case.
+    await lab.clock.advance(60 * 60_000);
+    return { events, bills, held, waited };
+  };
+  const cooling = (): boolean =>
+    lab.host
+      .port('modelControl')
+      .profiles()
+      .some((p) => p.state === 'cooling');
+
+  for (const code of ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE', 'ECONNREFUSED', 'ENOTFOUND']) {
+    script.add(says('ok'));
+    const once = await asked(code, 1, 1);
+    assert.equal(textOf(once.events), 'ok', code);
+    assert.equal(once.held.length, 2, code);
+    // It may have been read before it broke, and then it is billed. One that never got there is not.
+    const [bill] = once.bills;
+    if (['ECONNREFUSED', 'ENOTFOUND'].includes(code)) assert.equal(bill, null, code);
+    else assert.deepEqual([bill?.costMicro, bill?.estimated], [once.held[0], true], code);
+    const twice = await asked(code, 2, 1);
+    const isAway = ['ECONNREFUSED', 'ENOTFOUND'].includes(code);
+    assert.deepEqual([twice.waited, twice.held.length], [isAway, 2], code);
+    assert.equal(errorOf(twice.events)?.hadOutput, isAway ? undefined : false, code);
+    assert.equal((await asked(code, 1, 0)).held.length, 1, code);
+  }
+  for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'CERT_HAS_EXPIRED'])
+    assert.equal((await asked(code, 1, 1)).held.length, 1, code);
+  // Once an answer has begun, or a status has come, it is no broken connection.
+  for (const turn of [
+    fails({ code: 'provider_error' }),
+    fails({ code: 'provider_capacity' }),
+    { events: [{ cut: true as const }] },
+    { events: [{ text: 'half' }, { cut: true as const }] },
+  ]) {
+    script.add(turn);
+    assert.equal((await asked('', 0, 1)).held.length, 1, JSON.stringify(turn));
+  }
+  // On a real socket, also to a model on this Mac, and the provider is not taken for one that is down.
+  for (const model of chain)
+    for (const how of ['reset', 'closed'] as const) {
+      script.add({ events: [{ breaks: how }] }, says('ok'));
+      const events = await lab.ask({ chain: [model], repeatsBroken: () => true });
+      assert.equal(textOf(events), 'ok', `${model.provider} ${how}`);
+      assert.ok(!cooling(), `${model.provider} ${how}`);
+    }
+  script.check();
+  gate.check();
+});
 
 test('redaction.outbound: no canary in any field reaches a provider, and two runs send the same bytes', async (t) => {
   const lab = await twoProviders(t, []);

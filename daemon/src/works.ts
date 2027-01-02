@@ -11,11 +11,17 @@ export interface Health {
   module: string;
   state: 'starting' | 'ready' | 'degraded';
   reason?: string;
+  /** Of what switched it off. */
+  code?: XinuError['code'];
+  /** This start is without it, so nobody tries it again before the next one. */
+  isOut?: true;
 }
 
 interface Part extends ModuleEntry {
   state: Health['state'];
   reason?: string;
+  code?: XinuError['code'];
+  isOut?: true;
   gen: number;
   failures: number;
   abort: AbortController | null;
@@ -24,6 +30,11 @@ interface Part extends ModuleEntry {
   now: Promise<'ready' | 'off'> | null;
   first: PromiseWithResolvers<'ready' | 'off'>;
 }
+
+/** Stands for a module that ought to be there and is not in the list. */
+const absent = (name: string): ModuleEntry => ({
+  module: { name, core: false, requires: [], wire: () => undefined },
+});
 
 /** Step 8 of a start: begins each module, switches off one that fails, and tries it again later. */
 export class Works {
@@ -34,10 +45,18 @@ export class Works {
   /** Settles when the stop begins, for everybody who still waits. */
   readonly #stop = Promise.withResolvers<'off'>();
 
-  constructor(o: { host: Host; entries: readonly ModuleEntry[] }) {
+  /** `left`: the modules that were left out while they were wired, and why. `expects`: those that ought to be there. */
+  constructor(o: {
+    host: Host;
+    entries: readonly ModuleEntry[];
+    left?: ReadonlyMap<string, XinuError>;
+    expects?: readonly string[];
+  }) {
     this.#host = o.host;
+    const there = new Set(o.entries.map((e) => e.module.name));
+    const missing = (o.expects ?? []).filter((name) => !there.has(name));
     this.#parts = new Map(
-      o.entries.map((e) => [
+      [...o.entries, ...missing.map(absent)].map((e) => [
         e.module.name,
         {
           ...e,
@@ -46,15 +65,28 @@ export class Works {
         },
       ]),
     );
+    const out = [
+      ...[...(o.left ?? [])].map(
+        ([name, e]) => [name, `${sentence(e)}. The next start tries it again`] as const,
+      ),
+      ...missing.map((name) => [name, 'this start is without it'] as const),
+    ];
+    for (const [name, why] of out) {
+      const p = this.#part(name);
+      p.state = 'degraded';
+      p.isOut = true;
+      p.reason = `${name} is off: ${why}.`;
+      p.first.resolve('off');
+    }
     for (const p of this.#parts.values()) {
-      if (p.module.work !== undefined) continue;
+      if (p.module.work !== undefined || p.isOut === true) continue;
       // It has nothing to begin, so nothing waits for its turn.
       p.state = 'ready';
       p.first.resolve('ready');
     }
   }
 
-  /** Core modules first, one after another; then the others, spread over the first minute. */
+  /** Core modules first, one after another; then those that begin `atOnce`, and the others spread over the first minute. */
   begin(o: { paused: boolean }): void {
     this.#paused = o.paused;
     // Called again on resume, perhaps while the first round is still under way.
@@ -65,7 +97,8 @@ export class Works {
       for (const p of waiting.filter((w) => w.module.core)) if (!this.#closed && fresh(p)) await this.#try(p);
       for (const [i, p] of others.entries()) {
         if (this.#closed || !fresh(p)) continue;
-        p.timer = this.#host.clock.setTimer((i * SPREAD_MS) / others.length, () => void this.#try(p));
+        const wait = p.atOnce === true ? 0 : (i * SPREAD_MS) / others.length;
+        p.timer = this.#host.clock.setTimer(wait, () => void this.#try(p));
       }
     })();
   }
@@ -106,9 +139,11 @@ export class Works {
   }
 
   health(): Health[] {
-    return [...this.#parts.values()].map(({ module, state, reason }) => ({
+    return [...this.#parts.values()].map(({ module, state, reason, code, isOut }) => ({
       ...{ module: module.name, state },
       ...(reason === undefined ? {} : { reason }),
+      ...(code === undefined ? {} : { code }),
+      ...(isOut === undefined ? {} : { isOut }),
     }));
   }
 
@@ -139,6 +174,7 @@ export class Works {
       if (this.#closed) return 'off';
       p.state = 'ready';
       delete p.reason;
+      delete p.code;
       p.failures = 0;
       result = 'ready';
       log.info('module.ready', { module: module.name, gen });
@@ -146,6 +182,8 @@ export class Works {
       abort.abort();
       p.state = 'degraded';
       p.reason = `${module.name} is off: ${sentence(e)}.`;
+      if (e instanceof XinuError) p.code = e.code;
+      else delete p.code;
       result = 'off';
       log.error('module.off', e, { module: module.name, gen });
       if (!this.#closed) {

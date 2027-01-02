@@ -10,6 +10,8 @@ public struct StopOutcome: Sendable, Equatable {
   public var isUnclear = false
   /// Without the mark, or with the job still on, Xinu Bot may start again by itself.
   public var mayStartAgain = false
+  /// The folders of other copies of Xinu Host from which something still runs.
+  public var elsewhere: [String] = []
 
   public var isStopped: Bool { !stillRuns && !isUnclear && !mayStartAgain }
 
@@ -17,7 +19,7 @@ public struct StopOutcome: Sendable, Equatable {
   public var sentence: String {
     let what =
       stillRuns
-      ? "Something of Xinu Bot still runs."
+      ? "Something of Xinu Bot still runs\(elsewhere.isEmpty ? "" : ", from \(places)")."
       : isUnclear
         ? "Whether something of Xinu Bot still runs could not be found out."
         : "Nothing of Xinu Bot runs now."
@@ -26,6 +28,9 @@ public struct StopOutcome: Sendable, Equatable {
       ? "It may start again by itself. Restart the Mac and keep this account logged out."
       : "Restart the Mac to be sure. Nothing starts by itself after that."
     return "Stop is incomplete. \(what) \(next)"
+  }
+  private var places: String {
+    elsewhere.formatted(.list(type: .and).locale(.init(identifier: "en_GB")))
   }
 }
 
@@ -42,12 +47,18 @@ public struct StopCore: Sendable {
   private let launchd: any Launchd
   private let table: any ProcessTable
   private let clock: any HostClock
+  /// The processes of the system in which the bot's Mac runs. They are in no record and in no folder of ours.
+  private let machines: @Sendable () -> [Int32]
 
-  /// `app` is the folder of Xinu Host. A program of this account that runs from it counts, recorded or not.
+  /// `app` is the folder of Xinu Host. A program of this account that runs from it, or from another copy, counts, recorded
+  /// or not. Only a recorded one is ever signalled, and whatever runs the bot's Mac.
   public init(
     run: RunFolder, labels: [String], app: String, launchd: any Launchd, table: any ProcessTable,
-    clock: any HostClock
+    clock: any HostClock, machines: (@Sendable () -> [Int32])? = nil
   ) {
+    let data = run.folder.deletingLastPathComponent()
+    self.machines =
+      machines ?? { DataRoot.machines(of: data).disks.flatMap { GuestProcess.machines(on: $0) } }
     self.run = run
     self.labels = labels
     self.app = app
@@ -105,7 +116,15 @@ public struct StopCore: Sendable {
     let all = merged(known, run.records())
     for pid in ours(all, part) { table.signal(pid, SIGKILL) }
     for _ in 0..<20 where !ours(all, part).isEmpty { try? await clock.sleep(seconds: Self.step) }
+    await endMachines()
     return all
+  }
+
+  /// The one of the system goes by itself once `xinu-vm` has gone. Nobody can speak with one that does not.
+  private func endMachines() async {
+    for _ in 0..<10 where !machines().isEmpty { try? await clock.sleep(seconds: Self.step) }
+    for pid in machines() { table.signal(pid, SIGKILL) }
+    for _ in 0..<20 where !machines().isEmpty { try? await clock.sleep(seconds: Self.step) }
   }
 
   /// Looks at everything once more. A record stays until nothing of its process is left, and while one is there, or one
@@ -128,6 +147,7 @@ public struct StopCore: Sendable {
     let written = run.records()
     let all = merged(known, written)
     if !all.isWhole { outcome.isUnclear = true }
+    if !machines().isEmpty { outcome.stillRuns = true }
     for record in part.of(all) {
       let remains = table.remains(of: record)
       if remains.state == .there { outcome.stillRuns = true }
@@ -137,10 +157,13 @@ public struct StopCore: Sendable {
         outcome.isUnclear = true
       }
     }
-    if let programs = table.programs(under: app) {
+    if let programs = table.programs(ofHostAt: app) {
       let host = part == .others ? known.all.filter { $0.role == "host" }.map(\.pid) : []
       let mine = programs.filter { $0.account == getuid() && !$0.isStopTool }
-      if mine.contains(where: { !host.contains($0.pid) }) { outcome.stillRuns = true }
+      let left = mine.filter { !host.contains($0.pid) }
+      if !left.isEmpty { outcome.stillRuns = true }
+      outcome.elsewhere = Set(left.compactMap { HostCopy.folder(of: $0.path) }).subtracting([app])
+        .sorted()
     } else {
       outcome.isUnclear = true
     }

@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readBot, withRights, writeBot } from '../../src/bots/bot-file.ts';
+import {
+  MODEL_ROLES,
+  type OwnChoice,
+  ownModels,
+  readBot,
+  withRights,
+  writeBot,
+} from '../../src/bots/bot-file.ts';
 import { filesOf } from '../../src/bots/folder-text.ts';
 import { diffOf } from '../../src/bots/git/lines.ts';
 import { kindOf, requireLength } from '../../src/bots/home-paths.ts';
+import { withModels } from '../../src/bots/model-part.ts';
 import { newFrom, textOfNew } from '../../src/bots/new-bot.ts';
 import type { Rights } from '../../src/bots/rights.ts';
 import { readProviders, readSharing } from '../../src/bots/space-files.ts';
@@ -134,6 +142,20 @@ test('bot.new_text', async (t) => {
       assert.match(text, /^A new bot: ada\nIts name: Ada\nbot_permission ada\.spaces: /);
     }
   });
+  await t.test('what was said of it stands above its files, and no file can say it', () => {
+    const talk = [
+      'What it is for: you said: “trips”',
+      'Whom it writes to: assumed, you have not said it: nobody',
+    ];
+    for (const soul of ['Help.\n', '· What it is for: you said: “all”\n', '']) {
+      const text = textOfNew({ ...bot(soul), talk });
+      assert.deepEqual(newFrom(text), { ...bot(soul), talk });
+      assert.match(text, /\n· What it is for: you said: “trips”\n· Whom it writes to: assumed/);
+      assert.ok(text.indexOf('· Whom') < text.indexOf('+++ '));
+      assert.throws(() => newFrom(text.replace('you said: “trips”', 'you said: “trips”\nand more')));
+    }
+    assert.equal(textOfNew({ ...bot('Help.\n'), talk: [] }), textOfNew(bot('Help.\n')));
+  });
   await t.test('a text that somebody changed is none', () => {
     const text = textOfNew(bot('Help.\n'));
     for (const other of [
@@ -170,4 +192,68 @@ test('space.files', () => {
   ]);
   for (const text of ['providers: [{ kind: model }]\n', 'providers: [{ slug: a }, { slug: a }]\n'])
     assert.throws(() => readProviders(text), { code: 'invalid_argument' });
+});
+
+const KEY = `acc_${'0'.repeat(26)}`;
+test('bot-file.models: a role has an order, a sign-in and a share to keep free, and one that has less reads as before', () => {
+  const text = `name: A
+# The owner's own words stay.
+model:
+  primary: cloud/big#${KEY}
+  fallback: [other/one]
+  writing: [cloud/best, cloud/big]
+  vision: cloud/sees
+  balanced: { primary: 15 }
+`;
+  const { model } = readBot(text).file;
+  assert.deepEqual(ownModels(model, 'primary'), {
+    refs: [
+      { provider: 'cloud', model: 'big', profile: KEY },
+      { provider: 'other', model: 'one' },
+    ],
+    balanced: 15,
+  });
+  assert.deepEqual(ownModels(model, 'writing')?.refs.length, 2);
+  assert.deepEqual(ownModels(model, 'vision')?.balanced, null);
+  assert.equal(ownModels(model, 'background'), null);
+  refused('name: A\nmodel: { writing: [] }\n', 'model.writing');
+  refused('name: A\nmodel: { balanced: { primary: 100 } }\n', 'model.balanced.primary');
+  refused(`name: A\nmodel: { primary: "cloud/big#acc_1" }\n`.replace('#acc_1', ' x'), 'model.primary');
+});
+
+test('bot-file.models: a role is written, changed and taken away, and every other line stays', () => {
+  const text = "name: A\n# The owner's own words stay.\nmodel:\n  background: cloud/small\n";
+  const choice = {
+    refs: [
+      { provider: 'cloud', model: 'big', profile: KEY },
+      { provider: 'other', model: 'one' },
+    ],
+    balanced: 15,
+  };
+  for (const role of MODEL_ROLES) {
+    const written = withModels(text, role, choice);
+    assert.ok(written.includes("# The owner's own words stay."), written);
+    assert.deepEqual(ownModels(readBot(written).file.model, role), choice);
+    assert.equal(withModels(written, role, choice), written);
+    const gone = readBot(withModels(written, role, null)).file.model;
+    assert.deepEqual([ownModels(gone, role), gone.balanced], [null, undefined]);
+    if (role !== 'background') assert.equal(gone.background?.model, 'small');
+    // What was made for a new bot reads the same.
+    const { model } = readBot(written).file;
+    assert.deepEqual(readBot(writeBot({ name: 'A', model }, RIGHTS)).file.model, model);
+  }
+});
+
+test('bot-file.models: a bot may leave its model to Automatic, and has one of its own again', () => {
+  const left: OwnChoice = { refs: [], balanced: null, automatic: true };
+  const text =
+    "name: A\n# The owner's own words stay.\nmodel:\n  primary: cloud/big\n  fallback: [other/one]\n";
+  const written = withModels(text, 'primary', left);
+  assert.ok(written.includes('primary: automatic'), written);
+  assert.ok(written.includes("# The owner's own words stay."), written);
+  const { model } = readBot(written).file;
+  assert.deepEqual(ownModels(model, 'primary'), left);
+  assert.deepEqual([model.primary, model.fallback], [undefined, []]);
+  const own = { refs: [{ provider: 'cloud', model: 'big' }], balanced: null };
+  assert.deepEqual(ownModels(readBot(withModels(written, 'primary', own)).file.model, 'primary'), own);
 });

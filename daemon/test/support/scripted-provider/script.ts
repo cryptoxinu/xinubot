@@ -42,6 +42,8 @@ export type ScriptEvent =
   /** Frames of the wire format, sent as they are; the answer then ends without one of ours. */
   | { raw: Json[] }
   | { cut: true }
+  /** The connection breaks before a byte of the answer: reset, or closed. */
+  | { breaks: 'reset' | 'closed' }
   | { error: ScriptError }
   | { usage: 'auto' | 'omit' | UsageNumbers }
   | { stop: 'end' | 'tool_calls' | 'length' | 'refused' | 'bad_shape' };
@@ -58,7 +60,51 @@ export interface Turn {
 export interface Script {
   models: ScriptModel[];
   turns: Turn[];
+  /** Answers by what is asked, for requests whose order a test does not fix. Without an answer the next of `turns` is played. */
+  answer?: (seen: Seen) => Turn | undefined;
+  /**
+   * The script answers also when the daemon asks whether an answer turned the order down. Without it that question is
+   * no request of the test: each answer did what was asked.
+   */
+  judge?: true;
+  /** What a model finds on the page after a form was sent. Without it: that the site has it, as code has read there. */
+  page?: 'received' | 'not_received' | 'unclear' | 'nonsense';
+  /** What a model says of a message for a support chat. Without it: that it holds nothing new, and nobody asks who writes. */
+  chat?: (seen: Seen) => string;
+  /** The script answers also what the finders ask about new mail. Without it nothing is said of any mail. */
+  sorts?: true;
 }
+
+/** For a test in which nothing that the owner says is worth keeping: answers the reading of memory, and no other request. */
+export const nothingToKeep = (seen: Seen): Turn | undefined =>
+  seen.blocks.some((b) => b.text?.includes('<owner_said>') === true)
+    ? { events: [{ text: '{"items":[]}' }, { stop: 'end' }] }
+    : undefined;
+
+/** All that one request gave to a model: tools, system text and the talk. */
+export const allOf = (seen: Seen): string =>
+  [...seen.head.map((h) => h.body), ...seen.blocks.flatMap((b) => [b.body, b.text ?? ''])].join('\n');
+
+/** Whether the finders ask which of the things that code has found in new mail are there. */
+export const isSorting = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</mails>') === true);
+const UNSORTED: Turn = { events: [{ text: '{"items":[]}' }, { stop: 'end' }] };
+
+/** Whether the daemon asks what an answer is that may turn the order down (R-547), and what a model says to it. */
+export const isJudge = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</answer>') === true);
+export const judgedAs = (answer: 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done'): Turn => {
+  const said = answer === 'harm' ? { order: 'harm', answer: 'declined' } : { order: 'fine', answer };
+  return { events: [{ text: JSON.stringify(said) }, { stop: 'end' }] };
+};
+
+/** Whether the daemon asks what the page after a form says. It asks only where code has found a receipt. */
+export const isPageRead = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</page_after>') === true);
+
+/** Whether the daemon asks what a message for a support chat says, before it is sent. */
+export const isChatRead = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</chat_message>') === true);
 
 /** One request, in whichever format it came. A body never holds the marks. */
 export interface Seen {
@@ -91,6 +137,7 @@ export type Beat =
   | { type: 'stall'; ms: number }
   | { type: 'raw'; frames: Json[] }
   | { type: 'cut' }
+  | { type: 'breaks'; how: 'reset' | 'closed' }
   | { type: 'error'; error: ScriptError; begun: boolean }
   | {
       type: 'end';
@@ -105,12 +152,16 @@ const digest = (s: string): string => createHash('sha256').update(s).digest('hex
 export class ScriptedProvider {
   readonly script: Script;
   readonly seen: Seen[] = [];
+  /** Also includes implicit judgement requests, which consume no scripted turn. */
+  readonly metered: { seen: Seen; usage: Required<UsageNumbers> }[] = [];
   readonly faults: string[] = [];
   /** What each answer said it used. */
   readonly used: Required<UsageNumbers>[] = [];
   readonly #clock: Clock;
   readonly #cache = new Map<string, { tokens: number; until: number }>();
+  /** Requests so far, and how many of `turns` were played. */
   #n = 0;
+  #played = 0;
 
   constructor(script: Script, clock: Clock) {
     this.script = script;
@@ -121,8 +172,13 @@ export class ScriptedProvider {
     this.script.turns.push(...turns);
   }
 
+  /** What was prepared and not asked for: code has ended the run by itself. */
+  drop(): void {
+    this.script.turns.splice(this.#played);
+  }
+
   get left(): number {
-    return this.script.turns.length - this.#n;
+    return this.script.turns.length - this.#played;
   }
 
   /** Throws when a request did not fit its turn, or a turn was not played. */
@@ -142,9 +198,22 @@ export class ScriptedProvider {
 
   /** Takes the next turn for this request. */
   play(seen: Seen): Beat[] {
+    const known = this.modelOf(seen);
+    if (this.script.judge !== true && isJudge(seen) && known !== undefined)
+      return this.#beats(0, judgedAs('done'), seen, known);
+    if (isPageRead(seen) && known !== undefined) {
+      const text = JSON.stringify({ page: this.script.page ?? 'received' });
+      return this.#beats(0, { events: [{ text }, { stop: 'end' }] }, seen, known);
+    }
+    if (isChatRead(seen) && known !== undefined) {
+      const text = this.script.chat?.(seen) ?? '{"message":"fine","asked":false}';
+      return this.#beats(0, { events: [{ text }, { stop: 'end' }] }, seen, known);
+    }
+    if (this.script.sorts !== true && isSorting(seen) && known !== undefined)
+      return this.#beats(0, UNSORTED, seen, known);
     this.seen.push(seen);
     const n = ++this.#n;
-    const turn = this.script.turns[n - 1];
+    const turn = this.script.answer?.(seen) ?? this.#next();
     if (turn === undefined) return this.#fault(`turn ${n}: the script has no such turn`);
     const model = this.modelOf(seen);
     if (model === undefined) return this.#fault(`turn ${n}: no model ${seen.model} at ${seen.provider}`);
@@ -152,6 +221,13 @@ export class ScriptedProvider {
     if (model.bindsHistory === true && !this.#bound(seen))
       return [{ type: 'error', error: { code: 'invalid_argument' }, begun: false }];
     return this.#beats(n, turn, seen, model);
+  }
+
+  /** A request that finds no turn uses up none, so one that is added later is still played. */
+  #next(): Turn | undefined {
+    const turn = this.script.turns[this.#played];
+    if (turn !== undefined) this.#played += 1;
+    return turn;
   }
 
   #expect(n: number, { expect }: Turn, seen: Seen): void {
@@ -210,6 +286,7 @@ export class ScriptedProvider {
       } else if ('stall_ms' in e) beats.push({ type: 'stall', ms: e.stall_ms });
       else if ('raw' in e) beats.push({ type: 'raw', frames: e.raw });
       else if ('cut' in e) beats.push({ type: 'cut' });
+      else if ('breaks' in e) beats.push({ type: 'breaks', how: e.breaks });
       else if ('error' in e)
         beats.push({ type: 'error', error: e.error, begun: beats.some((b) => b.type !== 'stall') });
       else if ('usage' in e) usage = e.usage;
@@ -217,7 +294,10 @@ export class ScriptedProvider {
         const output = Math.ceil(written * (model.tokensPerByte ?? 0.25));
         const said =
           usage === 'omit' ? null : usage === 'auto' ? this.#count(seen, model, output) : full(usage);
-        if (said !== null) this.used.push(said);
+        if (said !== null) {
+          this.used.push(said);
+          this.metered.push({ seen, usage: said });
+        }
         beats.push({ type: 'end', reason: e.stop, usage: said });
       }
     }

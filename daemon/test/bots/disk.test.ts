@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import fs, { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { WorkFiles } from '../../src/bots/work-files.ts';
 import { type HomeTest, homeStart } from '../support/home-start.ts';
 import { gitIn } from '../support/real-git.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -147,4 +148,19 @@ test('home.outside_edits: a commit by hand is told apart from the files', async 
   gitIn(h.root, 'commit', '--quiet', '-a', '-m', 'mine');
   writeFileSync(join(h.root, NOTE), 'note\n');
   assert.deepEqual(await h.home.outsideEdits(), [{ path: NOTE, text: 'by hand\n', kept: true }]);
+});
+
+test('home.replaced_files_go: nothing behind a link that stands among the copies is taken for one (OA-2)', (t) => {
+  const h = homeStart(t);
+  const outside = join(h.root, '..', `${basename(h.root)}-outside`);
+  mkdirSync(join(outside, 'deep'), { recursive: true });
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'deep', 'will.txt'), 'x');
+  const place = join(h.root, '.xinu-replaced', `${'0'.repeat(40)}.${'1'.repeat(40)}`);
+  mkdirSync(place, { recursive: true });
+  symlinkSync(outside, join(place, 'link'));
+  assert.deepEqual(
+    new WorkFiles(h.root).replaced().map((r) => r.path),
+    ['link'],
+  );
 });

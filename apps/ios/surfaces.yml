@@ -1,0 +1,96 @@
+# What the app shows outside itself: the page in the share menu, the widgets and the runs that are followed on the lock
+# screen. Each part needs an app group and a provisioning profile of its own, which only the holder of the Apple account
+# can make. `project.yml` takes this in only when XINU_SURFACES says YES.
+# Else the app is as it is here without them: it finds no app group and offers none of this.
+targets:
+  XinuPhone:
+    # What a button of a followed run does. The system runs it in the app, and the widgets name it.
+    sources: [Outside]
+    settings:
+      base:
+        # Siri and Shortcuts find the app through its code, so that part of it is not compiled without this word.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SURFACES
+    dependencies:
+      - target: XinuShare
+      - target: XinuWidgets
+    info:
+      properties:
+        XinuAppGroup: $(XINU_APP_GROUP)
+        NSSupportsLiveActivities: true
+    entitlements:
+      properties:
+        com.apple.security.application-groups: [$(XINU_APP_GROUP)]
+  XinuPhoneTests:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SURFACES
+  # Seals what is shared from another app. It has no way to the network and to none of the keys: the app leaves the public
+  # half of one in the app group.
+  XinuShare:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension]
+    dependencies:
+      - package: XinuShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_SHARE_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_SHARE_PROFILE)
+        PRODUCT_NAME: XinuShare
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuShare-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XinuAppGroup: $(XINU_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationDictionaryVersion: 2
+              NSExtensionActivationSupportsText: true
+              # Over one of these the app is missing from the menu without a word. So they let everything in, and the page
+              # says what is too much.
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1000
+              NSExtensionActivationSupportsImageWithMaxCount: 1000
+              NSExtensionActivationSupportsMovieWithMaxCount: 1000
+              NSExtensionActivationSupportsFileWithMaxCount: 1000
+    entitlements:
+      path: Config/XinuShare.entitlements
+      properties:
+        com.apple.security.application-groups: [$(XINU_APP_GROUP)]
+  # Draws what the app wrote for it, and what comes with a push for a run that the owner follows. It asks nobody: what a
+  # tap on a tile or a control asks for is asked by the app.
+  XinuWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Outside, HouseIntents]
+    dependencies:
+      - package: XinuShared
+      - package: Look
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_WIDGETS_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_WIDGETS_PROFILE)
+        PRODUCT_NAME: XinuWidgets
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XinuAppGroup: $(XINU_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Config/XinuWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [$(XINU_APP_GROUP)]

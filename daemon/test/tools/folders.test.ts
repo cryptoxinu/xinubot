@@ -27,7 +27,7 @@ test('folders.retired_key', async (t) => {
   await add(make('one'));
   await add(make('two'), 'read', { by: second });
   assert.equal(folders.list().length, 2);
-  devices.dropApproval(second.deviceId, second.keyId);
+  devices.dropApproval(second.deviceId, second.keyId, second.deviceId);
   assert.deepEqual(
     folders.list().map((f) => f.path.split('/').at(-1)),
     ['one'],
@@ -89,4 +89,26 @@ test('folders.never', async (t) => {
   await assert.rejects(add(make('ok'), 'read', { space: 'No Space' }), codeIs('invalid_argument'));
   await assert.rejects(add(make('ok'), 'read', { label: ' ' }), codeIs('invalid_argument'));
   assert.deepEqual(folders.list(), []);
+});
+
+test('folders.restore: an older signed Documents row counts, with one way back when the disk refuses it', async (t) => {
+  const { p, folders, make, add } = await foldersStart(t);
+  const id = await add(make('papers'));
+  const path = '/Users/example/Documents/Papers';
+  const before = p.read((r) => r.prepare('SELECT body FROM folders WHERE id=?').get([id]));
+  const signed = p.phone.sign({ ...(JSON.parse(String(before?.['body'])) as Record<string, unknown>), path });
+  p.tx((tx) =>
+    tx
+      .prepare('UPDATE folders SET path=?,body=?,signature=?,file_no=NULL,host_choice=NULL WHERE id=?')
+      .run([path, signed.body, signed.signature, id]),
+  );
+  assert.deepEqual(
+    folders.away('work').map((f) => f.id),
+    [id],
+  );
+  for (let n = 0; n < 2; n++) p.tx((tx) => folders.tellMoved(tx));
+  assert.deepEqual(
+    p.cards('notice').map((c) => c.body['actions']),
+    [['open', 'ack']],
+  );
 });
