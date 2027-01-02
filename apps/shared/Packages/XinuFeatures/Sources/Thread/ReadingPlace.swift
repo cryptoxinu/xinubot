@@ -35,6 +35,8 @@ extension ScrollHandle: TalkScroller {}
   var offset: CGFloat = 0
   /// How far it is scrolled when its last row stands right above the field.
   var endOffset: CGFloat = 0
+  /// How far it was scrolled when its end was last in view.
+  var lastEnd: CGFloat?
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]
