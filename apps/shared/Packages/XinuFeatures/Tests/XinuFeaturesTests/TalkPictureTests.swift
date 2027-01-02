@@ -88,7 +88,10 @@ import XinuSpeechTesting
       if state == .livePaused { live.hold(.byOwner) }
       if state == .liveOffline {
         live.link(isLive: false)
-        try await eventually("it says so") { live.note == .noConnection }
+        // It also says it aloud, and is at work again after that.
+        try await eventually("it has said so") {
+          live.note == .noConnection && !booth.aloud.said.isEmpty && live.state == .thinking
+        }
       }
     case .call:
       audio.call(true)
