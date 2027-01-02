@@ -1,5 +1,6 @@
 import { ANSWERS } from '../answering/open.ts';
 import { CALLS } from '../calls/open.ts';
+import { MORE } from '../connectors/more/open.ts';
 import { MAC_HANDS } from '../desk/hands-open.ts';
 import { WORK } from '../desk/work-open.ts';
 import { FORMS } from '../errands/open.ts';
@@ -47,6 +48,12 @@ export const HANDS_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
   ],
   never: ['open', 'act'].map((x) => ({ what: `computer.${x}`, rule: 'R-681' })),
 };
+/** Of the one page that the owner shares from their own Chrome. A step there goes by what it does (R-721). */
+export const CHROME_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
+  on: [op('chrome.read', 'chrome_tab.read', 'read', 'L17')],
+  never: ['click', 'type'].map((x) => ({ what: `chrome_tab.${x}`, rule: 'R-721' })),
+};
+const { on: CHROME_ROWS, never: CHROME_NEVER } = MORE.chrome ? CHROME_MANIFEST : { on: [], never: [] };
 /** Of a further Mac that is lent for one work: the owner's order for it is one sheet, and a step goes by what it does (R-730). */
 export const LENT_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
   on: [
@@ -262,6 +269,7 @@ const ON: OnRow[] = [
   ...FORM_ROWS,
   ...CALL_ROWS,
   ...HANDS_ROWS,
+  ...CHROME_ROWS,
   ...LENT_ROWS,
   ...WORK_ROWS,
   ...ANSWER_ROWS,
@@ -353,6 +361,7 @@ const NEVER: NeverRow[] = [
   { what: 'sign_in.sign_out', rule: 'R-713' },
   ...FORM_NEVER,
   ...HANDS_NEVER,
+  ...CHROME_NEVER,
   ...LENT_NEVER,
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },

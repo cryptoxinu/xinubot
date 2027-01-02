@@ -442,6 +442,8 @@ export function ownMacTool(p: OwnMacParts): Tool {
 
   const operation = (schema: JSONSchema, effect: Operation['effect'], ms: number): Operation => ({
     ...{ schema, effect, reach: 'own', labels: 'per_result', timeoutMs: ms + AROUND_MS },
+    // Nothing of the owner's lies in that Mac, and a file that is brought out of it lands under a name of its own.
+    deletes: false,
   });
   const work: Record<string, (a: Args, ctx: ToolContext) => Promise<ToolResult>> = {
     ...{ open, run, look, stop, give, take, skill, agent },

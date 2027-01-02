@@ -54,8 +54,8 @@ async function start(t: TestContext, answers: number[] = [], refuses: readonly s
   return { x, row, sent, reached };
 }
 
-test('github.discovery: notices are off by default and never direct the owner to the MCP key', async (t) => {
-  const x = await connectionsStart(t, { more: (h) => githubNoticesModule().wire(h) });
+test('github.discovery: with its switch off there are no notices, and nothing directs the owner to the MCP key', async (t) => {
+  const x = await connectionsStart(t, { more: (h) => githubNoticesModule({ isOpen: false }).wire(h) });
   assert.equal(descriptorNamed(service), undefined);
   assert.ok(!(await x.list()).services.some((s) => s.id === service));
   const mcp = directoryGitHub();

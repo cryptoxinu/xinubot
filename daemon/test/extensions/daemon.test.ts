@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExtensionsAnswer } from '@xinu/proto';
+import { closedWork } from '../support/closed-work.ts';
 import { accountId } from '../support/policy-start.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { onOneDisk } from '../support/open-folder.ts';
@@ -36,6 +37,7 @@ const loads = (name: string): Turn => ({
 });
 
 test('daemon.plugin: from a folder to a bot that uses it, to a changed byte, to Remove', async (t) => {
+  closedWork(t);
   const x = await lab(t, [
     ...[loads('garden-helper:sowing'), says('It is not there.')],
     ...[loads('garden-helper:sowing'), says('In May.')],

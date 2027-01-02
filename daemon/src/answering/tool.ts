@@ -228,7 +228,7 @@ export function answeringTool(o: AnsweringParts): Tool {
     load: 'deferred',
     operations: {
       start: {
-        ...{ effect: 'internal_write', schema: SCHEMAS.start, timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMAS.start, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       status: {
@@ -236,11 +236,11 @@ export function answeringTool(o: AnsweringParts): Tool {
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       stop: {
-        ...{ effect: 'internal_write', schema: SCHEMAS.stop },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMAS.stop },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       done: {
-        ...{ effect: 'internal_write', schema: SCHEMAS.done },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMAS.done },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
     },

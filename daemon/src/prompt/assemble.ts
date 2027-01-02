@@ -7,9 +7,9 @@ import type { Tool } from '../tools/types.ts';
 import { textTokens, toolTokens } from './estimate.ts';
 import { PREFIX_PARTS, type Prefix, type PrefixPart } from './types.ts';
 
-/** What each part should take, in tokens; together 7,890 (R-072). It is a measure for what ships, and no run fails by it. */
+/** What each part should take, in tokens; together 8,565 (R-072). It is a measure for what ships, and no run fails by it. */
 export const PART_FIGURES: Readonly<Record<PrefixPart, number>> = {
-  ...{ tools: 3_200, harness: 840, owner: 650, identity: 900 },
+  ...{ tools: 3_875, harness: 840, owner: 650, identity: 900 },
   ...{ memory: 550, skills: 1_500, connectors: 150, spaces: 100 },
 };
 /**
@@ -17,7 +17,7 @@ export const PART_FIGURES: Readonly<Record<PrefixPart, number>> = {
  * owner have their one limit where they are written, in characters (`home-paths.ts`, `rules-text.ts`), and are never
  * measured a second time here: in Russian or Chinese the same characters are more tokens (R-690).
  */
-export const PREFIX_CAP = 8_100;
+export const PREFIX_CAP = 8_775;
 
 export interface PrefixTexts {
   harness: string;

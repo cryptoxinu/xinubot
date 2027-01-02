@@ -476,7 +476,10 @@ test('answer.build_off: a signed line still calls but a pending calendar undo st
   x.line.they('The first one, please.');
   assert.equal((await x.over()).promises?.[0]?.state, 'made');
   x.d.store.tx((tx) => tx.prepare("UPDATE call_promises SET state = 'undoing'").run([]));
-  const d = await restarted(t, x.d, { web: x.web, phone: x.line.phone, rules: mayConnect });
+  const d = await restarted(t, x.d, {
+    ...{ web: x.web, rules: mayConnect },
+    swap: (m) => (m.name === 'calls' ? callsModule({ phone: x.line.phone, answering: false }) : m),
+  });
   assert.equal(await d.host.need('calls'), 'ready');
   await d.waited(60_000);
   const view = await d.phone.call('GET', '/calls');

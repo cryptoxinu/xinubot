@@ -1577,6 +1577,15 @@
       "lane": "L60b"
     },
     {
+      "rowId": "chrome.read",
+      "kind": "operation",
+      "tool": "chrome_tab",
+      "operation": "read",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L17"
+    },
+    {
       "rowId": "ownmac.open",
       "kind": "operation",
       "tool": "own_mac",
@@ -2168,6 +2177,14 @@
     {
       "what": "computer.act",
       "rule": "R-681"
+    },
+    {
+      "what": "chrome_tab.click",
+      "rule": "R-721"
+    },
+    {
+      "what": "chrome_tab.type",
+      "rule": "R-721"
     },
     {
       "what": "outside_text",

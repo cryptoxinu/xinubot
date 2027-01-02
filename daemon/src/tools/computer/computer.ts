@@ -529,7 +529,7 @@ export function computerTool(p: ComputerToolParts): Tool {
     ...long,
     effect: (args) =>
       Object.keys(args as JsonObject).length === 0 ? ('read' as const) : ('internal_write' as const),
-    waits: true,
+    ...{ reach: 'own', deletes: false, waits: true },
   };
   return {
     name: COMPUTER_TOOL,
@@ -555,6 +555,7 @@ export function computerTool(p: ComputerToolParts): Tool {
           hands.asksFor(ctx.runId, (args as { program: string }).program)
             ? 'external_effect'
             : 'internal_write',
+        deletes: false,
       },
       act: {
         schema: ACT,
@@ -568,6 +569,8 @@ export function computerTool(p: ComputerToolParts): Tool {
             hands.asksFor(ctx.runId, program);
           return isOutside ? 'external_effect' : 'internal_write';
         },
+        // Of a program only its controls say it, by what they are called.
+        deletes: 'by_call',
       },
       ...(p.files === undefined ? {} : { files: moving }),
       stop: {

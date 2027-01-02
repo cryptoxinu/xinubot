@@ -9,6 +9,9 @@ const WORDS = {
   buy: 'pay purchase checkout cart basket shop card order bill',
   calendar:
     'calendar event meeting appointment agenda free busy slot invite invitation move cancel accept decline day week date block afternoon morning evening monday tuesday wednesday thursday friday saturday sunday',
+  call: 'ring dial telephone speak restaurant hairdresser dentist garage reservation',
+  chrome_tab: 'browser window webpage share shared sharing current extension',
+  computer: 'program app window screen mouse keyboard click press use desktop',
   web_check: 'verify fact claim quote source number prove',
   connections:
     'connect connected account service link google gmail outlook slack telegram login set up working broken',

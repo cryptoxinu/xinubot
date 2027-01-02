@@ -135,8 +135,11 @@ test('policy.reachable: the daemon as it ships asks this policy', async (t) => {
   const [, ...others] = (await shippedWithHost(f)).entries;
   const tools = fakeModule('tools', {
     wire() {
-      for (const spec of fixtureSpecs(service, () => 0)) registerEffect(spec);
-      fixtureSubjects(MAC_HANDS.open ? ['computer'] : []);
+      // The hands that ship bring their own `computer`, and no two parts may register one effect.
+      const brought = MAC_HANDS.open ? ['computer'] : [];
+      for (const spec of fixtureSpecs(service, () => 0))
+        if (!brought.includes(spec.tool)) registerEffect(spec);
+      fixtureSubjects(brought);
     },
   });
   await f.start([...others, tools]);

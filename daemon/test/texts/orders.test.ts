@@ -134,6 +134,7 @@ async function setup(t: TestContext, receivers?: string[][]) {
 
 test('texts.work: only the originating device can sign the resolved chat, and take-back waits for Host', async (t) => {
   const x = await setup(t);
+  TEXT_WORK.open = false;
   await x.ask();
   assert.deepEqual(await x.read(), []);
   TEXT_WORK.open = true;

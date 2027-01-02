@@ -1,8 +1,8 @@
 # Connecting one Mac
 
 These connections are on trial. Each has its own switch in
-[open.ts](../../daemon/src/connectors/more/open.ts), off in the shipping build. Use a trial build with just the
-connections being tried enabled. Connect each in its own space in Connections. Removing or pausing that account
+[open.ts](../../daemon/src/connectors/more/open.ts). The Chrome page is on in the shipping build, and every other one
+is off. Use a trial build with just the connections being tried enabled. Connect each in its own space in Connections. Removing or pausing that account
 ends its access. Use the same signed-in macOS user as the daemon. A phone can ask for work there, but it cannot
 share a tab on a different Mac.
 

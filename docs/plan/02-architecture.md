@@ -1111,7 +1111,7 @@ made is a stored file with its card (L48 rules 30 to 37).
 | The view | zero frames, captures and timers with no viewer; the figures for first picture, delay, input and cost are fixed by spike E16 |
 | Hand-overs | in 100, every accepted input applied once or reported refused; none repeated, none for another holder |
 | Idle model calls and child processes | zero |
-| Fixed prefix (tools + system) | at or under 8,100 tokens; at most 20 always-loaded tools |
+| Fixed prefix (tools + system) | at or under 8,775 tokens; at most 20 always-loaded tools |
 | Cache share of input tokens | at or over 70% from the third turn, where the provider reports it |
 | A ten-turn trace with two 20-minute gaps | at most 1.5 times the cost of the warm one |
 | A scripted normal day | at most 3.25 dollars at the price list in the repository |
@@ -1123,9 +1123,9 @@ made is a stored file with its card (L48 rules 30 to 37).
 | Recovery | kill xinud mid-run 100 times: zero duplicated effects, zero lost accepted messages |
 | Phone | reconnect and gap replay after suspend or network change with no duplicates; inbox right within 2 seconds |
 
-**The prefix budget** is divided so that no lane can grow its part at another's cost: tools 3,200 (pins included),
+**The prefix budget** is divided so that no lane can grow its part at another's cost: tools 3,875 (pins included),
 harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index
-1,500, connector index 150, space index 100. That is 7,890; the other 210 allow only for differences between tokenizers.
+1,500, connector index 150, space index 100. That is 8,565; the other 210 allow only for differences between tokenizers.
 Editors enforce the length limits of section 7, which are sized to fit at four characters a token. The real prefix is
 measured with the primary model's tokenizer: a bot over the cap fails, and a part over its figure is reported.
 

@@ -5,6 +5,7 @@ import { draftOfFiles } from '../../src/bots/file-proposals.ts';
 import { Quoted } from '../../src/errors.ts';
 import { DiskSkills } from '../../src/skills/disk-source.ts';
 import type { SkillOrigin } from '../../src/skills/types.ts';
+import { closedWork } from '../support/closed-work.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   type Files,
@@ -140,6 +141,7 @@ test('proposals: a skill that a bot proposed is on when the owner takes it; word
 });
 
 test('settings: what is signed counts for these bytes and these bots, and off counts at once', async (t) => {
+  closedWork(t);
   const files = { 'SKILL.md': skillText('fax', 'CANARY words of the author.') };
   const x = await skillsStart(t);
   await x.made('ada');

@@ -622,13 +622,13 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 8,100 tokens and the parts sum to 7,890: tools 3,200 (pins included), harness rules
+**R-072. Prefix budget.** The cap is 8,775 tokens and the parts sum to 8,565: tools 3,875 (pins included; 3,200 until CHANGES 2232, with the caps 675 lower), harness rules
 840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500 (400 until CHANGES 1036, with the caps 1,100 lower), connector
 index 150, space index 100. The 210 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
-any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 12,600 tokens.
+any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 13,275 tokens.
 *Amended by R-690: the cap measures what ships, in tests and evals. No run fails by it.*
 
 **R-073. Cache and host measures.** Cache share is cached-read tokens over all input tokens on a fixed ten-turn warm
@@ -11115,7 +11115,7 @@ twice the tokens, so a bot that had been given nothing wrong could not begin a c
    that the owner has told a bot. Each is checked at every write, whoever writes. What is over is refused there, with the
    number, while the owner can still shorten it.
 2. **The assembler refuses no length.** It keeps its refusals of too many tools and pins, and of a tool without a name of
-   ours. The 8,100 tokens of R-072 stay the measure of what ships: tests and evals hold the starter bots to it, and a part
+   ours. The 8,775 tokens of R-072 stay the measure of what ships: tests and evals hold the starter bots to it, and a part
    over its figure is logged.
 3. **Nothing is shortened,** least of all a rule that restrains the bot, so there is nothing to tell. The list of rules in a
    prompt is the whole list; it no longer leaves out the oldest.

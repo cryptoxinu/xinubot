@@ -62,6 +62,7 @@ const OWN_MAC_ACTS =
   'Sending, paying, deleting for good, signing in or agreeing to something in a program of its own Mac, and using Terminal, System Settings or its passwords there. Everything else there it does without asking';
 const CALLS =
   'Put one sheet for a call to a business before you, and tell you what came of it. Nothing is dialled without your signature on it';
+const SHARED_PAGE = 'Clicking or typing in the page that you share from your own Chrome';
 const OWN_MAC_HANDS =
   'Look at the programs in the Mac of its own, and bring files into and out of the folder Xinu there';
 const OWN_MAC_WORK =
@@ -287,6 +288,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'computer.programs': OWN_MAC_HANDS,
   'computer.files': OWN_MAC_HANDS,
   'computer.stop': OWN_MAC_HANDS,
+  'chrome.read':
+    'Read the one page that you share from your own Chrome with a click, for at most ten minutes',
   ...Object.fromEntries(
     ['open', 'run', 'look', 'stop', 'give', 'take', 'skill', 'agent'].map((x) => [
       `ownmac.${x}`,
@@ -377,6 +380,8 @@ const NEVER: Readonly<Record<string, string>> = {
   'sign_in.sign_out': 'Ending a login of yours at a website',
   'computer.open': OWN_MAC_ACTS,
   'computer.act': OWN_MAC_ACTS,
+  'chrome_tab.click': SHARED_PAGE,
+  'chrome_tab.type': SHARED_PAGE,
   'other_mac.lend': OTHER_MAC_ACTS,
   'other_mac.open': OTHER_MAC_ACTS,
   'other_mac.act': OTHER_MAC_ACTS,

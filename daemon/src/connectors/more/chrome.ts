@@ -43,10 +43,14 @@ export class TabBridge {
   readonly #ports = new Set<Socket>();
   #session: Session | null = null;
   async listen(path: string, clock: Clock): Promise<void> {
+    // A start that was given up and tried again left one behind. Closing it takes its path away, so it goes first.
+    this.stop();
     clearForSocket(path);
     const server = createServer((socket) => this.#accept(socket, clock));
     this.#server = server;
     await new Promise<void>((resolve, reject) => {
+      // One that is stopped before it has begun says this alone.
+      server.once('close', resolve);
       server.on('error', reject);
       server.listen(path, resolve);
     });
@@ -197,6 +201,7 @@ export class TabBridge {
   stop(): void {
     this.disconnect();
     this.#server?.close();
+    this.#server = undefined;
   }
 }
 
@@ -230,8 +235,9 @@ export function chromeTab(b: TabBridge): App {
       'Read the Chrome tab the owner just shared on this Mac. Click or type by the exact ref from that read. Ask for a new click on the extension after navigation.',
     operations: {
       read: operation('read', {}, []),
-      click: operation('external_effect', { ref: word }, ['ref']),
-      type: operation('external_effect', { ref: word, text }, ['ref', 'text']),
+      // Of a page only its controls say whether something is gone afterwards, by what they are called.
+      click: { ...operation('external_effect', { ref: word }, ['ref']), deletes: 'by_call' },
+      type: { ...operation('external_effect', { ref: word, text }, ['ref', 'text']), deletes: 'by_call' },
     },
     details: (op, args, run) => b.details(op, args, run),
     call: (op, args, c, run) => b.ask(op, args, c.signal ?? new AbortController().signal, run),

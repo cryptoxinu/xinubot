@@ -859,7 +859,7 @@ other places found, and the owner's signed answer is an `OwnerBody` of kind `pur
 `A` means always loaded: exactly 17 tools, identical for every bot. Everything else is found with `tool_search` and run
 with `tool_call`. A bot may pin up to two deferred tools in `BOT.yaml`, but no tool of a server added by address, whose
 text is data (R-115); they are placed after the core tools, so the cap of 20 holds and the shared part of the prefix
-stays identical across bots. The always-loaded schemas and the pins share 3,200 tokens, about 160 each (R-072); a tool
+stays identical across bots. The always-loaded schemas and the pins share 3,875 tokens, about 160 each (R-072); a tool
 lane that needs more for one tool takes it from another.
 
 The effect of every operation is listed (R-026). "By zone" means `internal_write` in the run's workspace and
@@ -1821,7 +1821,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
 | New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
 | Compaction starts | at 40,000 tokens between turns, at 90,000 within a run; for a model with a window under 200,000 at 70 percent of the window when that is less (R-302) |
-| Prefix budget | cap 8,100 tokens for what ships, while no run fails by it (R-690); the parts sum to 7,890: tools 3,200 (pins included), harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 12,600 |
+| Prefix budget | cap 8,775 tokens for what ships, while no run fails by it (R-690); the parts sum to 8,565: tools 3,875 (pins included), harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 13,275 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |

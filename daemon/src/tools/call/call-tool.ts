@@ -130,7 +130,8 @@ export function callTool({
     localSummary: 'Prepares a phone call to a business that the owner signs for',
     operations: {
       propose: {
-        ...{ schema: SCHEMA, effect: 'internal_write', labels: 'per_result', timeoutMs: PROPOSE_MS },
+        ...{ schema: SCHEMA, effect: 'internal_write', deletes: false, labels: 'per_result' },
+        timeoutMs: PROPOSE_MS,
       },
       status: { schema: object({}, []), effect: 'read', labels: 'per_result' },
     },

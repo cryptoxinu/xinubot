@@ -178,7 +178,7 @@ export const modules = (o: {
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
   /** Only a test gives it: the services that the build knows, and where our own document is published. */
-  connections?: { directory?: unknown; document?: string; googlePicked?: true };
+  connections?: { directory?: unknown; document?: string; googlePicked?: boolean };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
   /** Only a test gives it: what is known of the things outside that end one day. */

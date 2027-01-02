@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { ANTIGRAVITY } from '../../../daemon/src/runtime/antigravity-plan/open.ts';
 import { claudePlanModule } from '../../../daemon/src/runtime/claude-plan/module.ts';
 import {
   GOOD_CODE,
@@ -16,6 +17,10 @@ import { wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import { Xinu } from '../support/xinu.ts';
 
 test('cli.runtime: the owner sets the Claude plan up from a command line, and a node may do none of it', async (t) => {
+  // With its switch off the other agent is no program that the command line knows.
+  const was = ANTIGRAVITY.open;
+  t.after(() => (ANTIGRAVITY.open = was));
+  ANTIGRAVITY.open = false;
   const pins = await pinnedClaude(t);
   const d = await wholeDaemon(t, [], {
     swap: (m, root) =>

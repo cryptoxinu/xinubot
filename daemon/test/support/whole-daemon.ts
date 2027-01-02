@@ -212,7 +212,8 @@ export async function wholeDaemon(
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     /** The services that the build knows, in the place of its own list. */
     directory?: unknown;
-    googlePicked?: true;
+    /** Whether Google is offered with single files that the owner picks, whatever the switch of the build says. */
+    googlePicked?: boolean;
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
@@ -443,7 +444,10 @@ export async function wholeDaemon(
             address,
             hookPort: 0,
             importer: o.importer === true,
-            connections: { directory: o.directory, ...(o.googlePicked && { googlePicked: true }) },
+            connections: {
+              directory: o.directory,
+              ...(o.googlePicked === undefined ? {} : { googlePicked: o.googlePicked }),
+            },
             ...(web === undefined ? {} : { web }),
           },
           ...browser,

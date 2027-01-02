@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { PinnedCopies } from '../../src/mcp/pinned-copy.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
+import { closedWork } from '../support/closed-work.ts';
 import { until } from '../support/model-lab.ts';
 import { zipOf } from '../support/old-assistant.ts';
 import {
@@ -80,6 +81,7 @@ test('install.signed: the device key alone installs nothing, and what is install
 });
 
 test('parts.need_container: a program of a plug-in cannot be turned on, and says that it is not built', async (t) => {
+  closedWork(t);
   const x = await lab(t);
   const { d } = x;
   const report = await installed(x, 'garden', TWO);

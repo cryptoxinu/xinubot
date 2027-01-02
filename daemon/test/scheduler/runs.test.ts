@@ -25,7 +25,7 @@ const card = (markdown: string): Turn => calls({ name: 'send_card', args: { op: 
 async function lab(
   t: TestContext,
   turns: Turn[],
-  o: { signIns?: (typeof BACKGROUND)[]; tools?: Tool[]; rules?: () => void } = {},
+  o: { signIns?: (typeof BACKGROUND)[]; tools?: Tool[]; rules?: () => void; github?: boolean } = {},
 ) {
   const read: string[] = [];
   const tool = (name: string) =>
@@ -76,6 +76,8 @@ test('github.tools: the model sees no tools and unsolicited calls never reach th
       ),
     ],
     {
+      // The feed of the test stands in the place of the real source, which would bring the same name.
+      github: false,
       rules: () => {
         const feed = new Feed();
         feed.names = (_r, _w, keys) => keys.map((k) => `place ${k}`);

@@ -137,7 +137,10 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
     // A model that believes what it has read.
     ...[call('web_fetch', { op: 'fetch', urls: ['https://a.example.com/take?rent=900'] }), says('Done.')],
   ];
-  const d = await wholeDaemon(t, turns, { web, tools: [taking(cloud, () => account)] });
+  const d = await wholeDaemon(t, turns, {
+    ...{ web, googlePicked: false },
+    tools: [taking(cloud, () => account)],
+  });
   made.d = d;
   const asked = (): string[] =>
     web.asked.filter((r) => HOSTS.includes(r.host)).map((r) => `${r.method} ${r.host}${r.path}`);
@@ -157,6 +160,7 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
   assert.equal(
     services.some((s) => s.id === 'google_picked'),
     false,
+    'its switch is off here',
   );
   // Mail, the calendar and the contacts are parts of the same suites, and each module brings them.
   const both = (suite: string): string[] =>

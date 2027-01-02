@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { Manifests } from '../../src/access/covers.ts';
 import { type OnRow, digestOf } from '../../src/access/manifest.ts';
 import { FORM_MANIFEST, PRESENT } from '../../src/access/rows.ts';
+import { MORE } from '../../src/connectors/more/open.ts';
 import { MAC_HANDS } from '../../src/desk/hands-open.ts';
 import { FORMS } from '../../src/errands/open.ts';
 import { accessRow } from '../../src/access/setup.ts';
@@ -219,6 +220,19 @@ test('manifest.never: each row that full access never turns on still asks, is bl
           'computer.act': ({ answer }: Full) => (
             assert.equal(isOn('computer', 'act'), false),
             answer(other({ operation: 'act', target: { path: '/mac' } }))
+          ),
+        }
+      : {}),
+    // Nor a step in the page that the owner shares from their own Chrome.
+    ...(MORE.chrome
+      ? {
+          'chrome_tab.click': ({ answer }: Full) => (
+            assert.equal(isOn('chrome_tab', 'click'), false),
+            answer(other({ operation: 'click', target: { path: '/page' } }))
+          ),
+          'chrome_tab.type': ({ answer }: Full) => (
+            assert.equal(isOn('chrome_tab', 'type'), false),
+            answer(other({ operation: 'type', target: { path: '/page' } }))
           ),
         }
       : {}),

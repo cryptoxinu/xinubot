@@ -4,6 +4,7 @@ import type { HealthComponent, JsonObject, View } from '@xinu/proto';
 import { openPeriods } from '../../src/engine/periods.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import type { Host } from '../../src/host.ts';
+import { ANTIGRAVITY } from '../../src/runtime/antigravity-plan/open.ts';
 import { argsFault } from '../../src/tools/schema.ts';
 import { viewsModule } from '../../src/views/module.ts';
 import { amountText, answered } from '../../src/views/source-query.ts';
@@ -318,6 +319,10 @@ test('sources.own_space: what waits is a number by kind and bot, and never a wor
 });
 
 test('sources.own_space: health says how the parts are, and nothing of an account of another space', async (t) => {
+  // A plan whose switch is off has no line either.
+  const was = ANTIGRAVITY.open;
+  t.after(() => (ANTIGRAVITY.open = was));
+  ANTIGRAVITY.open = false;
   const { x, rows, reads, touched } = await lab(t);
   const [work, personal, removed] = ['mailwork', 'mailhome', 'mailgone'].map((s) => profileOf(s));
   for (const [id, space] of [[work, 'work'] as const, [personal, 'personal'] as const])

@@ -18,7 +18,7 @@ const NEVER_MS = 600_000;
 const never = (): Turn => ({ events: [{ stall_ms: NEVER_MS }, { stop: 'end' }] });
 
 /** What the whole of the tools may take of a prefix. */
-const TOOLS_SHARE = 3_200;
+const TOOLS_SHARE = 3_875;
 
 test('the started daemon: a task that crosses waits for the signature, a question lives through a kill, and Stop ends a task', async (t) => {
   let asked = 0;

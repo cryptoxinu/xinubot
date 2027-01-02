@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -68,4 +69,28 @@ test('Chrome native messaging: one handoff, one run, stop cancels the outstandin
   socket.end();
   await assert.rejects(waiting);
   await assert.rejects(b.ask('read', {}, t.signal, 'run'));
+});
+
+test('Chrome native messaging: a stop in the same breath ends the start, and of two starts one server is left', async (t) => {
+  const folder = scratch(t);
+  const [first, second] = [join(folder, 'first'), join(folder, 'second')];
+  const b = new TabBridge();
+  t.after(() => b.stop());
+  const begun = b.listen(first, systemClock);
+  b.stop();
+  await begun;
+  assert.equal(existsSync(first), false);
+
+  // The host tries a part again whose start took too long, and nothing would ever close the server of the first try.
+  await b.listen(first, systemClock);
+  await Promise.all([b.listen(first, systemClock), b.listen(second, systemClock)]);
+  assert.equal(existsSync(first), false);
+  const socket = connect(second);
+  await once(socket, 'connect');
+  socket.write(frame({ start: true }));
+  await once(socket, 'data');
+  assert.ok(b.active);
+  b.stop();
+  await once(socket, 'close');
+  assert.equal(existsSync(second), false);
 });
