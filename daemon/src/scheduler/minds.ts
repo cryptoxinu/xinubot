@@ -15,9 +15,10 @@ function isCloud(r: Reader, { profile }: ModelRef): boolean {
   const { provider } = JSON.parse(String(row?.['config'] ?? '{}')) as {
     provider?: { baseUrl?: unknown; socket?: unknown; wire?: unknown };
   };
-  if (provider?.wire === 'anthropic') return true;
-  if (typeof provider?.socket === 'string') return false;
-  return typeof provider?.baseUrl !== 'string' || !onThisMachine(provider.baseUrl);
+  if (typeof provider?.socket === 'string') return provider.wire !== 'openai_compatible';
+  if (typeof provider?.baseUrl !== 'string' || !onThisMachine(provider.baseUrl)) return true;
+  // The Claude proxy door accepts HTTPS, never the plain HTTP of a local model server.
+  return provider.wire === 'anthropic' && provider.baseUrl.startsWith('https://');
 }
 
 /**

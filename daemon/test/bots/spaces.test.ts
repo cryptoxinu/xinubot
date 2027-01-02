@@ -25,7 +25,7 @@ const filterOf = (b: BotsTest): PolicyFilter =>
     find: (ref) =>
       ({
         ...{ ...ref, kind: 'endpoint', baseUrl: 'https://models.example' },
-        ...(ref.provider === 'here' ? { socket: SOCKET } : {}),
+        ...(ref.provider === 'here' ? { wire: 'openai_compatible', socket: SOCKET } : {}),
       }) as never,
   });
 const allowed = (b: BotsTest, spaces: string[], slug = 'one', cls = 'personal', model = 'mid'): boolean =>

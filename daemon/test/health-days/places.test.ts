@@ -123,6 +123,7 @@ test('health.every_tool: a run with a number looks on this host and speaks to it
 /** The same model by every way to reach one. `null`: nobody knows it. */
 const PLACES: readonly [what: string, profile: object | null, model: string, isHere: boolean][] = [
   ['its own socket', { socket: '/private/own/model.sock' }, 'own', true],
+  ['a Claude proxy', { wire: 'anthropic', socket: '/private/own/model.sock' }, 'own', false],
   ['its own socket, by a longer name', { socket: '/private/own/model.sock' }, 'cloudberry:7b', true],
   // A server on this host that passes the model on says so in its name.
   ['a name with a cloud', { socket: '/private/own/model.sock' }, 'large:120b-cloud', false],
@@ -146,7 +147,8 @@ test('health.this_host: only a model on the socket of this installation counts, 
       profile === null
         ? null
         : ({
-            ...{ kind: 'endpoint', provider: 'one', profile: 'acc_1', baseUrl: 'http://model.invalid/v1' },
+            ...{ kind: 'endpoint', provider: 'one', profile: 'acc_1' },
+            ...{ wire: 'openai_compatible', baseUrl: 'http://model.invalid/v1' },
             ...profile,
           } as unknown as Profile);
     const reasons = (isOn: boolean, health: boolean): string[] =>

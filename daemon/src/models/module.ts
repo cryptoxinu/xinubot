@@ -21,7 +21,7 @@ import { type ModelFacts, modelFacts } from './facts.ts';
 import { pictureMakers } from './makers.ts';
 import { PolicyFilter, ownModelsOf } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';
-import { Profiles, onThisMachine } from './profiles.ts';
+import { Profiles } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
 import { switchMode } from './switch-policy.ts';
@@ -88,11 +88,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const audit = (): AuditSink | null => h.optional('audit');
       const list = o.list ?? SHIPPED;
       const wires = o.wires ?? RELEASED;
-      const local = (): boolean => !isHosted(h) && isOffered(h, 'local_model');
-      const profiles = new Profiles(store, wires, list, (p) => {
-        if (local()) return true;
-        return p.socket === undefined && (!onThisMachine(p.baseUrl) || o.vendorHere?.(p.baseUrl) === true);
-      });
+      const profiles = new Profiles(store, wires, list, (p): boolean => filter.canReach(p));
       onPolicyChange('provider_entry', {
         check: (_, { value }) => checkEntry(value),
         words: (r, item) => entryWords(r, item, { profiles, list }),
@@ -104,7 +100,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const filter = new PolicyFilter(
         ...([store, profiles, o.vendorHere, covering] as const),
         (r, entry, profile) => !isHosted(h) || (entry.signed && isPaidFor(r, entry, profile)),
-        local,
+        () => !isHosted(h) && isOffered(h, 'local_model'),
         isHealthOn,
         profiles.isSecondPlan,
       );
