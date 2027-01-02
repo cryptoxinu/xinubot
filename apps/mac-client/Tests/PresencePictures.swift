@@ -33,12 +33,49 @@ extension WindowTests {
         shown.appearance = NSAppearance(named: look)
         shown.contentView?.layoutSubtreeIfNeeded()
         try await app.settle(.milliseconds(700))
-        let image = try #require(WindowPicture.image(of: shown), sourceLocation: place)
+        let image = try await picture(
+          of: shown, isLight: look == .aqua, "\(name), \(letters), \(light)", app, at: place)
         let data = try #require(
           NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         try data.write(to: page.appending(path: "mac-\(letters)-\(light).png"))
       }
     }
+  }
+
+  /// On a busy Mac the picture that the system has of a window is behind the app. Of a new window there is none yet, and
+  /// one that just changed still has the look before. Each picture has the other look than the one before it, so the
+  /// right look says that the picture is of now.
+  private func picture(
+    of shown: NSWindow, isLight: Bool, _ name: String, _ app: TestWindow, at place: SourceLocation
+  ) async throws -> CGImage {
+    let end = ContinuousClock.now + .seconds(10)
+    var image = WindowPicture.image(of: shown)
+    while try image.map(Self.isLight) != isLight, ContinuousClock.now < end {
+      shown.displayIfNeeded()
+      try await app.settle(.milliseconds(250))
+      image = WindowPicture.image(of: shown)
+    }
+    let window = "window \(shown.windowNumber), visible: \(shown.isVisible), \(shown.frame)"
+    let taken = try #require(image, "no picture of \(name): \(window)", sourceLocation: place)
+    let isOfNow = try Self.isLight(taken) == isLight
+    try #require(isOfNow, "\(name) still has the look before: \(window)", sourceLocation: place)
+    return taken
+  }
+
+  /// On average a light page is nearly white and a dark one nearly black, whatever stands on it.
+  private nonisolated static func isLight(_ image: CGImage) throws -> Bool {
+    let side = 8
+    var dots = [UInt8](repeating: 0, count: side * side)
+    try dots.withUnsafeMutableBytes { bytes in
+      let context = try #require(
+        CGContext(
+          data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
+          bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+          bitmapInfo: CGImageAlphaInfo.none.rawValue))
+      context.interpolationQuality = .high
+      context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    return dots.reduce(0) { $0 + Int($1) } > dots.count * 128
   }
 
   /// A view of the app in a plain window, at the place where a person would see it.
